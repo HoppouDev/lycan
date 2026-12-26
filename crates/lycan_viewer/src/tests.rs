@@ -69,6 +69,46 @@ fn the_view_still_draws_after_its_size_changed() {
     }
 }
 
+/// Returns whether anything in 3D is drawn.
+fn is_drawing(world: &mut World) -> bool {
+    let mut view = world.query_filtered::<&Camera, With<View>>();
+    view.single(world).unwrap().is_active
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn nothing_is_drawn_while_time_goes_on_until_someone_moves() {
+    // Someone stands still for 10 seconds and then walks for as long.
+    let people: Vec<_> = (0..400)
+        .map(|i: u16| [(0, vec3(f32::from(i.saturating_sub(200)) * 0.05, 0.0, 0.0))])
+        .collect();
+    let captures: Vec<(u64, u32, &[(i32, Vec3)])> = (0..)
+        .zip(&people)
+        .map(|(i, people)| (i * 50, 0, &people[..]))
+        .collect();
+    let mut stage = open(crate::steps::tests::recording(&captures));
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    let go_to = |stage: &mut Stage, moment| {
+        stage.world().resource_mut::<Playback>().moment = moment;
+        stage.update();
+    };
+    // The camera goes to everyone first.
+    go_to(&mut stage, 0.0);
+    run_until(&mut stage, |world| !is_drawing(world));
+    for step in 1..100 {
+        go_to(&mut stage, f64::from(step) * 90.0);
+        assert!(!is_drawing(stage.world()), "it draws after step {step}");
+    }
+    go_to(&mut stage, 15_000.0);
+    assert!(is_drawing(stage.world()));
+
+    // Only people are averaged again, because the voxels would take many more frames.
+    for _ in 0..=STILL {
+        stage.update();
+    }
+    assert!(!is_drawing(stage.world()));
+}
+
 #[test]
 #[ignore = "needs a graphics card"]
 fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {

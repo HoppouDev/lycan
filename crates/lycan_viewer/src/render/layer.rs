@@ -21,7 +21,7 @@ use super::{Look, Rays};
 use crate::camera::{STILL, spread};
 use crate::volume::Textures;
 
-/// Is how many frames of the voxels are averaged, after a first one that shows them at once.
+/// Is how many frames of the voxels are averaged, after which light doesn't get any smoother.
 pub(crate) const FRAMES: u32 = 256;
 
 /// Is how far a view has come to rest.
@@ -30,20 +30,26 @@ pub(crate) const FRAMES: u32 = 256;
 pub(crate) struct Rest {
     /// Counts the frames of people that are averaged, which starts once the voxels are finished.
     pub(crate) frame: u32,
+    /// Is how many frames of the voxels are averaged, after a first one that shows them at once.
+    pub(crate) voxel_frames: u32,
     /// Is how many frames the voxels still need, which the last pass tells.
     missing: Arc<AtomicU32>,
 }
 
-impl Default for Rest {
-    fn default() -> Self {
+impl Rest {
+    pub(crate) fn new(voxel_frames: u32) -> Self {
         Rest {
             frame: 0,
-            missing: Arc::new(AtomicU32::new(FRAMES)),
+            voxel_frames,
+            missing: Arc::new(AtomicU32::new(voxel_frames)),
         }
     }
-}
 
-impl Rest {
+    /// Returns the share of all frames that are done, when this many are left.
+    pub(crate) fn share(&self, left: u32) -> f32 {
+        1.0 - left as f32 / (self.voxel_frames + STILL) as f32
+    }
+
     /// Goes on to the next frame, and returns how many are left until the view is finished.
     pub(crate) fn go_on(&mut self, is_moving: bool) -> u32 {
         // Without voxels, no pass would ever tell that nothing is missing any more.
@@ -55,8 +61,10 @@ impl Rest {
         missing + STILL - self.frame
     }
 
-    pub(super) fn miss(&self, frames: u32) {
-        self.missing.store(frames, Ordering::Relaxed);
+    /// Tells how many frames of the voxels were drawn.
+    pub(super) fn tell(&self, drawn: u32) {
+        let missing = (self.voxel_frames + 1).saturating_sub(drawn);
+        self.missing.store(missing, Ordering::Relaxed);
     }
 }
 
@@ -163,9 +171,9 @@ mod tests {
 
     #[test]
     fn people_are_averaged_once_the_voxels_are_finished_and_nobody_moves() {
-        let mut rest = Rest::default();
-        assert_eq!(rest.go_on(false), FRAMES + STILL);
-        rest.miss(1);
+        let mut rest = Rest::new(64);
+        assert_eq!(rest.go_on(false), 64 + STILL);
+        rest.tell(64);
         assert_eq!(rest.go_on(false), 1 + STILL);
         assert_eq!(rest.frame, 0);
         for left in (0..STILL).rev() {

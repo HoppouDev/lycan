@@ -16,7 +16,7 @@ use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
 
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
-use crate::render::{Halved, Look, Rays, Rest};
+use crate::render::{FRAMES, Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::viewer::color;
 use crate::volume::{Built, Voxels};
@@ -481,7 +481,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         controller,
         Rays::default(),
         Look::default(),
-        Rest::default(),
+        Rest::new(FRAMES),
         Halved::default(),
         Fxaa::default(),
     ));
@@ -828,7 +828,6 @@ mod tests {
     use bevy::camera::CameraProjection;
 
     use super::*;
-    use crate::render::FRAMES;
 
     #[test]
     fn only_a_camera_that_stays_slow_loses_resolution() {

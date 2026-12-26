@@ -147,7 +147,9 @@ pub(crate) fn everyone(opened: &Opened, moment: f64) -> Vec<Someone> {
             // The way from 179 to -179 degrees is short.
             false => {
                 let turn = (next.r - entry.r + 540.0).rem_euclid(360.0) - 180.0;
-                (from.lerp(to, share as f32), entry.r + turn * share as f32)
+                // Someone who stands still must not move at all, not even by rounding.
+                let place = from.lerp_monotonic(to, share as f32);
+                (place, entry.r + turn * share as f32)
             }
         };
         let player = u16::try_from(entry.player).ok()?;
@@ -191,7 +193,13 @@ pub(crate) fn trails(opened: &Opened, moment: f64, people: &[Someone]) -> Vec<Ve
             }
         }
     }
-    trails.iter().map(|trail| curve(trail)).collect()
+    // The number of places changes with time, also when all of them are the same.
+    let is_still = |trail: &[Vec3]| trail.iter().all(|place| *place == trail[0]);
+    let trails = trails.iter().map(|trail| match is_still(trail) {
+        true => Vec::new(),
+        false => curve(trail),
+    });
+    trails.collect()
 }
 
 /// Rounds the corners of a way.
@@ -262,6 +270,25 @@ mod tests {
         assert_eq!(playback.moment, 0.0);
         playback.go_back();
         assert_eq!(playback.moment, 6000.0);
+    }
+
+    #[test]
+    fn someone_who_stands_still_is_the_same_at_every_moment() {
+        // These numbers can't be stored exactly, so mixing them would round differently each time.
+        let still = [(0, vec3(12.345, 0.678, -9.101))];
+        let captures: Vec<(u64, u32, &[(i32, Vec3)])> =
+            (0..400).map(|i| (i * 50, 0, &still[..])).collect();
+        let recording = Arc::new(recording(&captures));
+        let opened = Opened::new(PathBuf::new(), recording, 0, None).unwrap();
+        let at = |moment| {
+            let people = everyone(&opened, moment);
+            (trails(&opened, moment, &people), people)
+        };
+        let first = at(0.0);
+        assert_eq!(first.1.len(), 1);
+        for step in 1..1000 {
+            assert_eq!(at(f64::from(step) * 17.3), first);
+        }
     }
 
     #[test]

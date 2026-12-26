@@ -120,7 +120,7 @@ pub(crate) fn start(
         projection.clone(),
         *rays,
         *look,
-        Rest::default(),
+        Rest::new(FRAMES),
         Painter { image, path },
     ));
 }
@@ -179,8 +179,7 @@ pub(crate) fn go_on(
     }
     let left = rest.go_on(false);
     jitter.offset = spread(rest.frame);
-    let share = 1.0 - left as f32 / (FRAMES + STILL) as f32;
-    *status = Status::Painting(share);
+    *status = Status::Painting(rest.share(left));
     if left == 0 {
         let path = painter.path.clone();
         let image = painter.image.clone();

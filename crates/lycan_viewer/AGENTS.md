@@ -22,6 +22,8 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 `render/layer.rs` keeps the voxels as a picture of their own, because sending rays takes far longer than everything else.
 Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
 People are drawn in front of that picture, and averaged once it is finished.
+When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
+In the running game only the first frame of the voxels counts, because new ones come about every second.
 Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
 
 ## Files

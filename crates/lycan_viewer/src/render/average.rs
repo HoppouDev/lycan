@@ -137,7 +137,7 @@ pub(super) fn draw(
     let pipelines = [pass.enlarge, pass.add, pass.show];
     let pipelines = pipelines.map(|pipeline| cache.get_render_pipeline(pipeline));
     let [Some(enlarge), Some(add), Some(show)] = pipelines else {
-        rest.miss(1);
+        rest.tell(0);
         return;
     };
     let load = match rest.frame {

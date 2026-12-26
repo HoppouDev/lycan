@@ -16,7 +16,7 @@ use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording;
-use crate::render::{Look, PassesPlugin, Rays};
+use crate::render::{FRAMES, Look, PassesPlugin, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;
 use crate::status::Status;
@@ -275,9 +275,13 @@ fn order(
 fn show_voxels(
     settings: Res<Settings>,
     built: Option<Res<Built>>,
-    view: Single<(&mut Rays, &mut Look), With<View>>,
+    opened: Option<Res<recording::Opened>>,
+    view: Single<(&mut Rays, &mut Look, &mut Rest), With<View>>,
 ) {
-    let (mut rays, mut look) = view.into_inner();
+    let (mut rays, mut look, mut rest) = view.into_inner();
+    // Each second brings new voxels in the running game, and the light would change all the time.
+    let is_live = opened.is_some_and(|opened| opened.live.is_some());
+    rest.voxel_frames = if is_live { 0 } else { FRAMES };
     look.set_if_neq(settings.look);
     let shape = built.map_or_else(Rays::default, |built| built.rays());
     *rays = Rays {

@@ -31,7 +31,7 @@ use bevy::render::view::{
 };
 use bytemuck::cast_slice;
 
-use super::layer::{FRAMES, Layer, Rest};
+use super::layer::{Layer, Rest};
 use crate::viewer::color;
 use crate::volume::Textures;
 
@@ -234,7 +234,7 @@ pub(super) fn draw(
     };
     let pipelines = pipelines.map(|pipeline| cache.get_render_pipeline(pipeline));
     let [Some(march), Some(show)] = pipelines else {
-        rest.miss(FRAMES);
+        rest.tell(0);
         return;
     };
     let device = context.render_device();
@@ -268,10 +268,10 @@ pub(super) fn draw(
         offsets: [view.offset, index.index()],
         group,
     };
-    if layer.frames <= FRAMES {
+    if layer.frames <= rest.voxel_frames {
         add(&mut context, &mut layer, is_solid, &brush, march);
     }
-    rest.miss((FRAMES + 1).saturating_sub(layer.frames));
+    rest.tell(layer.frames);
 
     let recorder = context.diagnostic_recorder();
     let recorder = recorder.as_deref();

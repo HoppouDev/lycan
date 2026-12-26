@@ -94,7 +94,7 @@ impl Chosen {
 }
 
 /// Has everyone who is there at the shown moment.
-#[derive(Debug, Default, Resource)]
+#[derive(Debug, Default, PartialEq, Resource)]
 pub(crate) struct Crowd {
     people: Vec<Someone>,
     /// Has the way that each of them took.
@@ -181,8 +181,9 @@ pub(crate) fn look(
     if opened.is_changed() || *last != Some(playback.moment) {
         *last = Some(playback.moment);
         let people = everyone(&opened, playback.moment);
-        crowd.trails = trails(&opened, playback.moment, &people);
-        crowd.people = people;
+        let trails = trails(&opened, playback.moment, &people);
+        // Time goes on all the time, but the view only has to change when someone moves.
+        crowd.set_if_neq(Crowd { people, trails });
     }
 }
 
