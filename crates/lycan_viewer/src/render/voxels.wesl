@@ -52,6 +52,8 @@ const SIDE: f32 = 8.0;
 const BORDERED: f32 = 10.0;
 /// Is the length of a step to the surface, which is short enough to not jump over thin shapes.
 const STEP: f32 = 0.7;
+/// Is the longest step to something that is only in the way of light, where edges are soft anyway.
+const LIGHT_STEP: f32 = 1.4;
 /// Is how far behind a wall a ray goes on, so that rounding can't hold it there.
 const PAST: f32 = 0.01;
 /// Ends rays that would go on forever because of rounding.
@@ -127,7 +129,7 @@ fn find(place: vec3<f32>) -> Brick {
     return unpack(nodes[node + index(brick & vec3<i32>(7), vec3<i32>(8))], low);
 }
 
-/// Returns the level at a place in a brick, or up to a voxel beside it.
+/// Returns the level at a place in a brick, or up to half of a voxel beside it.
 fn level_in(brick: Brick, place: vec3<f32>) -> f32 {
     let texel = brick.at * BORDERED + 1.0 - brick.low + place;
     return textureSampleLevel(levels, smooth_sampler, texel / (vec3<f32>(rays.bricks) * BORDERED), 0.0).r;
@@ -139,6 +141,15 @@ fn level(place: vec3<f32>) -> f32 {
         return 0.0;
     }
     return level_in(brick, place);
+}
+
+/// Returns the level at a place in a brick or close to it.
+fn level_near(brick: Brick, place: vec3<f32>) -> f32 {
+    // This is how far from its middle a brick knows everything that is blended.
+    if all(abs(place - brick.low - SIDE * 0.5) <= vec3<f32>(SIDE * 0.5 + 0.5)) {
+        return level_in(brick, place);
+    }
+    return level(place);
 }
 
 /// Returns the color for the time that people spent around a place in a brick.
@@ -222,45 +233,59 @@ fn next(ray: Ray, start: f32, end: f32) -> Stop {
     return Stop(unpack(0u, vec3<f32>(0.0)), end, end);
 }
 
-/// Returns where a ray first reaches the surface.
-fn march(ray: Ray, start: f32, end: f32) -> f32 {
+/// Is where a ray is in the solid shape.
+struct Hit {
+    /// Has no highest level when the ray hits nothing.
+    brick: Brick,
+    at: f32,
+}
+
+/// Returns where a ray with steps of this length is in the solid shape for the first time.
+fn march(ray: Ray, start: f32, end: f32, length: f32) -> Hit {
     var at = start;
     for (var i = 0u; i < MOST_STEPS; i++) {
         let stop = next(ray, at, end);
         if stop.brick.highest == 0.0 {
-            return NOTHING;
+            return Hit(stop.brick, NOTHING);
         }
-        for (at = stop.start; at < stop.end; at += STEP) {
+        for (at = stop.start; at < stop.end; at += length) {
             if level_in(stop.brick, ray.origin + ray.direction * at) >= rays.least {
-                return refine(ray, at);
+                return Hit(stop.brick, at);
             }
         }
         at = max(at, stop.end + PAST);
     }
-    return NOTHING;
+    return Hit(unpack(0u, vec3<f32>(0.0)), NOTHING);
 }
 
-/// Returns where the surface is exactly, when it is in the step before `far`.
-fn refine(ray: Ray, far: f32) -> f32 {
-    var ends = vec2<f32>(far - STEP, far);
-    for (var i = 0u; i < 6u; i++) {
-        let middle = (ends.x + ends.y) * 0.5;
-        if level(ray.origin + ray.direction * middle) >= rays.least {
-            ends.y = middle;
+/// Returns where the surface is exactly, when it is in the step before a hit.
+fn refine(ray: Ray, hit: Hit) -> f32 {
+    // Each has how far the ray is, and how much more than the least level is there.
+    var out = vec2<f32>(hit.at - STEP, 0.0);
+    out.y = level_near(hit.brick, ray.origin + ray.direction * out.x) - rays.least;
+    var inside = vec2<f32>(hit.at, 0.0);
+    inside.y = level_in(hit.brick, ray.origin + ray.direction * inside.x) - rays.least;
+    var at = hit.at;
+    for (var i = 0u; i < 2u && out.y < 0.0; i++) {
+        // The level hardly bends within a step, so a straight line finds the place.
+        at = mix(out.x, inside.x, out.y / (out.y - inside.y));
+        let more = level_near(hit.brick, ray.origin + ray.direction * at) - rays.least;
+        if more >= 0.0 {
+            inside = vec2<f32>(at, more);
         } else {
-            ends.x = middle;
+            out = vec2<f32>(at, more);
         }
     }
-    return ends.y;
+    return at;
 }
 
-/// Returns the direction in which the level falls the most.
-fn normal(place: vec3<f32>) -> vec3<f32> {
+/// Returns the direction in which the level falls the most, at a place in a brick or close to it.
+fn normal(brick: Brick, place: vec3<f32>) -> vec3<f32> {
     let by = vec2<f32>(1.0, 0.0);
     let falls = vec3<f32>(
-        level(place - by.xyy) - level(place + by.xyy),
-        level(place - by.yxy) - level(place + by.yxy),
-        level(place - by.yyx) - level(place + by.yyx),
+        level_near(brick, place - by.xyy) - level_near(brick, place + by.xyy),
+        level_near(brick, place - by.yxy) - level_near(brick, place + by.yxy),
+        level_near(brick, place - by.yyx) - level_near(brick, place + by.yyx),
     );
     return normalize(falls + vec3<f32>(0.0, 1e-6, 0.0));
 }
@@ -291,10 +316,12 @@ fn light(place: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     // The first frame has no random numbers, so that nothing flickers while something moves.
     let is_first = rays.frame == 0u;
     let start = place + normal * 1.5;
+    // Without any smoothing, there are shapes that are thinner than the longest step.
+    let length = min(LIGHT_STEP, rays.step);
     let spread = select(sphere(random(pixel, 0u).xy) * SUN_SIZE, vec3<f32>(0.0), is_first);
     let to_sun = ray(start, normalize(rays.sun + spread));
     var sun = saturate(dot(normal, rays.sun));
-    if sun > 0.0 && march(to_sun, 0.0, range(to_sun).y) < NOTHING {
+    if sun > 0.0 && march(to_sun, 0.0, range(to_sun).y, length).at < NOTHING {
         sun = 0.0;
     }
 
@@ -306,10 +333,9 @@ fn light(place: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
         }
     } else {
         let to_sky = ray(start, normalize(normal + sphere(random(pixel, 1u).xy)));
-        let hit = march(to_sky, 0.0, min(range(to_sky).y, SKY_DISTANCE / rays.voxel));
-        if hit < NOTHING {
-            let place = to_sky.origin + to_sky.direction * hit;
-            sky = color(find(place), place) * BOUNCE;
+        let hit = march(to_sky, 0.0, min(range(to_sky).y, SKY_DISTANCE / rays.voxel), length);
+        if hit.at < NOTHING {
+            sky = color(hit.brick, to_sky.origin + to_sky.direction * hit.at) * BOUNCE;
         }
     }
     return vec3<f32>(sun * SUN) + sky * SKY;
@@ -363,16 +389,17 @@ struct Surface {
 fn surface(in: FullscreenVertexOutput) -> Surface {
     let sight = sight_aside(in.position.xy);
     let start = come_out(sight.ray, sight.start, sight.end);
-    let hit = march(sight.ray, start, sight.end);
-    if hit == NOTHING {
+    let hit = march(sight.ray, start, sight.end, STEP);
+    if hit.at == NOTHING {
         // This counts for the average as well, which makes edges smooth.
         return Surface(vec4<f32>(0.0), 0.0);
     }
-    let place = sight.ray.origin + sight.ray.direction * hit;
-    let normal = normal(place);
-    let lit = color(find(place), place) * light(place, normal, in.position.xy);
+    let at = refine(sight.ray, hit);
+    let place = sight.ray.origin + sight.ray.direction * at;
+    let normal = normal(hit.brick, place);
+    let lit = color(hit.brick, place) * light(place, normal, in.position.xy);
     // The depth is 1 at the near plane and 0 infinitely far away.
-    return Surface(vec4<f32>(lit, 1.0), view.clip_from_view[3][2] / (hit * sight.away));
+    return Surface(vec4<f32>(lit, 1.0), view.clip_from_view[3][2] / (at * sight.away));
 }
 
 /// Shows the surface where no figure is in front of it.
