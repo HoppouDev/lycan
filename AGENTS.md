@@ -45,7 +45,15 @@ sh scripts/check-punctuation.sh
 ```
 
 The last one only sees files that git tracks, so add new ones first.
+CI also runs `prek run --all-files`, which formats Markdown and TOML, and `cog check`.
 Some tests need a graphics card or the running game, and the `AGENTS.md` of their module has the command.
+
+## Commits
+
+Run `prek install` once in each clone, so that every commit is checked and formatted.
+It needs [prek](https://prek.j178.dev) and [cocogitto](https://docs.cocogitto.io).
+
+Messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix: keep lines in place`, and `cog verify` refuses others.
 
 ## Rules for the whole project
 

@@ -37,11 +37,15 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 
 ## Rules
 
-- Never do slow work in a system, because the window stands still meanwhile. Give it to the thread in `volume/workshop.rs`.
-- Draw nothing while nothing happens. A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
+- Never do slow work in a system, because the window stands still meanwhile.
+  Give it to the thread in `volume/workshop.rs`.
+- Draw nothing while nothing happens.
+  A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
 - The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.
-- People always move in the live view, so whatever waits for the view to rest never happens there. Only a slow camera may lower the resolution.
-- Whatever leaves out captures picks the first one of each `beat` in `steps.rs`. Counting from the shown moment would pick others each time, and lines would tremble.
+- People always move in the live view, so whatever waits for the view to rest never happens there.
+  Only a slow camera may lower the resolution.
+- Whatever leaves out captures picks the first one of each `beat` in `steps.rs`.
+  Counting from the shown moment would pick others each time, and lines would tremble.
 - Add a key only to the list in `keys.rs`, which the keyboard, the tooltips and the help share.
 - Slint and Bevy share a graphics device, so update both together, and only when they use the same version of wgpu.
 - The world is in meters with y up, and `place` in `steps.rs` converts to it.

@@ -1,8 +1,8 @@
 [workspace]
+resolver = "3"
 members = ["crates/*"]
 # Keeps `cargo run` short.
 default-members = ["crates/lycan_viewer"]
-resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
@@ -12,7 +12,10 @@ rust-version = "1.100.0"
 
 [workspace.dependencies]
 # The viewer draws 3D meshes and lines into pictures, which Slint shows in its window.
-bevy = { version = "0.20.1", default-features = false, features = [
+bevy = {
+  version = "0.20.1",
+  default-features = false,
+  features = [
     "async_executor",
     "bevy_anti_alias",
     "bevy_gizmos_render",
@@ -23,7 +26,8 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "pan_orbit_camera",
     "png",
     "std",
-] }
+  ]
+}
 bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
 colorous = "1.0.16"
 glam = { version = "0.34.4", default-features = false, features = ["bytemuck", "i32", "std"] }
@@ -39,26 +43,27 @@ mat = { git = "https://github.com/HoppouDev/mat.git", default-features = false }
 rayon = "1.12.0"
 # Slint only shares pictures with Bevy while both use the same version of wgpu, and may change how in
 # each release.
-slint = { version = "~1.19.1", default-features = false, features = [
+slint = {
+  version = "~1.19.1",
+  default-features = false,
+  features = [
     "accessibility",
     "backend-winit",
     "compat-1-18",
     "renderer-femtovg-wgpu",
     "std",
     "unstable-wgpu-30",
-] }
+  ]
+}
 slint-build = "~1.19.1"
 # Is unmaintained since 5.4.2, but small, and the only crate that just moves files to the trash.
 trash = { version = "5.4.2", default-features = false, features = ["freedesktop", "jiff"] }
 unicode-width = "0.2.2"
 
-[workspace.lints.rust]
-missing_docs = "warn"
-missing_debug_implementations = "warn"
-unreachable_pub = "warn"
-unsafe_op_in_unsafe_fn = "warn"
-
 [workspace.lints.clippy]
+# The groups are those of STYLE.md, which sorting would tear apart.
+# tombi: format.rules.table-keys-order.disabled = true
+
 # Code
 too_many_lines = "warn"
 wildcard_imports = "warn"
@@ -87,3 +92,9 @@ doc_paragraphs_missing_punctuation = "warn"
 # Lint exceptions
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "warn"

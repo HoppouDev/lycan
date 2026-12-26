@@ -20,7 +20,8 @@ It is a crate of its own because Slint writes Rust that needs `unsafe`, which th
 
 ## Rules
 
-- The window only shows what `Show` has, and asks for everything with `Do.act`. It decides nothing itself.
+- The window only shows what `Show` has, and asks for everything with `Do.act`.
+  It decides nothing itself.
 - A new `Action` also needs a line in `act` in `interface.rs` or `act.rs` of the viewer, or nothing happens.
 - Use a control from `ui/material` or `ui/components` before you write a new one.
 - Take colors and sizes from `Theme`.
