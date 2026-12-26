@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use super::area::Area;
 use super::jumps::pack;
-use super::smooth::{BORDERED, Smoother, Weights};
+use super::smooth::{BORDERED, Smoother, Weights, step};
 use super::stays::{Choice, Grid, Stays};
 use super::tree::{CUBE, SIDE, Tree, neighbors, place};
 
@@ -72,6 +72,8 @@ pub(crate) struct Build {
     pub(crate) cold: f32,
     /// Is the level that gets the last color.
     pub(crate) hot: f32,
+    /// Is how many voxels apart a ray through fog has to look.
+    pub(crate) step: f32,
 }
 
 /// Is what a build knows about a brick.
@@ -133,7 +135,12 @@ impl Voxels {
         self.nodes = pack(&self.tree, self.bricks, &self.highest);
         self.color(&sums);
         let [cold, hot] = self.ends(&sums);
-        Build { changed, cold, hot }
+        Build {
+            changed,
+            cold,
+            hot,
+            step: step(reach),
+        }
     }
 
     /// Smooths every brick that a change reaches, and returns their numbers.

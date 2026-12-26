@@ -89,6 +89,7 @@ impl Built {
             bricks: self.bricks,
             cold: self.build.cold,
             hot: self.build.hot,
+            step: self.build.step,
             ..default()
         }
     }

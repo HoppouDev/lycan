@@ -22,7 +22,7 @@ pub(crate) use self::voxels::Rays;
 use crate::volume::Textures;
 
 /// Has the names of all passes, by which their times can be found.
-pub(crate) const PASSES: [&str; 3] = ["layer", "voxels", "average"];
+pub(crate) const PASSES: [&str; 4] = ["coarse", "layer", "voxels", "average"];
 
 /// Has half of the size of a camera's image while it draws at half of the resolution.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]

@@ -25,6 +25,8 @@ People are drawn in front of that picture, and averaged once it is finished.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 Rays jump over everything that is empty or below the least level, by what `volume/jumps.rs` packs for the shader.
+Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
+Each time, pixels whose neighbors look the same are blended from them, and need no ray.
 Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
 
 ## Files

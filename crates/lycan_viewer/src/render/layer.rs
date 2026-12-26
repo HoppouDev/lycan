@@ -74,8 +74,12 @@ pub(super) struct Layer {
     size: UVec2,
     /// Has the average of all frames, with how much of each pixel the voxels hide.
     pub(super) color: TextureView,
-    /// Is where the surface is.
+    /// Is where the surface is, or marks which pixels of the fog are filled.
     pub(super) depth: TextureView,
+    /// Have fog for every second and every fourth pixel in both directions.
+    pub(super) coarse: [TextureView; 2],
+    /// Marks which of every second pixel are filled.
+    pub(super) coarse_depth: TextureView,
     shown: Shown,
     /// Counts the frames that were drawn since the picture had to change.
     pub(super) frames: u32,
@@ -94,9 +98,19 @@ struct Shown {
     build: u32,
 }
 
+/// Returns the size of a picture with every second pixel, and one more after the last.
+pub(super) fn half(size: UVec2) -> UVec2 {
+    (size + 1) / 2 + 1
+}
+
 impl Layer {
+    /// Returns how many pixels are drawn, which start in the upper left corner.
+    pub(super) fn pixels(&self) -> UVec2 {
+        self.shown.size
+    }
+
     fn new(device: &RenderDevice, size: UVec2, shown: Shown) -> Self {
-        let texture = |label, format| {
+        let texture = |label, size: UVec2, format| {
             let texture = device.create_texture(&TextureDescriptor {
                 label: Some(label),
                 size: size.to_extents(),
@@ -111,8 +125,11 @@ impl Layer {
         };
         Layer {
             size,
-            color: texture("layer color", TextureFormat::Rgba16Float),
-            depth: texture("layer depth", CORE_3D_DEPTH_FORMAT),
+            color: texture("layer color", size, TextureFormat::Rgba16Float),
+            depth: texture("layer depth", size, CORE_3D_DEPTH_FORMAT),
+            coarse: [half(size), half(half(size))]
+                .map(|size| texture("coarse fog", size, TextureFormat::Rgba16Float)),
+            coarse_depth: texture("coarse depth", half(size), CORE_3D_DEPTH_FORMAT),
             shown,
             frames: 0,
         }

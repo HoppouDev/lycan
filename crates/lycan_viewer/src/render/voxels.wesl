@@ -28,6 +28,8 @@ struct Rays {
     frame: u32,
     /// Is how far beside the middle of a pixel this frame looks, in pixels.
     aside: vec2<f32>,
+    /// Is the length of a step through fog.
+    step: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -37,9 +39,10 @@ struct Rays {
 @group(0) @binding(4) var corners: texture_3d<f32>;
 @group(0) @binding(5) var smooth_sampler: sampler;
 @group(0) @binding(6) var figures: texture_depth_2d;
-@group(0) @binding(7) var<storage, read> viridis: array<vec4<f32>>;
+/// Has all colors in a row.
+@group(0) @binding(7) var viridis: texture_2d<f32>;
 
-/// Is the picture of the voxels without people, which only the last pass reads.
+/// Is the picture from the pass before, which has the voxels without people for the last pass.
 @group(1) @binding(0) var layer: texture_2d<f32>;
 @group(1) @binding(1) var layer_depth: texture_depth_2d;
 
@@ -47,14 +50,17 @@ struct Rays {
 const SIDE: f32 = 8.0;
 /// Is the side of a brick with its border.
 const BORDERED: f32 = 10.0;
-/// Is the length of a step, which is short enough to not jump over thin shapes.
+/// Is the length of a step to the surface, which is short enough to not jump over thin shapes.
 const STEP: f32 = 0.7;
 /// Is how far behind a wall a ray goes on, so that rounding can't hold it there.
 const PAST: f32 = 0.01;
 /// Ends rays that would go on forever because of rounding.
 const MOST_STEPS: u32 = 2000u;
-/// Marks a block without any time in it, whose other bits have the distance to the next one.
+/// Marks a block without any time in it.
 const EMPTY: u32 = 0x80000000u;
+/// Is how many bits tell how far a box of empty bricks reaches in a direction, and a box of blocks.
+const BRICK_BITS: u32 = 4u;
+const BLOCK_BITS: u32 = 5u;
 /// Is the distance of a ray that hits nothing.
 const NOTHING: f32 = 1e9;
 
@@ -140,14 +146,22 @@ fn color(brick: Brick, place: vec3<f32>) -> vec3<f32> {
     // Each corner is the middle of a texel, so nothing of other bricks is blended in.
     let texel = brick.at * 2.0 + 0.5 + saturate((place - brick.low) / SIDE);
     let around = textureSampleLevel(corners, smooth_sampler, texel / (vec3<f32>(rays.bricks) * 2.0), 0.0).r;
-    let heat = saturate((around - rays.cold) / max(rays.hot - rays.cold, 1e-4)) * 255.0;
-    return mix(viridis[u32(heat)].rgb, viridis[min(u32(heat) + 1u, 255u)].rgb, fract(heat));
+    let heat = saturate((around - rays.cold) / max(rays.hot - rays.cold, 1e-4));
+    // The first and the last color are in the middle of their texels.
+    let count = f32(textureDimensions(viridis).x);
+    let at = vec2<f32>((heat * (count - 1.0) + 0.5) / count, 0.5);
+    return textureSampleLevel(viridis, smooth_sampler, at, 0.0).rgb;
 }
 
-/// Returns where a ray leaves a cube.
-fn leave(ray: Ray, low: vec3<f32>, side: f32) -> f32 {
-    let walls = (low + side * step(vec3<f32>(0.0), ray.direction) - ray.origin) * ray.inverse;
+/// Returns where a ray leaves a box.
+fn leave(ray: Ray, low: vec3<f32>, high: vec3<f32>) -> f32 {
+    let walls = (select(low, high, ray.direction > vec3<f32>(0.0)) - ray.origin) * ray.inverse;
     return min(walls.x, min(walls.y, walls.z));
+}
+
+/// Unpacks how far an empty box reaches in three directions, with this many bits for each.
+fn reach(packed: u32, bits: u32) -> vec3<f32> {
+    return vec3<f32>(vec3<u32>(packed, packed >> bits, packed >> (2u * bits)) & vec3<u32>((1u << bits) - 1u));
 }
 
 /// Returns where a ray is in the volume, which is nowhere when the end comes first.
@@ -174,8 +188,8 @@ struct Stop {
 
 /// Goes on to the next brick from `start` on.
 ///
-/// Around each empty place, the nodes tell how large the cube is in which there is nothing, so that
-/// the ray can leave all of it at once.
+/// Around each empty place, the nodes tell how large the box is in which there is nothing, so that the
+/// ray can leave all of it at once.
 fn next(ray: Ray, start: f32, end: f32) -> Stop {
     let blocks = vec3<i32>(rays.blocks);
     var at = start;
@@ -183,21 +197,26 @@ fn next(ray: Ray, start: f32, end: f32) -> Stop {
         let place = vec3<i32>(floor((ray.origin + ray.direction * at) / SIDE));
         let block = clamp(place >> vec3<u32>(3u), vec3<i32>(0), blocks - 1);
         let node = nodes[index(block, blocks)];
-        // Is the empty cube, first in blocks or bricks and then in voxels.
-        var low = block;
-        var gap = i32(node & ~EMPTY);
+        // Is the empty box around the block or the brick, and the side of one of those.
+        var middle = vec3<f32>(block);
+        var gap = node & ~EMPTY;
+        var bits = BLOCK_BITS;
         var side = SIDE * SIDE;
         if node < EMPTY {
             let entry = nodes[node + index(place & vec3<i32>(7), vec3<i32>(8))];
-            let brick = unpack(entry, vec3<f32>(place) * SIDE);
+            middle = vec3<f32>(place);
+            let brick = unpack(entry, middle * SIDE);
             if brick.highest > rays.least {
-                return Stop(brick, at, min(max(leave(ray, brick.low, SIDE), at), end));
+                let out = leave(ray, brick.low, brick.low + SIDE);
+                return Stop(brick, at, min(max(out, at), end));
             }
-            low = place;
-            gap = select(1, i32(entry), brick.highest == 0.0);
+            gap = select(0u, entry, brick.highest == 0.0);
+            bits = BRICK_BITS;
             side = SIDE;
         }
-        let far = leave(ray, vec3<f32>(low - gap + 1) * side, f32(2 * gap - 1) * side);
+        let low = middle - reach(gap, bits);
+        let high = middle + 1.0 + reach(gap >> (3u * bits), bits);
+        let far = leave(ray, low * side, high * side);
         at = max(far, at) + PAST;
     }
     return Stop(unpack(0u, vec3<f32>(0.0)), end, end);
@@ -329,9 +348,9 @@ fn sight(uv: vec2<f32>) -> Sight {
     return Sight(ray, away, inside.x, inside.y);
 }
 
-/// Returns the ray for this frame of the layer.
-fn sight_aside(in: FullscreenVertexOutput) -> Sight {
-    return sight(in.uv + rays.aside / view.main_pass_viewport.zw);
+/// Returns the ray for a pixel of the layer in this frame.
+fn sight_aside(pixel: vec2<f32>) -> Sight {
+    return sight((pixel + rays.aside) / view.main_pass_viewport.zw);
 }
 
 struct Surface {
@@ -342,7 +361,7 @@ struct Surface {
 /// Draws the surface into the layer.
 @fragment
 fn surface(in: FullscreenVertexOutput) -> Surface {
-    let sight = sight_aside(in);
+    let sight = sight_aside(in.position.xy);
     let start = come_out(sight.ray, sight.start, sight.end);
     let hit = march(sight.ray, start, sight.end);
     if hit == NOTHING {
@@ -378,10 +397,71 @@ fn show_surface(in: FullscreenVertexOutput) -> Surface {
     return Surface(lit * cover, depth);
 }
 
-/// Draws the fog into the layer.
+/// Is how much light can differ between rays that are 4 and 2 pixels apart, before the pixels in
+/// between need rays of their own. It is the square root of light, as that is close to how bright
+/// something looks.
+const SAME_OF_4: f32 = 4.0 / 255.0;
+const SAME_OF_2: f32 = 8.0 / 255.0;
+
+/// Returns the fog at a pixel by the rays around it, which are 2 pixels apart, unless they differ too
+/// much.
+fn blend(in: FullscreenVertexOutput, most: f32) -> vec4<f32> {
+    let pixel = vec2<i32>(in.position.xy);
+    let low = pixel >> vec2<u32>(1u);
+    let near = textureLoad(layer, low, 0);
+    let is_between = (pixel & vec2<i32>(1)) == vec2<i32>(1);
+    if !any(is_between) {
+        return near;
+    }
+    let right = textureLoad(layer, low + vec2<i32>(1, 0), 0);
+    let below = textureLoad(layer, low + vec2<i32>(0, 1), 0);
+    let across = textureLoad(layer, low + vec2<i32>(1, 1), 0);
+    let least = sqrt(min(min(near, right), min(below, across)));
+    let highest = sqrt(max(max(near, right), max(below, across)));
+    if any(highest.rgb - least.rgb > vec3<f32>(most)) {
+        discard;
+    }
+    let share = select(vec2<f32>(0.0), vec2<f32>(0.5), is_between);
+    return mix(mix(near, right, share.x), mix(below, across, share.x), share.y);
+}
+
+/// Fills every second pixel in both directions where no more rays are needed, and leaves out others.
+///
+/// This is not a part of [`fog_of_2`], because the graphics card finishes neighbors together. All of
+/// them would take as long as those with a ray.
+@fragment
+fn blend_of_4(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    return blend(in, SAME_OF_4);
+}
+
+/// Fills the layer where no more rays are needed, and leaves out other pixels.
+@fragment
+fn blend_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    return blend(in, SAME_OF_2);
+}
+
+/// Returns the fog behind a pixel in this frame of the layer.
+fn glow_aside(pixel: vec2<f32>) -> vec4<f32> {
+    // The golden ratio spreads the starts of all frames evenly over a step.
+    return glow(sight_aside(pixel), fract(0.5 + f32(rays.frame) * 0.618034), NOTHING);
+}
+
+/// Draws the fog for every fourth pixel in both directions.
+@fragment
+fn fog_of_4(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    return glow_aside(floor(in.position.xy) * 4.0 + 0.5);
+}
+
+/// Draws the fog for every second pixel in both directions, where it is not filled yet.
+@fragment
+fn fog_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    return glow_aside(floor(in.position.xy) * 2.0 + 0.5);
+}
+
+/// Draws the fog into the layer, where it is not filled yet.
 @fragment
 fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return glow(sight_aside(in), random(in.position.xy, 2u).x, NOTHING);
+    return glow_aside(in.position.xy);
 }
 
 /// Shows the fog, which ends where a figure is.
@@ -397,26 +477,34 @@ fn show_fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 
 /// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.
 ///
-/// The ray starts after this share of a step.
+/// The ray first looks after this share of a step.
 fn glow(sight: Sight, share: f32, distance: f32) -> vec4<f32> {
     let ray = sight.ray;
-    var at = sight.start + STEP * share;
+    let first = sight.start + rays.step * share;
+    // Each look stands for half of a step on both sides, but there is nothing behind the volume.
+    let last = min(sight.end, distance / sight.away + rays.step * 0.5);
     var glow = vec3<f32>(0.0);
     var clear = 1.0;
-    let end = min(sight.end, distance / sight.away);
+    // Counts the steps from the start, so that neighbors always look at the same distances.
+    var step = 0.0;
+    var at = first;
     for (var i = 0u; i < MOST_STEPS && clear > 0.01; i++) {
-        let stop = next(ray, at, end);
+        let stop = next(ray, at, last);
         if stop.brick.highest == 0.0 {
             break;
         }
-        for (at = stop.start; at < stop.end; at += STEP) {
+        // Rounding must not leave out a step that is exactly at the start.
+        step = max(step, ceil((stop.start - first) / rays.step - 0.001));
+        for (at = first + step * rays.step; at < stop.end; at = first + step * rays.step) {
             let place = ray.origin + ray.direction * at;
             let heat = (level_in(stop.brick, place) - rays.least) / (1.0 - rays.least);
             if heat > 0.0 {
-                let hidden = 1.0 - exp(-heat * heat * rays.fog * rays.voxel * STEP);
+                let length = min(rays.step, last - at);
+                let hidden = 1.0 - exp(-heat * heat * rays.fog * rays.voxel * length);
                 glow += clear * hidden * color(stop.brick, place);
                 clear *= 1.0 - hidden;
             }
+            step += 1.0;
         }
         at = max(at, stop.end + PAST);
     }

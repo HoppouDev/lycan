@@ -18,12 +18,28 @@ pub(crate) struct Weights {
     values: [f32; FARTHEST + 1],
 }
 
+/// Returns the standard deviation of the curve that smooths over `reach` voxels.
+fn deviation(reach: usize) -> f32 {
+    // This puts the end of the curve at 2.5 of them, where it is nearly zero.
+    (reach.min(FARTHEST) as f32 + 0.5) / 2.5
+}
+
+/// Returns how many voxels apart a ray can look at smoothed time without missing anything.
+///
+/// Nothing in it is narrower than the curve, so more looks would only see the same again.
+pub(crate) fn step(reach: usize) -> f32 {
+    // This many deviations made no visible difference to many more looks, also at edges.
+    const DEVIATIONS: f32 = 1.55;
+    // Even without any smoothing, the graphics card blends between voxels.
+    const LEAST: f32 = 0.7;
+    (deviation(reach) * DEVIATIONS).max(LEAST)
+}
+
 impl Weights {
     /// Returns a bell curve that spreads time over `reach` voxels in each direction.
     pub(crate) fn new(reach: usize) -> Self {
         let reach = reach.min(FARTHEST);
-        // This puts the end of the curve at 2.5 standard deviations, where it is nearly zero.
-        let deviation = (reach as f32 + 0.5) / 2.5;
+        let deviation = deviation(reach);
         let mut values = [0.0; FARTHEST + 1];
         for (index, value) in values[..=reach].iter_mut().enumerate() {
             *value = (-0.5 * (index as f32 / deviation).powi(2)).exp();
