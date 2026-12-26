@@ -3,6 +3,7 @@
 //! [`voxels::Voxels`] does that for a recording, and [`Workshop`] in the background.
 
 mod area;
+mod jumps;
 mod smooth;
 mod stays;
 mod textures;

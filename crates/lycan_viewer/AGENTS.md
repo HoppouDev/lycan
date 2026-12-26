@@ -24,6 +24,7 @@ Rays are only sent again when something in `Shown` differs, and until enough fra
 People are drawn in front of that picture, and averaged once it is finished.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
 In the running game only the first frame of the voxels counts, because new ones come about every second.
+Rays jump over everything that is empty or below the least level, by what `volume/jumps.rs` packs for the shader.
 Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
 
 ## Files

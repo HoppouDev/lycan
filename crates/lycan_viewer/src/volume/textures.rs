@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::extract_resource::ExtractResource;
 use bevy::render::render_resource::{
-    Buffer, BufferInitDescriptor, BufferUsages, Extent3d, Origin3d, TexelCopyBufferLayout,
+    Buffer, BufferDescriptor, BufferUsages, Extent3d, Origin3d, TexelCopyBufferLayout,
     TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor, TextureDimension,
     TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
 };
@@ -37,7 +37,7 @@ pub(crate) struct Textures {
 }
 
 impl Textures {
-    /// Creates empty textures for voxels, and uploads where their bricks are.
+    /// Creates empty textures for voxels.
     pub(crate) fn new(voxels: &Voxels, device: &RenderDevice) -> Self {
         let texture = |label, side: usize| {
             let size = voxels.bricks * side as u32;
@@ -59,10 +59,11 @@ impl Textures {
         let levels = texture("voxel levels", BORDERED);
         let corners = texture("voxel corners", CORNERS);
         Textures {
-            nodes: device.create_buffer_with_data(&BufferInitDescriptor {
+            nodes: device.create_buffer(&BufferDescriptor {
                 label: Some("voxel nodes"),
-                contents: cast_slice(&voxels.tree.nodes),
-                usage: BufferUsages::STORAGE,
+                size: size_of_val(&voxels.tree.nodes[..]) as u64,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
             }),
             levels: levels.create_view(&TextureViewDescriptor::default()),
             corners: corners.create_view(&TextureViewDescriptor::default()),
@@ -72,9 +73,10 @@ impl Textures {
         }
     }
 
-    /// Uploads these bricks, whose numbers are in order, and all colors.
+    /// Uploads these bricks, whose numbers are in order, and all colors and nodes.
     pub(crate) fn update(&mut self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
         self.build += 1;
+        queue.write_buffer(&self.nodes, 0, cast_slice(&voxels.nodes));
         let row = voxels.bricks.x as usize;
         let mut waiting = 0;
         for bricks in changed.chunk_by(|a, b| a / row == b / row && b - a <= NEAR) {

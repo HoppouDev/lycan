@@ -9,6 +9,7 @@ use lycan_recording::Recording;
 use rayon::prelude::*;
 
 use super::area::Area;
+use super::jumps::pack;
 use super::smooth::{BORDERED, Smoother, Weights};
 use super::stays::{Choice, Grid, Stays};
 use super::tree::{CUBE, SIDE, Tree, neighbors, place};
@@ -52,6 +53,10 @@ pub(crate) struct Voxels {
     pub(crate) bricks: UVec3,
     /// Has the level of each voxel, in bricks with a border.
     pub(crate) levels: Vec<f16>,
+    /// Has the highest level in each brick with its border, from 0 to 255.
+    highest: Vec<u8>,
+    /// Tells the shader where bricks are.
+    pub(crate) nodes: Vec<u32>,
     /// Has the level around the corners of each brick, which gives voxels a color.
     pub(crate) corners: Vec<f16>,
     /// Is the reach of the smoothing, or missing before the first build.
@@ -94,6 +99,8 @@ impl Voxels {
             seconds: vec![[0.0; CUBE]; count],
             bricks,
             levels: vec![f16::ZERO; size(BORDERED)],
+            highest: vec![0; size(1)],
+            nodes: Vec::new(),
             corners: vec![f16::ZERO; size(CORNERS)],
             reach: None,
         }
@@ -123,6 +130,7 @@ impl Voxels {
             )
             .collect();
         let changed = self.smooth(&sums, &Weights::new(reach));
+        self.nodes = pack(&self.tree, self.bricks, &self.highest);
         self.color(&sums);
         let [cold, hot] = self.ends(&sums);
         Build { changed, cold, hot }
@@ -136,8 +144,9 @@ impl Voxels {
         let in_layer = width * height;
         self.levels
             .par_chunks_exact_mut(in_layer * BORDERED.pow(3))
+            .zip(self.highest.par_chunks_exact_mut(in_layer))
             .enumerate()
-            .map_init(Smoother::default, |smoother, (layer, levels)| {
+            .map_init(Smoother::default, |smoother, (layer, (levels, highest))| {
                 let mut changed = Vec::new();
                 let numbers = layer * in_layer..sums.len().min((layer + 1) * in_layer);
                 for number in numbers {
@@ -159,6 +168,9 @@ impl Voxels {
                     }
                     let at = place(number % in_layer, self.bricks);
                     let smoothed = smoothed.map(|seconds| level(seconds / volume));
+                    // Rays skip bricks by this, so it must not be lower than what the texture has.
+                    let most = f16::from_f32(smoothed.iter().copied().fold(0.0, f32::max));
+                    highest[number % in_layer] = (most.to_f32() * 255.0).ceil() as u8;
                     // Most neighbors of a change are too far away from it to differ.
                     if store(&smoothed, at, width, height, levels) {
                         changed.push(number);
