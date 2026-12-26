@@ -16,7 +16,7 @@ use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
 
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
-use crate::render::{FRAMES, Halved, Look, Rays, Rest};
+use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::viewer::color;
 use crate::volume::{Built, Voxels};
@@ -481,7 +481,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         controller,
         Rays::default(),
         Look::default(),
-        Rest::new(FRAMES),
+        Rest::new(Look::default().frames()),
         Halved::default(),
         Fxaa::default(),
     ));
@@ -841,7 +841,7 @@ mod tests {
 
     #[test]
     fn frames_spread_evenly_in_a_pixel() {
-        for count in [STILL, FRAMES] {
+        for count in [STILL, Look::Fog.frames(), Look::Surface.frames()] {
             let places: Vec<Vec2> = (1..=count).map(spread).collect();
             assert!(places.iter().all(|place| place.abs().max_element() <= 0.5));
             let middle = places.iter().sum::<Vec2>() / count as f32;

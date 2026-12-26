@@ -47,6 +47,17 @@ pub enum Look {
     Fog,
 }
 
+impl Look {
+    /// Returns how many frames are averaged, after which more make no visible difference.
+    pub(crate) fn frames(self) -> u32 {
+        match self {
+            // Light comes from many directions, and each frame only follows two of them.
+            Look::Surface => 64,
+            Look::Fog => 16,
+        }
+    }
+}
+
 /// Says how a camera sees the voxels. The shader has the same fields and explains them.
 #[derive(Clone, Component, Copy, Debug, Default, ExtractComponent, PartialEq, ShaderType)]
 #[extract_app(RenderApp)]

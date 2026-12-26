@@ -16,7 +16,7 @@ use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording;
-use crate::render::{FRAMES, Look, PassesPlugin, Rays, Rest};
+use crate::render::{Look, PassesPlugin, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;
 use crate::status::Status;
@@ -283,7 +283,11 @@ fn show_voxels(
     // While new voxels arrive all the time, the light would change with each of them.
     let is_growing =
         settings.grows && playback.is_playing || opened.is_some_and(|opened| opened.live.is_some());
-    rest.voxel_frames = if is_growing { 0 } else { FRAMES };
+    rest.voxel_frames = if is_growing {
+        0
+    } else {
+        settings.look.frames()
+    };
     look.set_if_neq(settings.look);
     let shape = built.map_or_else(Rays::default, |built| built.rays());
     *rays = Rays {

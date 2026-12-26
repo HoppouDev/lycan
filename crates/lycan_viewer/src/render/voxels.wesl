@@ -290,10 +290,10 @@ fn normal(brick: Brick, place: vec3<f32>) -> vec3<f32> {
     return normalize(falls + vec3<f32>(0.0, 1e-6, 0.0));
 }
 
-/// Returns three random numbers from 0 to 1 that differ for each pixel and frame.
-fn random(pixel: vec2<f32>, salt: u32) -> vec3<f32> {
+/// Returns two numbers from 0 to 1 that fill a square evenly over time, and differ for each pixel.
+fn random(pixel: vec2<f32>, salt: u32) -> vec2<f32> {
     // This is the hash pcg3d from "Hash Functions for GPU Rendering" by Jarzynski and Olano.
-    var v = vec3<u32>(vec2<u32>(pixel), rays.frame * 4u + salt) * 1664525u + 1013904223u;
+    var v = vec3<u32>(vec2<u32>(pixel), salt) * 1664525u + 1013904223u;
     v.x += v.y * v.z;
     v.y += v.z * v.x;
     v.z += v.x * v.y;
@@ -301,7 +301,9 @@ fn random(pixel: vec2<f32>, salt: u32) -> vec3<f32> {
     v.x += v.y * v.z;
     v.y += v.z * v.x;
     v.z += v.x * v.y;
-    return vec3<f32>(v >> vec3<u32>(8u)) / 16777216.0;
+    let first = vec2<f32>(v.xy >> vec2<u32>(8u)) / 16777216.0;
+    // This is the sequence R2 by Martin Roberts, which needs far fewer frames than random numbers.
+    return fract(first + f32(rays.frame) * vec2<f32>(0.7548776662, 0.5698402910));
 }
 
 /// Returns an even spread of directions.
@@ -318,7 +320,7 @@ fn light(place: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     let start = place + normal * 1.5;
     // Without any smoothing, there are shapes that are thinner than the longest step.
     let length = min(LIGHT_STEP, rays.step);
-    let spread = select(sphere(random(pixel, 0u).xy) * SUN_SIZE, vec3<f32>(0.0), is_first);
+    let spread = select(sphere(random(pixel, 0u)) * SUN_SIZE, vec3<f32>(0.0), is_first);
     let to_sun = ray(start, normalize(rays.sun + spread));
     var sun = saturate(dot(normal, rays.sun));
     if sun > 0.0 && march(to_sun, 0.0, range(to_sun).y, length).at < NOTHING {
@@ -332,7 +334,7 @@ fn light(place: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
             sky *= 1.0 - 0.3 * smoothstep(rays.least * 0.6, rays.least * 1.2, near);
         }
     } else {
-        let to_sky = ray(start, normalize(normal + sphere(random(pixel, 1u).xy)));
+        let to_sky = ray(start, normalize(normal + sphere(random(pixel, 1u))));
         let hit = march(to_sky, 0.0, min(range(to_sky).y, SKY_DISTANCE / rays.voxel), length);
         if hit.at < NOTHING {
             sky = color(hit.brick, to_sky.origin + to_sky.direction * hit.at) * BOUNCE;

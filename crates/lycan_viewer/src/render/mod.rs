@@ -16,7 +16,7 @@ use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::sync_component::SyncComponent;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 
-pub(crate) use self::layer::{FRAMES, Rest};
+pub(crate) use self::layer::Rest;
 pub use self::voxels::Look;
 pub(crate) use self::voxels::Rays;
 use crate::volume::Textures;

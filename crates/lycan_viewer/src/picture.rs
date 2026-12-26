@@ -18,7 +18,7 @@ use bevy::window::RequestRedraw;
 use crate::camera::{STILL, View, camera, spread};
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::render::{FRAMES, Look, Rays, Rest};
+use crate::render::{Look, Rays, Rest};
 use crate::settings::PictureSize;
 use crate::stage::Wake;
 use crate::status::Status;
@@ -120,7 +120,7 @@ pub(crate) fn start(
         projection.clone(),
         *rays,
         *look,
-        Rest::new(FRAMES),
+        Rest::new(look.frames()),
         Painter { image, path },
     ));
 }

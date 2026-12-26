@@ -21,9 +21,6 @@ use super::{Look, Rays};
 use crate::camera::{STILL, spread};
 use crate::volume::Textures;
 
-/// Is how many frames of the voxels are averaged, after which light doesn't get any smoother.
-pub(crate) const FRAMES: u32 = 256;
-
 /// Is how far a view has come to rest.
 #[derive(Clone, Component, Debug, ExtractComponent)]
 #[extract_app(RenderApp)]
