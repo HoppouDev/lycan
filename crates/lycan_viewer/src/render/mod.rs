@@ -1,10 +1,8 @@
 //! Draws voxels with shaders of our own, in between what Bevy draws.
 
 mod average;
+mod layer;
 mod voxels;
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
@@ -18,29 +16,13 @@ use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::sync_component::SyncComponent;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 
+pub(crate) use self::layer::{FRAMES, Rest};
 pub use self::voxels::Look;
 pub(crate) use self::voxels::Rays;
 use crate::volume::Textures;
 
 /// Has the names of all passes, by which their times can be found.
-pub(crate) const PASSES: [&str; 2] = ["voxels", "average"];
-
-/// Tells the app whether a pass could not draw, because its shader was not ready.
-///
-/// Such a frame must not be averaged with others.
-#[derive(Clone, Debug, Default, Resource)]
-pub(crate) struct Skipped(Arc<AtomicBool>);
-
-impl Skipped {
-    /// Returns whether a pass was skipped since the last call.
-    pub(crate) fn take(&self) -> bool {
-        self.0.swap(false, Ordering::Relaxed)
-    }
-
-    fn set(&self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
+pub(crate) const PASSES: [&str; 3] = ["layer", "voxels", "average"];
 
 /// Has half of the size of a camera's image while it draws at half of the resolution.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
@@ -72,20 +54,22 @@ impl Plugin for PassesPlugin {
             ExtractComponentPlugin::<Rays>::default(),
             ExtractComponentPlugin::<Look>::default(),
             ExtractComponentPlugin::<Halved>::default(),
+            ExtractComponentPlugin::<Rest>::default(),
             ExtractResourcePlugin::<Textures>::default(),
             UniformComponentPlugin::<Rays>::default(),
         ));
-        let skipped = Skipped::default();
-        app.insert_resource(skipped.clone());
         let Some(render) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
         render
-            .insert_resource(skipped)
             .add_systems(RenderStartup, (voxels::prepare, average::prepare))
             .add_systems(
                 Render,
-                average::create_sums.in_set(RenderSystems::PrepareResources),
+                (
+                    // The shader gets the number of the frame together with everything else.
+                    layer::prepare.in_set(RenderSystems::PrepareViews),
+                    average::create_sums.in_set(RenderSystems::PrepareResources),
+                ),
             )
             .add_systems(
                 Core3d,

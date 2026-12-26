@@ -153,6 +153,11 @@ impl Stage {
         } else {
             Duration::ZERO
         };
+        self.pass(passed)
+    }
+
+    /// Lets this much time pass, and returns whether everything wants to go on again soon.
+    pub(crate) fn pass(&mut self, passed: Duration) -> bool {
         self.world()
             .insert_resource(TimeUpdateStrategy::ManualDuration(passed));
         self.app.update();

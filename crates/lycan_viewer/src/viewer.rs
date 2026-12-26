@@ -284,7 +284,6 @@ fn show_voxels(
         least: level(settings.least),
         sun: SUN.normalize(),
         fog: FOG,
-        frame: rays.frame,
         ..shape
     };
 }

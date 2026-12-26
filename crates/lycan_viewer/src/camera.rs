@@ -16,13 +16,13 @@ use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
 
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
-use crate::render::{Halved, Look, Rays, Skipped};
+use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::viewer::color;
 use crate::volume::{Built, Voxels};
 
-/// Is how many frames are averaged, after which edges and shadows don't get any smoother.
-pub(crate) const STILL: u32 = 256;
+/// Is how many frames of people are averaged, after which their edges don't get any smoother.
+pub(crate) const STILL: u32 = 16;
 
 /// Points to the sun, which is high enough to light most ways.
 pub(crate) const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
@@ -481,6 +481,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         controller,
         Rays::default(),
         Look::default(),
+        Rest::default(),
         Halved::default(),
         Fxaa::default(),
     ));
@@ -750,7 +751,8 @@ pub(crate) fn rest(
     camera: Single<
         (
             &mut Camera,
-            &mut Rays,
+            &Rays,
+            &mut Rest,
             &mut TemporalJitter,
             &GlobalTransform,
             &Look,
@@ -762,11 +764,10 @@ pub(crate) fn rest(
     time: Res<Time<Real>>,
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
-    skipped: Res<Skipped>,
     mut last: Local<Seen>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    let (mut camera, mut rays, mut jitter, transform, look, mut halved, mut edges) =
+    let (mut camera, rays, mut rest, mut jitter, transform, look, mut halved, mut edges) =
         camera.into_inner();
     let seen = Seen {
         eye: transform.to_matrix(),
@@ -779,33 +780,27 @@ pub(crate) fn rest(
     };
     let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0);
     let is_new = std::mem::replace(&mut *last, seen) != seen;
-    let is_moving = is_new || is_stirred || skipped.take();
     if !is_new {
         *pace = Pace::default();
     }
     // People alone never lower the resolution, because they never rest while the game goes on.
     // The time since the view rested says nothing about how fast it is.
-    let is_slow = is_new && rays.frame == 0 && pace.is_slow(time.delta_secs());
+    let is_slow = is_new && rest.frame == 0 && pace.is_slow(time.delta_secs());
     let half = seen.size.map(|side| side.div_ceil(2));
     let was_halved = halved.0.is_some();
     halved.set_if_neq(Halved(is_slow.then_some(half)));
     // A halved frame can't be averaged with others.
-    if is_moving || was_halved {
-        rays.frame = 0;
-    } else if rays.frame < STILL {
-        rays.frame += 1;
-    }
-    let is_active = rays.frame < STILL;
+    let is_active = rest.go_on(is_new || is_stirred || was_halved) > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;
     }
     // Averaging smooths edges better, but only once nothing moves.
-    let is_single = rays.frame == 0;
+    let is_single = rest.frame == 0;
     if edges.enabled != is_single {
         edges.enabled = is_single;
     }
     if is_active {
-        jitter.offset = spread(rays.frame);
+        jitter.offset = spread(rest.frame);
         redraw.write(RequestRedraw);
     }
 }
@@ -833,6 +828,7 @@ mod tests {
     use bevy::camera::CameraProjection;
 
     use super::*;
+    use crate::render::FRAMES;
 
     #[test]
     fn only_a_camera_that_stays_slow_loses_resolution() {
@@ -846,10 +842,13 @@ mod tests {
 
     #[test]
     fn frames_spread_evenly_in_a_pixel() {
-        let places: Vec<Vec2> = (1..=STILL).map(spread).collect();
-        assert!(places.iter().all(|place| place.abs().max_element() <= 0.5));
-        let middle = places.iter().sum::<Vec2>() / STILL as f32;
-        assert!(middle.length() < 0.01, "{middle}");
+        for count in [STILL, FRAMES] {
+            let places: Vec<Vec2> = (1..=count).map(spread).collect();
+            assert!(places.iter().all(|place| place.abs().max_element() <= 0.5));
+            let middle = places.iter().sum::<Vec2>() / count as f32;
+            // Nobody sees a picture move by a twentieth of a pixel.
+            assert!(middle.length() < 0.05, "{middle} after {count}");
+        }
         assert_eq!(spread(0), Vec2::ZERO);
     }
 

@@ -1,4 +1,4 @@
-//! Averages the frames of a view that rests.
+//! Averages the frames of a view that rests, which smooths figures and trails.
 
 use bevy::asset::load_embedded_asset;
 use bevy::camera::MainPassResolutionOverride;
@@ -17,7 +17,7 @@ use bevy::render::render_resource::{
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::view::ViewTarget;
 
-use super::{Rays, Skipped};
+use super::{Rays, Rest};
 
 /// Is exact enough to add hundreds of frames.
 const SUM_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
@@ -122,24 +122,26 @@ pub(super) fn draw(
     view: ViewQuery<(
         &ViewTarget,
         &Sum,
-        &Rays,
+        &Rest,
         Option<&MainPassResolutionOverride>,
     )>,
     pass: Option<Res<Pass>>,
     cache: Res<PipelineCache>,
-    skipped: Res<Skipped>,
     mut context: RenderContext,
 ) {
     let Some(pass) = pass else { return };
-    let (target, sum, rays, halved) = view.into_inner();
+    let (target, sum, rest, halved) = view.into_inner();
+    if rest.frame == 0 && halved.is_none() {
+        return;
+    }
     let pipelines = [pass.enlarge, pass.add, pass.show];
     let pipelines = pipelines.map(|pipeline| cache.get_render_pipeline(pipeline));
     let [Some(enlarge), Some(add), Some(show)] = pipelines else {
-        skipped.set();
+        rest.miss(1);
         return;
     };
-    let load = match rays.frame {
-        0 => LoadOp::Clear(LinearRgba::NONE.into()),
+    let load = match rest.frame {
+        1 => LoadOp::Clear(LinearRgba::NONE.into()),
         _ => LoadOp::Load,
     };
     let layout = cache.get_bind_group_layout(&pass.layout);

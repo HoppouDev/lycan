@@ -24,8 +24,10 @@ struct Rays {
     hot: f32,
     /// Is how much light a meter of the hottest fog holds back.
     fog: f32,
-    /// Counts the frames since something moved.
+    /// Counts the frames of the same picture.
     frame: u32,
+    /// Is how far beside the middle of a pixel this frame looks, in pixels.
+    aside: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -36,6 +38,10 @@ struct Rays {
 @group(0) @binding(5) var smooth_sampler: sampler;
 @group(0) @binding(6) var figures: texture_depth_2d;
 @group(0) @binding(7) var<storage, read> viridis: array<vec4<f32>>;
+
+/// Is the picture of the voxels without people, which only the last pass reads.
+@group(1) @binding(0) var layer: texture_2d<f32>;
+@group(1) @binding(1) var layer_depth: texture_depth_2d;
 
 /// Is the side of a brick in voxels, and of a block in bricks.
 const SIDE: f32 = 8.0;
@@ -290,22 +296,23 @@ struct Sight {
     away: f32,
     start: f32,
     end: f32,
-    /// Is where it meets a figure.
-    figure: f32,
 }
 
-fn sight(in: FullscreenVertexOutput) -> Sight {
-    let screen = vec4<f32>(in.uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 1.0, 1.0);
+/// Returns the ray for a place on the screen, which goes from 0 to 1.
+fn sight(uv: vec2<f32>) -> Sight {
+    let screen = vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 1.0, 1.0);
     let near = view.view_from_clip * screen;
     let direction = normalize(near.xyz / near.w);
     let world = (view.world_from_view * vec4<f32>(direction, 0.0)).xyz;
     let ray = Ray((view.world_position - rays.low) / rays.voxel, along(world));
     let away = -direction.z * rays.voxel;
     let inside = range(ray);
-    // The depth is 1 at the near plane and 0 infinitely far away.
-    let depth = textureLoad(figures, vec2<i32>(in.position.xy), 0);
-    let figure = select(NOTHING, view.clip_from_view[3][2] / (max(depth, 1e-9) * away), depth > 0.0);
-    return Sight(ray, away, inside.x, inside.y, figure);
+    return Sight(ray, away, inside.x, inside.y);
+}
+
+/// Returns the ray for this frame of the layer.
+fn sight_aside(in: FullscreenVertexOutput) -> Sight {
+    return sight(in.uv + rays.aside / view.main_pass_viewport.zw);
 }
 
 struct Surface {
@@ -313,30 +320,71 @@ struct Surface {
     @builtin(frag_depth) depth: f32,
 }
 
+/// Draws the surface into the layer.
 @fragment
 fn surface(in: FullscreenVertexOutput) -> Surface {
-    let sight = sight(in);
+    let sight = sight_aside(in);
     let start = come_out(sight.ray, sight.start, sight.end);
     let hit = march(sight.ray, start, sight.end);
     if hit == NOTHING {
-        discard;
+        // This counts for the average as well, which makes edges smooth.
+        return Surface(vec4<f32>(0.0), 0.0);
     }
     let place = sight.ray.origin + sight.ray.direction * hit;
     let normal = normal(place);
     let lit = color(place) * light(place, normal, in.position.xy);
-    // Someone behind the surface shines through, because people often stand in it.
-    let cover = select(1.0, COVER, sight.figure < NOTHING);
-    return Surface(vec4<f32>(lit, cover), view.clip_from_view[3][2] / (hit * sight.away));
+    // The depth is 1 at the near plane and 0 infinitely far away.
+    return Surface(vec4<f32>(lit, 1.0), view.clip_from_view[3][2] / (hit * sight.away));
 }
 
+/// Shows the surface where no figure is in front of it.
+@fragment
+fn show_surface(in: FullscreenVertexOutput) -> Surface {
+    let pixel = vec2<i32>(in.position.xy);
+    let lit = textureLoad(layer, pixel, 0);
+    if lit.a == 0.0 {
+        discard;
+    }
+    // At an edge, the last frame may have looked past the surface, but the pixels around it know.
+    var depth = textureLoad(layer_depth, pixel, 0);
+    if depth == 0.0 {
+        let last = vec2<i32>(textureDimensions(layer_depth)) - 1;
+        for (var i = 0; i < 9; i++) {
+            let near = clamp(pixel + vec2<i32>(i % 3, i / 3) - 1, vec2<i32>(0), last);
+            depth = max(depth, textureLoad(layer_depth, near, 0));
+        }
+    }
+    // Someone behind the surface shines through, because people often stand in it.
+    let cover = select(1.0, COVER, textureLoad(figures, pixel, 0) > 0.0);
+    return Surface(lit * cover, depth);
+}
+
+/// Draws the fog into the layer.
 @fragment
 fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let sight = sight(in);
+    return glow(sight_aside(in), random(in.position.xy, 2u).x, NOTHING);
+}
+
+/// Shows the fog, which ends where a figure is.
+@fragment
+fn show_fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(in.position.xy);
+    let depth = textureLoad(figures, pixel, 0);
+    if depth > 0.0 {
+        return glow(sight(in.uv), 0.5, view.clip_from_view[3][2] / depth);
+    }
+    return textureLoad(layer, pixel, 0);
+}
+
+/// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.
+///
+/// The ray starts after this share of a step.
+fn glow(sight: Sight, share: f32, distance: f32) -> vec4<f32> {
     let ray = sight.ray;
-    var at = sight.start + STEP * random(in.position.xy, 2u).x;
+    var at = sight.start + STEP * share;
     var glow = vec3<f32>(0.0);
     var clear = 1.0;
-    let end = min(sight.end, sight.figure);
+    let end = min(sight.end, distance / sight.away);
     for (var i = 0u; i < MOST_STEPS && clear > 0.01; i++) {
         let stop = next(ray, at, end);
         if stop.number == 0u {

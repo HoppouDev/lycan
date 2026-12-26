@@ -18,7 +18,7 @@ use bevy::window::RequestRedraw;
 use crate::camera::{STILL, View, camera, spread};
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::render::{Look, Rays, Skipped};
+use crate::render::{FRAMES, Look, Rays, Rest};
 use crate::settings::PictureSize;
 use crate::stage::Wake;
 use crate::status::Status;
@@ -118,8 +118,9 @@ pub(crate) fn start(
         camera(image.clone(), -2, view),
         *transform,
         projection.clone(),
-        Rays { frame: 0, ..*rays },
+        *rays,
         *look,
+        Rest::default(),
         Painter { image, path },
     ));
 }
@@ -164,24 +165,23 @@ pub(crate) fn cancel(
 /// Averages frames for a picture, and takes it when there are enough.
 pub(crate) fn go_on(
     mut commands: Commands,
-    painter: Option<Single<(Entity, &Painter, &mut Rays, &mut TemporalJitter)>>,
-    skipped: Res<Skipped>,
+    painter: Option<Single<(Entity, &Painter, &mut Rest, &mut TemporalJitter)>>,
     mut status: ResMut<Status>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let Some(painter) = painter else {
         return;
     };
-    let (entity, painter, mut rays, mut jitter) = painter.into_inner();
+    let (entity, painter, mut rest, mut jitter) = painter.into_inner();
     redraw.write(RequestRedraw);
-    if rays.frame >= STILL {
+    if rest.frame == STILL {
         return;
     }
-    rays.frame = if skipped.take() { 0 } else { rays.frame + 1 };
-    jitter.offset = spread(rays.frame);
-    let share = rays.frame as f32 / STILL as f32;
+    let left = rest.go_on(false);
+    jitter.offset = spread(rest.frame);
+    let share = 1.0 - left as f32 / (FRAMES + STILL) as f32;
     *status = Status::Painting(share);
-    if rays.frame == STILL {
+    if left == 0 {
         let path = painter.path.clone();
         let image = painter.image.clone();
         commands.spawn(Screenshot::image(image.clone())).observe(

@@ -19,6 +19,11 @@ The running game is a recording in memory that is replaced about twice a second,
 Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
 Use `Opened::captures` for where people are, and `Opened::known` for a moment that the diary has to know.
 
+`render/layer.rs` keeps the voxels as a picture of their own, because sending rays takes far longer than everything else.
+Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
+People are drawn in front of that picture, and averaged once it is finished.
+Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
+
 ## Files
 
 | Files | Job |
@@ -43,8 +48,8 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 - Draw nothing while nothing happens.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
 - The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.
-- People always move in the live view, so whatever waits for the view to rest never happens there.
-  Only a slow camera may lower the resolution.
+- People always move in the live view, so whatever waits for them to rest never happens there.
+  Voxels must not depend on them, and only a slow camera may lower the resolution.
 - Whatever leaves out captures picks the first one of each `beat` in `steps.rs`.
   Counting from the shown moment would pick others each time, and lines would tremble.
 - Add a key only to the list in `keys.rs`, which the keyboard, the tooltips and the help share.

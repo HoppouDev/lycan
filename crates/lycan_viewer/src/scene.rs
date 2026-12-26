@@ -31,6 +31,8 @@ const VIEW: UVec2 = UVec2::new(2560, 1412);
 const FAR: f32 = 60.0;
 /// Is how far the camera turns with each frame in radians, which shows the same but is a movement.
 const TURN: f32 = 1e-4;
+/// Is the time for each frame, after which the camera never counts as slow and keeps its resolution.
+const FRAME: Duration = Duration::from_millis(10);
 /// Is how many frames pass until the time of one has come back from the graphics card.
 const LATE: u32 = 3;
 /// Is enough frames for the shaders to be ready and the camera to stop.
@@ -131,34 +133,35 @@ impl Scene {
 
     /// Draws frames in which the camera moves, and returns how long their voxels took.
     pub fn move_camera(&mut self, frames: u32) -> Duration {
-        self.measure(|scene| {
-            for _ in 0..frames {
-                scene.turn();
-                scene.draw(1);
-            }
-        })
+        self.measure(frames, Self::turn)
     }
 
     /// Draws frames in which only people move, and returns how long their voxels took.
     pub fn move_people(&mut self, frames: u32) -> Duration {
-        self.measure(|scene| {
-            for _ in 0..frames {
-                scene.stage.world().resource_mut::<Stir>().0 = true;
-                scene.draw(1);
-            }
+        // The voxels have to be finished first, which does not happen again for people.
+        self.settle();
+        self.measure(frames, |scene| {
+            scene.stage.world().resource_mut::<Stir>().0 = true;
         })
     }
 
     /// Stops the camera and draws until nothing changes any more, and returns how long the voxels
     /// took.
     pub fn rest(&mut self) -> Duration {
-        self.measure(|scene| {
-            scene.turn();
-            scene.draw(1);
-            while scene.is_active() {
-                scene.draw(1);
-            }
-        })
+        self.settle();
+        self.taken = Duration::ZERO;
+        self.turn();
+        self.draw(1);
+        self.settle();
+        self.taken
+    }
+
+    /// Draws until nothing changes any more and the time of the last frame came in.
+    fn settle(&mut self) {
+        while self.is_active() {
+            self.draw(1);
+        }
+        self.draw(LATE);
     }
 
     fn is_active(&mut self) -> bool {
@@ -184,7 +187,7 @@ impl Scene {
     /// Draws frames, and waits for each of them, because Bevy only keeps the times of the last one.
     fn draw(&mut self, frames: u32) {
         for _ in 0..frames {
-            self.stage.update();
+            self.stage.pass(FRAME);
             let device = self.stage.world().resource::<RenderDevice>();
             // A card that stopped working also shows no times, which nobody would miss.
             let _ = device.poll(PollType::wait_indefinitely());
@@ -192,13 +195,16 @@ impl Scene {
         }
     }
 
-    /// Returns how long the graphics card took for the voxels in all frames that `draw` draws.
-    fn measure(&mut self, draw: impl FnOnce(&mut Self)) -> Duration {
-        // Frames from before would count as well.
-        self.draw(LATE);
-        self.taken = Duration::ZERO;
-        draw(self);
-        self.draw(LATE);
+    /// Returns how long the graphics card took for this many frames that all have the same change.
+    fn measure(&mut self, frames: u32, change: impl Fn(&mut Self)) -> Duration {
+        for frame in 0..LATE + frames {
+            if frame == LATE {
+                // Times are late, so from here on they are of such frames and of no others.
+                self.taken = Duration::ZERO;
+            }
+            change(self);
+            self.draw(1);
+        }
         self.taken
     }
 

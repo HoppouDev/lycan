@@ -30,6 +30,8 @@ pub(crate) struct Textures {
     pub(crate) nodes: Buffer,
     pub(crate) levels: TextureView,
     pub(crate) corners: TextureView,
+    /// Counts the uploads, by which a view knows that it has to change.
+    pub(crate) build: u32,
     levels_texture: Texture,
     corners_texture: Texture,
 }
@@ -64,13 +66,15 @@ impl Textures {
             }),
             levels: levels.create_view(&TextureViewDescriptor::default()),
             corners: corners.create_view(&TextureViewDescriptor::default()),
+            build: 0,
             levels_texture: levels,
             corners_texture: corners,
         }
     }
 
     /// Uploads these bricks, whose numbers are in order, and all colors.
-    pub(crate) fn update(&self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
+    pub(crate) fn update(&mut self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
+        self.build += 1;
         let row = voxels.bricks.x as usize;
         let mut waiting = 0;
         for bricks in changed.chunk_by(|a, b| a / row == b / row && b - a <= NEAR) {

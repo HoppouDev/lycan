@@ -10,7 +10,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
 use crate::camera::{STILL, View};
 use crate::playback::Playback;
-use crate::render::Rays;
+use crate::render::{Rays, Rest};
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::viewer::{Open, color};
@@ -38,7 +38,7 @@ fn run_until(stage: &mut Stage, is_done: impl Fn(&mut World) -> bool) {
 ///
 /// A view that rests is not drawn any more, so a picture has to come before that.
 fn is_at_rest(world: &mut World) -> bool {
-    let mut view = world.query_filtered::<&Rays, With<View>>();
+    let mut view = world.query_filtered::<&Rest, With<View>>();
     view.single(world).unwrap().frame >= STILL / 2
 }
 

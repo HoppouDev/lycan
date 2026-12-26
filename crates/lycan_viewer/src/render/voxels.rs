@@ -1,4 +1,4 @@
-//! Sends a ray through the voxels for each pixel.
+//! Sends rays through the voxels, and shows them together with the people.
 
 use crate::colors;
 use bevy::asset::load_embedded_asset;
@@ -11,16 +11,19 @@ use bevy::render::RenderApp;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex, ExtractComponent};
+use bevy::render::render_phase::TrackedRenderPass;
 use bevy::render::render_resource::binding_types::{
-    sampler, storage_buffer_read_only_sized, texture_3d, texture_depth_2d, uniform_buffer,
+    sampler, storage_buffer_read_only_sized, texture_2d, texture_3d, texture_depth_2d,
+    uniform_buffer,
 };
 use bevy::render::render_resource::{
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
-    Buffer, BufferInitDescriptor, BufferUsages, CachedRenderPipelineId, ColorTargetState,
-    ColorWrites, CompareFunction, DepthBiasState, DepthStencilState, FilterMode, FragmentState,
-    PipelineCache, RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderStages, ShaderType, StencilState, StoreOp, TextureFormat,
-    TextureSampleType,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
+    BlendFactor, BlendOperation, BlendState, Buffer, BufferInitDescriptor, BufferUsages,
+    CachedRenderPipelineId, ColorTargetState, ColorWrites, CompareFunction, DepthBiasState,
+    DepthStencilState, FilterMode, FragmentState, LoadOp, Operations, PipelineCache,
+    RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor,
+    RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+    ShaderStages, ShaderType, StencilState, StoreOp, TextureFormat, TextureSampleType,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::view::{
@@ -28,7 +31,7 @@ use bevy::render::view::{
 };
 use bytemuck::cast_slice;
 
-use super::Skipped;
+use super::layer::{FRAMES, Layer, Rest};
 use crate::viewer::color;
 use crate::volume::Textures;
 
@@ -47,7 +50,7 @@ pub enum Look {
 }
 
 /// Says how a camera sees the voxels. The shader has the same fields and explains them.
-#[derive(Clone, Component, Copy, Debug, Default, ExtractComponent, ShaderType)]
+#[derive(Clone, Component, Copy, Debug, Default, ExtractComponent, PartialEq, ShaderType)]
 #[extract_app(RenderApp)]
 pub(crate) struct Rays {
     pub(crate) low: Vec3,
@@ -59,15 +62,21 @@ pub(crate) struct Rays {
     pub(crate) sun: Vec3,
     pub(crate) hot: f32,
     pub(crate) fog: f32,
+    /// Is only known to the render world, as is the next one.
     pub(crate) frame: u32,
+    pub(crate) aside: Vec2,
 }
 
 /// Has what both looks need for each frame.
 #[derive(Debug, Resource)]
 pub(super) struct Pass {
     layout: BindGroupLayoutDescriptor,
+    /// Is for the textures of a [`Layer`].
+    layer_layout: BindGroupLayoutDescriptor,
     surface: CachedRenderPipelineId,
     fog: CachedRenderPipelineId,
+    show_surface: CachedRenderPipelineId,
+    show_fog: CachedRenderPipelineId,
     sampler: Sampler,
     viridis: Buffer,
 }
@@ -97,11 +106,21 @@ pub(super) fn prepare(
             ),
         ),
     );
+    let layer_layout = BindGroupLayoutDescriptor::new(
+        "layer",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                texture_2d(TextureSampleType::Float { filterable: false }),
+                texture_depth_2d(),
+            ),
+        ),
+    );
     let shader = load_embedded_asset!(assets.as_ref(), "voxels.wesl");
-    let pipeline = |entry: &'static str, blend, depth_stencil| {
+    let pipeline = |entry: &'static str, groups, blend, depth_stencil| {
         cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some(entry.into()),
-            layout: vec![layout.clone()],
+            layout: groups,
             vertex: fullscreen.to_vertex_state(),
             fragment: Some(FragmentState {
                 shader: shader.clone(),
@@ -117,13 +136,27 @@ pub(super) fn prepare(
             ..default()
         })
     };
-    let solid = DepthStencilState {
+    let both = vec![layout.clone(), layer_layout.clone()];
+    let depth = |compare| DepthStencilState {
         format: CORE_3D_DEPTH_FORMAT,
         depth_write_enabled: Some(true),
-        depth_compare: Some(CompareFunction::GreaterEqual),
+        depth_compare: Some(compare),
         stencil: StencilState::default(),
         bias: DepthBiasState::default(),
     };
+    // Every frame counts for the average, whatever is in front.
+    let any = depth(CompareFunction::Always);
+    let nearest = depth(CompareFunction::GreaterEqual);
+    let share = BlendComponent {
+        src_factor: BlendFactor::Constant,
+        dst_factor: BlendFactor::OneMinusConstant,
+        operation: BlendOperation::Add,
+    };
+    let average = BlendState {
+        color: share,
+        alpha: share,
+    };
+    let over = BlendState::PREMULTIPLIED_ALPHA_BLENDING;
     let colors: Vec<[f32; 4]> = (0..COLORS)
         .map(|index| {
             let heat = colors::heat_at_night(index as f32 / (COLORS - 1) as f32);
@@ -131,9 +164,12 @@ pub(super) fn prepare(
         })
         .collect();
     commands.insert_resource(Pass {
-        surface: pipeline("surface", BlendState::ALPHA_BLENDING, Some(solid)),
-        fog: pipeline("fog", BlendState::PREMULTIPLIED_ALPHA_BLENDING, None),
+        surface: pipeline("surface", vec![layout.clone()], average, Some(any)),
+        fog: pipeline("fog", vec![layout.clone()], average, None),
+        show_surface: pipeline("show_surface", both.clone(), over, Some(nearest)),
+        show_fog: pipeline("show_fog", both, over, None),
         layout,
+        layer_layout,
         sampler: device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -147,7 +183,26 @@ pub(super) fn prepare(
     });
 }
 
-/// Draws the voxels for a camera.
+/// Is what all passes for a view have in common.
+struct Brush {
+    viewport: Option<Viewport>,
+    offsets: [u32; 2],
+    group: BindGroup,
+}
+
+impl Brush {
+    /// Fills the view with a pipeline.
+    fn draw<'a>(&'a self, drawing: &mut TrackedRenderPass<'a>, pipeline: &'a RenderPipeline) {
+        if let Some(viewport) = &self.viewport {
+            drawing.set_camera_viewport(viewport);
+        }
+        drawing.set_render_pipeline(pipeline);
+        drawing.set_bind_group(0, &self.group, &self.offsets);
+        drawing.draw(0..3, 0..1);
+    }
+}
+
+/// Draws the voxels for a camera, and sends rays only when they would find something new.
 pub(super) fn draw(
     view: ViewQuery<(
         &ViewTarget,
@@ -155,32 +210,36 @@ pub(super) fn draw(
         &ViewPrepassTextures,
         &ViewUniformOffset,
         &DynamicUniformIndex<Rays>,
-        &Look,
         &ExtractedCamera,
         Option<&MainPassResolutionOverride>,
+        &Look,
+        &Rest,
+        &mut Layer,
     )>,
     pass: Option<Res<Pass>>,
     textures: Option<Res<Textures>>,
     cache: Res<PipelineCache>,
     views: Res<ViewUniforms>,
     rays: Res<ComponentUniforms<Rays>>,
-    skipped: Res<Skipped>,
     mut context: RenderContext,
 ) {
     let (Some(pass), Some(textures)) = (pass, textures) else {
         return;
     };
-    let (target, depth, prepass, view, index, look, camera, halved) = view.into_inner();
-    let pipeline = match look {
-        Look::Surface => pass.surface,
-        Look::Fog => pass.fog,
+    let (target, depth, prepass, view, index, camera, halved, look, rest, mut layer) =
+        view.into_inner();
+    let pipelines = match look {
+        Look::Surface => [pass.surface, pass.show_surface],
+        Look::Fog => [pass.fog, pass.show_fog],
     };
-    let Some(pipeline) = cache.get_render_pipeline(pipeline) else {
-        skipped.set();
+    let pipelines = pipelines.map(|pipeline| cache.get_render_pipeline(pipeline));
+    let [Some(march), Some(show)] = pipelines else {
+        rest.miss(FRAMES);
         return;
     };
+    let device = context.render_device();
     let group = || -> Option<BindGroup> {
-        Some(context.render_device().create_bind_group(
+        Some(device.create_bind_group(
             "voxels",
             &cache.get_bind_group_layout(&pass.layout),
             &BindGroupEntries::sequential((
@@ -198,24 +257,81 @@ pub(super) fn draw(
     let Some(group) = group() else {
         return;
     };
-    let solid = (*look == Look::Surface).then(|| depth.get_attachment(StoreOp::Store));
+    let layer_group = device.create_bind_group(
+        "layer",
+        &cache.get_bind_group_layout(&pass.layer_layout),
+        &BindGroupEntries::sequential((&layer.color, &layer.depth)),
+    );
+    let is_solid = *look == Look::Surface;
+    let brush = Brush {
+        viewport: Viewport::from_viewport_and_override(camera.viewport.as_ref(), halved),
+        offsets: [view.offset, index.index()],
+        group,
+    };
+    if layer.frames <= FRAMES {
+        add(&mut context, &mut layer, is_solid, &brush, march);
+    }
+    rest.miss((FRAMES + 1).saturating_sub(layer.frames));
+
     let recorder = context.diagnostic_recorder();
     let recorder = recorder.as_deref();
     let mut drawing = context.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("voxels"),
         color_attachments: &[Some(target.get_color_attachment())],
-        depth_stencil_attachment: solid,
+        depth_stencil_attachment: is_solid.then(|| depth.get_attachment(StoreOp::Store)),
         timestamp_writes: None,
         occlusion_query_set: None,
         multiview_mask: None,
     });
     let span = recorder.pass_span(&mut drawing, "voxels");
-    let viewport = Viewport::from_viewport_and_override(camera.viewport.as_ref(), halved);
-    if let Some(viewport) = &viewport {
-        drawing.set_camera_viewport(viewport);
-    }
-    drawing.set_render_pipeline(pipeline);
-    drawing.set_bind_group(0, &group, &[view.offset, index.index()]);
-    drawing.draw(0..3, 0..1);
+    drawing.set_bind_group(1, &layer_group, &[]);
+    brush.draw(&mut drawing, show);
     span.end(&mut drawing);
+}
+
+/// Adds a frame of the voxels to the average in a layer.
+fn add(
+    context: &mut RenderContext,
+    layer: &mut Layer,
+    is_solid: bool,
+    brush: &Brush,
+    march: &RenderPipeline,
+) {
+    let recorder = context.diagnostic_recorder();
+    let recorder = recorder.as_deref();
+    let load = match layer.frames {
+        0 => LoadOp::Clear(LinearRgba::NONE.into()),
+        _ => LoadOp::Load,
+    };
+    let mut drawing = context.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("layer"),
+        color_attachments: &[Some(RenderPassColorAttachment {
+            view: &layer.color,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations {
+                load,
+                store: StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: is_solid.then_some(RenderPassDepthStencilAttachment {
+            view: &layer.depth,
+            depth_ops: Some(Operations {
+                load: LoadOp::Clear(0.0),
+                store: StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    let span = recorder.pass_span(&mut drawing, "layer");
+    // The first frame only shows the voxels at once, so the second one replaces it.
+    let share = 1.0 / layer.frames.max(1) as f32;
+    drawing.set_blend_constant(LinearRgba::new(share, share, share, share));
+    brush.draw(&mut drawing, march);
+    span.end(&mut drawing);
+    drop(drawing);
+    layer.frames += 1;
 }
