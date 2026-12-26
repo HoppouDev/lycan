@@ -276,12 +276,14 @@ fn show_voxels(
     settings: Res<Settings>,
     built: Option<Res<Built>>,
     opened: Option<Res<recording::Opened>>,
+    playback: Res<Playback>,
     view: Single<(&mut Rays, &mut Look, &mut Rest), With<View>>,
 ) {
     let (mut rays, mut look, mut rest) = view.into_inner();
-    // Each second brings new voxels in the running game, and the light would change all the time.
-    let is_live = opened.is_some_and(|opened| opened.live.is_some());
-    rest.voxel_frames = if is_live { 0 } else { FRAMES };
+    // While new voxels arrive all the time, the light would change with each of them.
+    let is_growing =
+        settings.grows && playback.is_playing || opened.is_some_and(|opened| opened.live.is_some());
+    rest.voxel_frames = if is_growing { 0 } else { FRAMES };
     look.set_if_neq(settings.look);
     let shape = built.map_or_else(Rays::default, |built| built.rays());
     *rays = Rays {
