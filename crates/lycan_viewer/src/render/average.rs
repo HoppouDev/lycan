@@ -4,6 +4,7 @@ use bevy::asset::load_embedded_asset;
 use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::render_resource::binding_types::texture_2d;
 use bevy::render::render_resource::{
     BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
@@ -150,6 +151,8 @@ pub(super) fn draw(
             (show, &sum.view, written.destination, LoadOp::Load),
         ],
     };
+    let recorder = context.diagnostic_recorder();
+    let recorder = recorder.as_deref();
     for &(pipeline, from, to, load) in steps {
         let entries = BindGroupEntries::single(from);
         let device = context.render_device();
@@ -170,8 +173,10 @@ pub(super) fn draw(
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        let span = recorder.pass_span(&mut drawing, "average");
         drawing.set_render_pipeline(pipeline);
         drawing.set_bind_group(0, &group, &[]);
         drawing.draw(0..3, 0..1);
+        span.end(&mut drawing);
     }
 }

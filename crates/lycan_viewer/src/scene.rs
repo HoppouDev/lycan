@@ -1,0 +1,220 @@
+//! Draws views that nobody sees, and measures how long the graphics card takes for them.
+//!
+//! Only the benchmark in `benches/render.rs` uses this.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::diagnostic::{Diagnostic, DiagnosticsStore};
+use bevy::platform::time::Instant;
+use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::render_resource::PollType;
+use bevy::render::renderer::RenderDevice;
+use lycan_recording::Recording;
+
+use crate::camera::{EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE, Stir, View};
+use crate::people::Crowd;
+use crate::playback::Playback;
+use crate::recording::{Opened, main_map};
+pub use crate::render::Look;
+use crate::render::PASSES;
+use crate::settings::Settings;
+use crate::stage::Stage;
+use crate::viewer::Open;
+use crate::volume::{Built, Detail, Source};
+
+/// Is the size of the view, which is a window that fills a common screen.
+const VIEW: UVec2 = UVec2::new(2560, 1412);
+/// Is how far away the camera is for [`Place::Far`], in meters.
+const FAR: f32 = 60.0;
+/// Is how far the camera turns with each frame in radians, which shows the same but is a movement.
+const TURN: f32 = 1e-4;
+/// Is how many frames pass until the time of one has come back from the graphics card.
+const LATE: u32 = 3;
+/// Is enough frames for the shaders to be ready and the camera to stop.
+const WARM_UP: u32 = 60;
+
+/// Is where the camera stands.
+#[derive(Clone, Copy, Debug)]
+pub enum Place {
+    /// Shows all of the map.
+    Everything,
+    /// Is 60 m away from someone.
+    Far,
+    /// Is as close as when the camera follows someone.
+    Near,
+    /// Looks out of the eyes of someone.
+    Eyes,
+}
+
+/// Is the view of a recording.
+pub struct Scene {
+    stage: Stage,
+    /// Is where the camera is without its small movements.
+    pose: Transform,
+    is_turned: bool,
+    /// Is when the last time of the graphics card was counted.
+    seen: Instant,
+    /// Is the sum of those times.
+    taken: Duration,
+}
+
+impl std::fmt::Debug for Scene {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scene").finish_non_exhaustive()
+    }
+}
+
+impl Scene {
+    /// Opens the main map of a recording in its middle, and builds the finest voxels.
+    #[must_use]
+    pub fn new(recording: Recording) -> Self {
+        let mut stage = Stage::new(None, RenderDiagnosticsPlugin);
+        stage.resize(VIEW, 1.0);
+        let world = stage.world();
+        world.resource_mut::<Settings>().detail = Detail::Fine;
+        let map = main_map(&recording);
+        let source = Source::Map(PathBuf::new(), Arc::new(recording), map);
+        world.write_message(Open(source));
+        while !stage.world().contains_resource::<Built>() {
+            stage.update();
+        }
+        let world = stage.world();
+        let middle = f64::from(world.resource::<Opened>().length) / 2.0;
+        let mut playback = world.resource_mut::<Playback>();
+        playback.pause();
+        playback.moment = middle;
+        let mut scene = Scene {
+            stage,
+            pose: Transform::default(),
+            is_turned: false,
+            seen: Instant::now(),
+            taken: Duration::ZERO,
+        };
+        scene.draw(WARM_UP);
+        scene
+    }
+
+    /// Puts the camera somewhere.
+    ///
+    /// # Panics
+    ///
+    /// Panics when nobody is there in the middle of the recording, or without a camera.
+    pub fn look(&mut self, look: Look, place: Place) {
+        let world = self.stage.world();
+        world.resource_mut::<Settings>().look = look;
+        world.write_message(Move::Everything);
+        self.draw(WARM_UP);
+        let world = self.stage.world();
+        let someone = *(world.resource::<Crowd>().people().first())
+            .expect("someone is there in the middle of the recording");
+        let eyes = someone.place + Vec3::Y * EYES;
+        let away = |distance: f32| {
+            Transform::from_translation(eyes + SIDE.normalize() * distance)
+                .looking_at(eyes, Vec3::Y)
+        };
+        let mut view = world.query_filtered::<&Transform, With<View>>();
+        self.pose = match place {
+            Place::Everything => *view.single(world).expect("there is a camera"),
+            Place::Far => away(FAR),
+            Place::Near => away(FOLLOW_DISTANCE),
+            Place::Eyes => {
+                let ahead = Quat::from_rotation_y(someone.yaw) * Vec3::X;
+                Transform::from_translation(eyes).looking_to(ahead, Vec3::Y)
+            }
+        };
+        *world.resource_mut::<Pilot>() = Pilot::default();
+        self.move_camera(WARM_UP);
+    }
+
+    /// Draws frames in which the camera moves, and returns how long their voxels took.
+    pub fn move_camera(&mut self, frames: u32) -> Duration {
+        self.measure(|scene| {
+            for _ in 0..frames {
+                scene.turn();
+                scene.draw(1);
+            }
+        })
+    }
+
+    /// Draws frames in which only people move, and returns how long their voxels took.
+    pub fn move_people(&mut self, frames: u32) -> Duration {
+        self.measure(|scene| {
+            for _ in 0..frames {
+                scene.stage.world().resource_mut::<Stir>().0 = true;
+                scene.draw(1);
+            }
+        })
+    }
+
+    /// Stops the camera and draws until nothing changes any more, and returns how long the voxels
+    /// took.
+    pub fn rest(&mut self) -> Duration {
+        self.measure(|scene| {
+            scene.turn();
+            scene.draw(1);
+            while scene.is_active() {
+                scene.draw(1);
+            }
+        })
+    }
+
+    fn is_active(&mut self) -> bool {
+        let world = self.stage.world();
+        let mut view = world.query_filtered::<&Camera, With<View>>();
+        view.single(world).is_ok_and(|camera| camera.is_active)
+    }
+
+    /// Turns the camera a tiny bit, and back the next time.
+    fn turn(&mut self) {
+        self.is_turned = !self.is_turned;
+        let mut pose = self.pose;
+        if self.is_turned {
+            pose.rotate_local_y(TURN);
+        }
+        let world = self.stage.world();
+        let mut view = world.query_filtered::<&mut Transform, With<View>>();
+        for mut transform in view.iter_mut(world) {
+            *transform = pose;
+        }
+    }
+
+    /// Draws frames, and waits for each of them, because Bevy only keeps the times of the last one.
+    fn draw(&mut self, frames: u32) {
+        for _ in 0..frames {
+            self.stage.update();
+            let device = self.stage.world().resource::<RenderDevice>();
+            // A card that stopped working also shows no times, which nobody would miss.
+            let _ = device.poll(PollType::wait_indefinitely());
+            self.count();
+        }
+    }
+
+    /// Returns how long the graphics card took for the voxels in all frames that `draw` draws.
+    fn measure(&mut self, draw: impl FnOnce(&mut Self)) -> Duration {
+        // Frames from before would count as well.
+        self.draw(LATE);
+        self.taken = Duration::ZERO;
+        draw(self);
+        self.draw(LATE);
+        self.taken
+    }
+
+    /// Adds the times that came in since the last call.
+    fn count(&mut self) {
+        let seen = std::mem::replace(&mut self.seen, Instant::now());
+        let is_ours = |diagnostic: &&Diagnostic| {
+            let mut parts = diagnostic.path().components().skip(1);
+            parts.next().is_some_and(|name| PASSES.contains(&name))
+                && parts.next() == Some("elapsed_gpu")
+        };
+        let store = self.stage.world().resource::<DiagnosticsStore>();
+        let ours = store.iter().filter(is_ours);
+        let times = ours.flat_map(Diagnostic::measurements);
+        let new = times.filter(|time| time.time > seen);
+        let milliseconds: f64 = new.map(|time| time.value).sum();
+        self.taken += Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0);
+    }
+}

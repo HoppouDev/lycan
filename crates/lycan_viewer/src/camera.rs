@@ -28,9 +28,9 @@ pub(crate) const STILL: u32 = 256;
 pub(crate) const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
 
 /// Is how high the eyes of a player are in meters.
-const EYES: f32 = 52.0 * METERS;
+pub(crate) const EYES: f32 = 52.0 * METERS;
 /// Is how near the camera comes to someone it starts to follow, in meters.
-const FOLLOW_DISTANCE: f32 = 14.0;
+pub(crate) const FOLLOW_DISTANCE: f32 = 14.0;
 /// Is how much closer the camera comes to a place that was clicked.
 const CLOSER: f32 = 0.4;
 /// Is how far a key moves the view, as a part of how far away its middle is.
@@ -46,7 +46,7 @@ pub(crate) const SLIP: f32 = 4.0;
 /// Is how much of the free space everything takes, so that nothing touches a card.
 const FILLED: f32 = 0.94;
 /// Is from where the camera looks at everything, because most ways are visible from there.
-const SIDE: Vec3 = Vec3::new(-0.35, 0.75, 0.9);
+pub(crate) const SIDE: Vec3 = Vec3::new(-0.35, 0.75, 0.9);
 /// Is how much faster the wheel zooms than Slint scrolls, which is right for a list.
 const WHEEL: f32 = 2.5;
 

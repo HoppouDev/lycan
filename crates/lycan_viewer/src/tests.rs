@@ -44,7 +44,7 @@ fn is_at_rest(world: &mut World) -> bool {
 
 /// Opens a recording that is not in a file.
 fn open(recording: lycan_recording::Recording) -> Stage {
-    let mut stage = Stage::new(None);
+    let mut stage = Stage::new(None, ());
     let source = Source::Map(PathBuf::new(), Arc::new(recording), 0);
     stage.world().write_message(Open(source));
     stage.resize(VIEW, 1.0);

@@ -62,8 +62,7 @@ pub(crate) enum Source {
     Folder(PathBuf, Option<u32>),
     /// Is the running game.
     Live,
-    /// Is a recording that a test made up, and one of its maps.
-    #[cfg(test)]
+    /// Is a recording in memory, and one of its maps.
     Map(PathBuf, Arc<Recording>, u32),
 }
 
@@ -228,7 +227,6 @@ fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 
     let opened = match source {
         Source::Live => return live::follow(tell),
         Source::Folder(folder, map) => Opened::open(folder, map),
-        #[cfg(test)]
         Source::Map(folder, recording, map) => Opened::new(folder, recording, map, None),
     };
     // Nobody has to listen, because this is all.

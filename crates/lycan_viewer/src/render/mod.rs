@@ -18,8 +18,12 @@ use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::sync_component::SyncComponent;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 
-pub(crate) use self::voxels::{Look, Rays};
+pub use self::voxels::Look;
+pub(crate) use self::voxels::Rays;
 use crate::volume::Textures;
+
+/// Has the names of all passes, by which their times can be found.
+pub(crate) const PASSES: [&str; 2] = ["voxels", "average"];
 
 /// Tells the app whether a pass could not draw, because its shader was not ready.
 ///

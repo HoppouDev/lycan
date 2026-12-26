@@ -23,7 +23,7 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 
 | Files | Job |
 | --- | --- |
-| `main.rs`, `stage.rs`, `interface.rs` | Start the program, run Bevy without a window, and connect it with Slint |
+| `main.rs`, `lib.rs`, `stage.rs`, `interface.rs` | Start the program, run Bevy without a window, and connect it with Slint |
 | `viewer.rs` | Lists the Bevy systems in their order, and opens recordings |
 | `recording.rs`, `diary.rs`, `steps.rs` | Sum up a recording, with who was there when |
 | `live.rs` | Follows the running game |
@@ -33,6 +33,7 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 | `parts/` | Fills one part of the window in each file |
 | `volume/` | Turns time into voxels |
 | `render/` | Draws voxels with its own shaders |
+| `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs`, `words.rs`, `colors.rs` | Write times and names, and have the colors |
 
 ## Rules
@@ -60,4 +61,15 @@ These need a graphics card, and draw into pictures that nobody sees:
 cargo test --release -p lycan_viewer tests:: -- --ignored
 ```
 
-Tests must not read or change the settings of the user, so only `main.rs` may open `Store`.
+Tests must not read or change the settings of the user, so only `run` in `lib.rs` may open `Store`.
+
+## Speed
+
+This measures how long the graphics card takes for voxels, so run it before and after a change to `render/`:
+
+```sh
+cargo bench -p lycan_viewer --bench render
+```
+
+`RECORDING` can name the folder of a real recording, and `WGPU_ADAPTER_NAME` the graphics card.
+Give each new pass a span with its name in `PASSES`, or its time is missing.

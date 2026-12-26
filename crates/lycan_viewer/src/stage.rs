@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bevy::app::Plugins;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
@@ -46,7 +47,9 @@ fn report(world: &mut World) {
 
 impl Stage {
     /// Prepares everything, and opens a recording or the running game with the first update.
-    pub(crate) fn new(source: Option<Source>) -> Self {
+    ///
+    /// `more` are plugins that only some callers need.
+    pub(crate) fn new<M>(source: Option<Source>, more: impl Plugins<M>) -> Self {
         let mut app = App::new();
         app.add_plugins((
             DefaultPlugins
@@ -59,6 +62,7 @@ impl Stage {
                 .disable::<PipelinedRenderingPlugin>(),
             ViewerPlugin { source },
         ))
+        .add_plugins(more)
         .insert_resource(RenderErrorHandler(|_, world, _| {
             report(world);
             RenderErrorPolicy::StopRendering

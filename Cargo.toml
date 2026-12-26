@@ -30,6 +30,8 @@ bevy = {
 }
 bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
 colorous = "1.0.16"
+# Only the benchmark uses it, and no plots or threads of it.
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 glam = { version = "0.34.4", default-features = false, features = ["bytemuck", "i32", "std"] }
 half = { version = "2.7.1", features = ["bytemuck"] }
 icu_normalizer = "2.4.0"

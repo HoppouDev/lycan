@@ -232,7 +232,7 @@ fn shown(name: &str) -> String {
 }
 
 /// Returns the map with the most captures.
-fn main_map(recording: &Recording) -> u32 {
+pub(crate) fn main_map(recording: &Recording) -> u32 {
     let mut captures = vec![0; recording.maps().len()];
     for index in 0..recording.len() {
         if let Some(count) = captures.get_mut(recording.capture(index).0.map as usize) {

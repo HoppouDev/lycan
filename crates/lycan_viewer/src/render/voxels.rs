@@ -9,6 +9,7 @@ use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::camera::ExtractedCamera;
+use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex, ExtractComponent};
 use bevy::render::render_resource::binding_types::{
     sampler, storage_buffer_read_only_sized, texture_3d, texture_depth_2d, uniform_buffer,
@@ -37,7 +38,7 @@ const COLORS: usize = 256;
 /// Is how voxels look.
 #[derive(Clone, Component, Copy, Debug, Default, Eq, ExtractComponent, PartialEq, Reflect)]
 #[extract_app(RenderApp)]
-pub(crate) enum Look {
+pub enum Look {
     /// Shows a solid shape with light and shadow.
     #[default]
     Surface,
@@ -198,6 +199,8 @@ pub(super) fn draw(
         return;
     };
     let solid = (*look == Look::Surface).then(|| depth.get_attachment(StoreOp::Store));
+    let recorder = context.diagnostic_recorder();
+    let recorder = recorder.as_deref();
     let mut drawing = context.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("voxels"),
         color_attachments: &[Some(target.get_color_attachment())],
@@ -206,6 +209,7 @@ pub(super) fn draw(
         occlusion_query_set: None,
         multiview_mask: None,
     });
+    let span = recorder.pass_span(&mut drawing, "voxels");
     let viewport = Viewport::from_viewport_and_override(camera.viewport.as_ref(), halved);
     if let Some(viewport) = &viewport {
         drawing.set_camera_viewport(viewport);
@@ -213,4 +217,5 @@ pub(super) fn draw(
     drawing.set_render_pipeline(pipeline);
     drawing.set_bind_group(0, &group, &[view.offset, index.index()]);
     drawing.draw(0..3, 0..1);
+    span.end(&mut drawing);
 }
