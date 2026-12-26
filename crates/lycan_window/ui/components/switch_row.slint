@@ -1,0 +1,50 @@
+import { MaterialText, MaterialTypography, Switch } from "@material";
+import { Theme } from "../theme.slint";
+
+// Has a setting that is on or off, with its name before it.
+export component SwitchRow inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <string> tooltip <=> switch.tooltip;
+    in-out property <bool> checked <=> switch.checked;
+
+    callback toggled <=> switch.checked-state-changed;
+
+    vertical-stretch: 0;
+
+    // The name belongs to the switch, as in every other program.
+    TouchArea {
+        clicked => {
+            switch.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: LayoutAlignment.center;
+
+            MaterialText {
+                text: root.text;
+                color: Theme.text;
+            }
+
+            if root.hint != "" : MaterialText {
+                text: root.hint;
+                style: MaterialTypography.body_small;
+                color: Theme.quiet;
+            }
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            switch := Switch {
+                width: self.min-width;
+                accessible-label: root.text;
+            }
+        }
+    }
+}

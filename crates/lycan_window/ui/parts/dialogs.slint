@@ -1,0 +1,344 @@
+import { Dialog, IconButton, MaterialText, MaterialTypography, ScrollView, StateLayerArea, HorizontalDivider } from "@material";
+import { AboutSlint } from "std-widgets.slint";
+import { Action, Do, KeyGroup, Offer, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { KeyCap } from "../components/key_cap.slint";
+import { SwitchRow } from "../components/switch_row.slint";
+
+// Shows what the keys of one kind do.
+component Keys inherits VerticalLayout {
+    in property <KeyGroup> group;
+
+    spacing: 4px;
+    alignment: LayoutAlignment.start;
+
+    MaterialText {
+        text: root.group.title;
+        style: MaterialTypography.title_small;
+        color: Theme.accent;
+    }
+
+    for entry in root.group.entries : HorizontalLayout {
+        height: 24px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            width: 152px;
+            alignment: LayoutAlignment.start;
+            spacing: 4px;
+
+            for key in entry.keys : KeyCap {
+                key: key;
+            }
+        }
+
+        MaterialText {
+            horizontal-stretch: 1;
+            text: entry.text;
+            color: Theme.text;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+    }
+}
+
+// Scrolls with keys as well, because its text has nothing that gets the focus.
+component Page inherits ScrollView {
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+    public function scroll(event: KeyEvent) -> EventResult {
+        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+            root.move(event.text == Key.UpArrow ? -40px : 40px);
+            return EventResult.accept;
+        }
+        if event.text == Key.PageUp || event.text == Key.PageDown {
+            root.move(event.text == Key.PageUp ? 40px - root.visible-height : root.visible-height - 40px);
+            return EventResult.accept;
+        }
+        EventResult.reject
+    }
+
+    function move(by: length) {
+        root.content-y = clamp(root.content-y - by, min(root.visible-height - root.content-height, 0px), 0px);
+    }
+}
+
+// Lists all keys, and what the mouse does.
+export component Help inherits Dialog {
+    property <bool> has-columns: root.width >= 860px;
+
+    title: "Keys and mouse";
+    actions: ["Close"];
+
+    action-clicked => {
+        root.close();
+    }
+
+    key-pressed(event) => {
+        page.scroll(event)
+    }
+
+    page := Page {
+        width: root.has-columns ? 760px : min(root.width - 80px, 400px);
+        height: min(content.min-height, root.height - 200px);
+
+        content := VerticalLayout {
+            padding-right: 12px;
+            spacing: 20px;
+
+            if root.has-columns : HorizontalLayout {
+                spacing: 32px;
+
+                VerticalLayout {
+                    width: 356px;
+                    alignment: LayoutAlignment.start;
+                    spacing: 20px;
+
+                    Keys { group: Show.keys[0]; }
+                    Keys { group: Show.keys[1]; }
+                    Keys { group: Show.keys[3]; }
+                }
+
+                VerticalLayout {
+                    width: 356px;
+                    alignment: LayoutAlignment.start;
+                    spacing: 20px;
+
+                    Keys { group: Show.keys[2]; }
+                    Keys { group: Show.keys[4]; }
+                }
+            }
+
+            if !root.has-columns : VerticalLayout {
+                spacing: 20px;
+
+                for group in Show.keys : Keys {
+                    group: group;
+                }
+            }
+
+            HorizontalDivider { }
+
+            SwitchRow {
+                text: "Single keys";
+                hint: "Turn this off if you press letters by accident";
+                tooltip: "Keys without Ctrl";
+                checked <=> Show.has-single-keys;
+
+                toggled => {
+                    Do.act(Action.single-keys, 0);
+                }
+            }
+
+            HorizontalLayout {
+                alignment: LayoutAlignment.start;
+
+                AboutSlint {
+                    width: 160px;
+                    height: 60px;
+                }
+            }
+        }
+    }
+}
+
+component OfferRow {
+    in property <Offer> offer;
+    in property <bool> can-be-deleted: true;
+
+    callback clicked <=> area.clicked;
+    callback deleted();
+
+    height: 56px;
+
+    if root.offer.is-open : Rectangle {
+        border-radius: 12px;
+        background: Theme.picked;
+    }
+
+    area := StateLayerArea {
+        border-radius: 12px;
+        color: Theme.text;
+        focus_offset: -2px;
+        accessible-role: AccessibleRole.list-item;
+        accessible-label: root.offer.title + ", " + root.offer.details;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.offer.is-open;
+        accessible-action-default => {
+            self.clicked();
+        }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            // Leaves room for the button.
+            padding-right: 60px;
+            spacing: 12px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: LayoutAlignment.center;
+
+                MaterialText {
+                    text: root.offer.title;
+                    style: MaterialTypography.body_large;
+                    color: Theme.text;
+                }
+
+                MaterialText {
+                    text: root.offer.details;
+                    color: root.offer.is-open ? Theme.on-picked : Theme.quiet;
+                }
+            }
+
+            if root.offer.is-open : MaterialText {
+                text: "Current";
+                color: Theme.on-picked;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+    }
+
+    if root.can-be-deleted : IconButton {
+        x: parent.width - self.width - 8px;
+        width: 40px;
+        height: 40px;
+        icon: Icons.delete;
+        tooltip: "Delete";
+        accessible-label: "Delete " + root.offer.title;
+        focus-offset: -2px;
+
+        clicked => {
+            root.deleted();
+        }
+    }
+}
+
+// Lets the user open another recording.
+export component Recordings inherits Dialog {
+    title: "Recordings";
+    actions: ["Close"];
+
+    action-clicked => {
+        root.close();
+    }
+
+    ScrollView {
+        width: min(root.width - 80px, 460px);
+        // Otherwise it keeps room for a bar at the bottom, which cuts off the last row.
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        height: min(list.min-height, root.height - 200px);
+
+        list := VerticalLayout {
+            accessible-role: AccessibleRole.list;
+            accessible-label: "Recordings";
+            padding-right: 12px;
+            alignment: LayoutAlignment.start;
+            spacing: 4px;
+
+            OfferRow {
+                offer: { title: "Live", details: "The running game", is-open: Show.has-game };
+                can-be-deleted: false;
+
+                clicked => {
+                    root.close();
+                    Do.act(Action.live, 0);
+                }
+            }
+
+            for offer[index] in Show.offers : OfferRow {
+                offer: offer;
+
+                clicked => {
+                    root.close();
+                    Do.act(Action.open, index);
+                }
+
+                deleted => {
+                    root.close();
+                    Do.act(Action.ask-to-delete, index);
+                }
+            }
+
+            if Show.offers.length == 0 : MaterialText {
+                height: 56px;
+                text: "There are no recordings yet. Press R to start one.";
+                color: Theme.text;
+                wrap: TextWrap.word-wrap;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+    }
+}
+
+// Asks before a recording goes away, and shows the list again afterwards.
+export component Deleting inherits Dialog {
+    title: "Delete this recording?";
+    default-action-text: "Keep it";
+    actions: ["Move to trash"];
+    description: Show.question;
+
+    default-action-clicked => {
+        root.close();
+        Do.act(Action.recordings, 0);
+    }
+
+    action-clicked => {
+        root.close();
+        Do.act(Action.delete, Show.asked-offer);
+    }
+
+    MaterialText {
+        width: min(root.width - 80px, 360px);
+        text: Show.question;
+        color: Theme.text;
+        wrap: TextWrap.word-wrap;
+    }
+}
+
+// Asks before a recording ends, because the next one would be another one.
+export component Stopping inherits Dialog {
+    title: "Stop recording?";
+    default-action-text: "Go on";
+    actions: ["Stop"];
+    description: "Everything until now is saved. The next recording will be a new one.";
+
+    default-action-clicked => {
+        root.close();
+    }
+
+    action-clicked => {
+        root.close();
+        Do.act(Action.stop-recording, 0);
+    }
+
+    MaterialText {
+        width: min(root.width - 80px, 360px);
+        text: root.description;
+        color: Theme.text;
+        wrap: TextWrap.word-wrap;
+    }
+}
+
+// Asks before a picture is lost.
+export component Leaving inherits Dialog {
+    title: "Quit without the picture?";
+    default-action-text: "Stay here";
+    actions: ["Quit"];
+    description: "The picture isn't finished, and would be lost.";
+
+    default-action-clicked => {
+        root.close();
+    }
+
+    action-clicked(index) => {
+        root.close();
+        Do.act(Action.quit, 1);
+    }
+
+    MaterialText {
+        width: min(root.width - 80px, 360px);
+        text: root.description;
+        color: Theme.text;
+        wrap: TextWrap.word-wrap;
+    }
+}

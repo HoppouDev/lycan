@@ -1,0 +1,98 @@
+//! Follows the players of a running game, through rejoining and map changes, until it closes.
+
+use std::error::Error;
+use std::time::Duration;
+
+use mat::{Map, Memory, Process};
+
+use crate::game::GAME;
+use crate::players::{self, Sample};
+use crate::server::{self, Server};
+
+/// Is how long to wait before searching again, because a search is slow and a menu can stay open for hours.
+pub const SEARCH_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Is how often the layout is checked before it counts as wrong.
+// The garbage collector can move a player in the middle of a check.
+const CHECKS: u32 = 10;
+
+/// Tells what a game is doing.
+#[derive(Debug)]
+pub enum Moment {
+    /// The game is gone, and a new session is needed when it returns.
+    Closed,
+    /// Nobody is found, such as in a menu.
+    Searching,
+    /// These are the players, the local one first and never none.
+    Playing(Vec<Sample>),
+}
+
+/// Holds a running game and what is known about it.
+#[derive(Debug)]
+pub struct Session {
+    sbox: Process,
+    map: Map,
+    checks_left: u32,
+}
+
+impl Session {
+    /// Finds the running game.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the game does not run or can't be read.
+    pub fn find() -> mat::Result<Self> {
+        Ok(Session {
+            sbox: Process::find(GAME)?,
+            // Nobody is found with an empty map, and that gets a real one.
+            map: Map::default(),
+            checks_left: CHECKS,
+        })
+    }
+
+    /// Reads the players as they are now.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the game can't be read or an update changed its layout.
+    pub fn players(&mut self) -> Result<Moment, Box<dyn Error>> {
+        if !self.sbox.is_running() {
+            return Ok(Moment::Closed);
+        }
+        let mut samples = match players::read(&self.sbox, &self.map) {
+            Err(e @ mat::Error::Denied { .. }) => return Err(e.into()),
+            Err(e) if e.is_fatal() => return Ok(Moment::Closed),
+            found => found.unwrap_or_default(),
+        };
+        if samples.is_empty() {
+            // Rejoining leaves old copies of a game loaded, and each new map picks one at random.
+            if let Ok(map) = self.sbox.map() {
+                self.map = map;
+            }
+            return Ok(Moment::Searching);
+        }
+        if self.checks_left > 0 {
+            self.checks_left -= 1;
+            return match players::check_layout(&self.sbox, &self.map) {
+                Ok(()) => {
+                    self.checks_left = 0;
+                    // The check took a while, so the first samples are old.
+                    self.players()
+                }
+                Err(e) if self.checks_left == 0 => Err(e),
+                Err(_) => Ok(Moment::Searching),
+            };
+        }
+        samples.sort_by_key(|sample| !sample.is_local);
+        Ok(Moment::Playing(samples))
+    }
+
+    /// Reads the server that the players are on, or nothing when nobody else can join.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the game can't be read or an update changed its layout.
+    pub fn server(&self, samples: &[Sample]) -> Result<Option<Server>, Box<dyn Error>> {
+        server::read(&self.sbox, &self.map, samples)
+    }
+}

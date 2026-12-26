@@ -1,0 +1,129 @@
+import { FilledIconButton, MaterialText, MaterialTypography, StateLayerArea } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { MenuButton } from "../components/menu_button.slint";
+import { Timeline } from "../components/timeline.slint";
+
+// Plays the recording, and shows all of its time.
+export component Player inherits Card {
+    in property <bool> is-narrow;
+    out property <length> timeline-width: timeline.line-width;
+
+    height: 88px;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        spacing: root.is-narrow ? 8px : 16px;
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            FilledIconButton {
+                width: 48px;
+                height: 48px;
+                icon: Show.is-playing ? Icons.pause : Icons.play;
+                tooltip: Do.tip(Show.is-playing ? "Pause" : "Play", Action.play, 0);
+
+                clicked => {
+                    Do.act(Action.play, 0);
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            width: 88px;
+
+            MaterialText {
+                text: Show.time;
+                style: MaterialTypography.title_large;
+                font-size: 20px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+
+            if !Show.has-game || Show.is-live : MaterialText {
+                text: Show.is-live ? "Live" : Show.date;
+                style: MaterialTypography.body_small;
+                color: Show.is-live ? Theme.accent : Theme.quiet;
+            }
+
+            if Show.has-game && !Show.is-live : StateLayerArea {
+                height: 24px;
+                border-radius: 12px;
+                color: Theme.accent;
+                tooltip: Do.tip("Go to what happens now", Action.live, 0);
+                accessible-role: AccessibleRole.button;
+                accessible-label: "Go live";
+                accessible-action-default => {
+                    self.clicked();
+                }
+
+                clicked => {
+                    Do.act(Action.live, 0);
+                }
+
+                MaterialText {
+                    x: 0;
+                    text: "Go live";
+                    style: MaterialTypography.label_medium;
+                    color: Theme.accent;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: LayoutAlignment.center;
+            padding-top: 12px;
+
+            timeline := Timeline { }
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+            width: 144px;
+
+            MenuButton {
+                label: "Speed";
+                tooltip: Do.tip("Speed", Action.faster, 0);
+                text: Show.speeds[Show.speed];
+                items: [
+                    { text: Show.speeds[0], enabled: true },
+                    { text: Show.speeds[1], enabled: true },
+                    { text: Show.speeds[2], enabled: true },
+                    { text: Show.speeds[3], enabled: true },
+                    { text: Show.speeds[4], enabled: true },
+                ];
+                current: Show.speed;
+                opens-upward: true;
+                menu-width: 144px;
+
+                chosen(index) => {
+                    Do.act(Action.speed, index);
+                }
+            }
+
+            MenuButton {
+                label: "Voxels from";
+                tooltip: "Which time the voxels show";
+                text: Show.range-text;
+                items: [
+                    { text: "Start at " + Show.time, trailing_text: Do.key(Action.from-here, 0), enabled: true },
+                    { text: "End at " + Show.time, trailing_text: Do.key(Action.until-here, 0), enabled: true },
+                    { text: "All time", trailing_text: Do.key(Action.whole, 0), enabled: true },
+                ];
+                opens-upward: true;
+                menu-width: 208px;
+
+                chosen(index) => {
+                    Do.act([Action.from-here, Action.until-here, Action.whole][index], 0);
+                }
+            }
+        }
+    }
+}

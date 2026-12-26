@@ -1,0 +1,40 @@
+# lycan_window
+
+This library has the window of the viewer with all of its cards and controls, written in Slint.
+
+The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole project, and [STYLE.md](../../STYLE.md) the style.
+What the controls do is in [lycan_viewer](../lycan_viewer/AGENTS.md).
+
+It is a crate of its own because Slint writes Rust that needs `unsafe`, which the other crates forbid.
+
+## Files
+
+| Files | Job |
+| --- | --- |
+| `ui/app.slint` | Arranges all cards, also in small windows |
+| `ui/data.slint` | Is everything that the window and the viewer exchange |
+| `ui/parts/` | Has one card or dialog in each file |
+| `ui/components/` | Has controls that Material lacks |
+| `ui/theme.slint`, `ui/icons.slint` | Have the colors, sizes, font and icons |
+| `ui/material/` | Is a changed copy of Slint's Material library |
+
+## Rules
+
+- The window only shows what `Show` has, and asks for everything with `Do.act`. It decides nothing itself.
+- A new `Action` also needs a line in `act` in `interface.rs` or `act.rs` of the viewer, or nothing happens.
+- Use a control from `ui/material` or `ui/components` before you write a new one.
+- Take colors and sizes from `Theme`.
+- Avoid changes in `ui/material`, and list every one in [CHANGES.md](ui/material/CHANGES.md), because an update of the library would lose it.
+- Animate with `animate` and never with `animation-tick()`, which draws forever.
+- A control that disappears while it has the focus takes the keyboard with it, so call `focus-view` first.
+- Every control works with the keyboard alone, has an `accessible-label`, and is at least 24 pixels high and wide.
+- Never tell something by color alone.
+- Export new types in `src/lib.rs`.
+
+## Tests
+
+| File | Checks |
+| --- | --- |
+| `tests/colors.rs` | All text is readable, whatever is behind the glass |
+| `tests/controls.rs` | The changes to the Material library work |
+| `tests/keyboard.rs` | Everything works with the keyboard alone |

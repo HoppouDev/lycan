@@ -1,0 +1,145 @@
+//! Keeps voxels on the graphics card.
+
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::extract_resource::ExtractResource;
+use bevy::render::render_resource::{
+    Buffer, BufferInitDescriptor, BufferUsages, Extent3d, Origin3d, TexelCopyBufferLayout,
+    TexelCopyTextureInfo, Texture, TextureAspect, TextureDescriptor, TextureDimension,
+    TextureFormat, TextureUsages, TextureView, TextureViewDescriptor,
+};
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bytemuck::cast_slice;
+use half::f16;
+
+use super::smooth::BORDERED;
+use super::tree::place;
+use super::voxels::{CORNERS, Voxels};
+
+/// Is how far apart bricks in a row are uploaded together, because starting another upload takes
+/// longer than the bricks between them.
+const NEAR: usize = 32;
+/// Is how many bricks wait before their copies start, which are 64 MB. Fewer would start too often
+/// on a busy graphics card, and more would take too much memory.
+const MOST_WAITING: usize = 32_000;
+
+/// Has what the shader needs to find the voxels.
+#[derive(Clone, Debug, ExtractResource, Resource)]
+#[extract_app(RenderApp)]
+pub(crate) struct Textures {
+    pub(crate) nodes: Buffer,
+    pub(crate) levels: TextureView,
+    pub(crate) corners: TextureView,
+    levels_texture: Texture,
+    corners_texture: Texture,
+}
+
+impl Textures {
+    /// Creates empty textures for voxels, and uploads where their bricks are.
+    pub(crate) fn new(voxels: &Voxels, device: &RenderDevice) -> Self {
+        let texture = |label, side: usize| {
+            let size = voxels.bricks * side as u32;
+            device.create_texture(&TextureDescriptor {
+                label: Some(label),
+                size: Extent3d {
+                    width: size.x,
+                    height: size.y,
+                    depth_or_array_layers: size.z,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D3,
+                format: TextureFormat::R16Float,
+                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let levels = texture("voxel levels", BORDERED);
+        let corners = texture("voxel corners", CORNERS);
+        Textures {
+            nodes: device.create_buffer_with_data(&BufferInitDescriptor {
+                label: Some("voxel nodes"),
+                contents: cast_slice(&voxels.tree.nodes),
+                usage: BufferUsages::STORAGE,
+            }),
+            levels: levels.create_view(&TextureViewDescriptor::default()),
+            corners: corners.create_view(&TextureViewDescriptor::default()),
+            levels_texture: levels,
+            corners_texture: corners,
+        }
+    }
+
+    /// Uploads these bricks, whose numbers are in order, and all colors.
+    pub(crate) fn update(&self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
+        let row = voxels.bricks.x as usize;
+        let mut waiting = 0;
+        for bricks in changed.chunk_by(|a, b| a / row == b / row && b - a <= NEAR) {
+            let count = bricks[bricks.len() - 1] - bricks[0] + 1;
+            write(
+                queue,
+                &self.levels_texture,
+                voxels.bricks,
+                &voxels.levels,
+                place(bricks[0], voxels.bricks).as_uvec3(),
+                UVec3::new(count as u32, 1, 1),
+            );
+            waiting += count;
+            if waiting > MOST_WAITING {
+                queue.submit([]);
+                waiting = 0;
+            }
+        }
+        write(
+            queue,
+            &self.corners_texture,
+            voxels.bricks,
+            &voxels.corners,
+            UVec3::ZERO,
+            voxels.bricks,
+        );
+    }
+}
+
+/// Uploads a box of `size` bricks that starts at the brick `at`.
+///
+/// `values` has all `bricks` of the texture.
+fn write(
+    queue: &RenderQueue,
+    texture: &Texture,
+    bricks: UVec3,
+    values: &[f16],
+    at: UVec3,
+    size: UVec3,
+) {
+    let side = texture.width() / bricks.x;
+    let [width, height, _] = (bricks * side).to_array();
+    let [x, y, z] = (at * side).to_array();
+    let size = size * side;
+    // Uploading from the whole texture would reserve memory for everything in between.
+    let mut packed: Vec<f16> = Vec::with_capacity(size.element_product() as usize);
+    for z in z..z + size.z {
+        for y in y..y + size.y {
+            let start = x as usize + width as usize * (y as usize + height as usize * z as usize);
+            packed.extend_from_slice(&values[start..start + size.x as usize]);
+        }
+    }
+    queue.write_texture(
+        TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: Origin3d { x, y, z },
+            aspect: TextureAspect::All,
+        },
+        cast_slice(&packed),
+        TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(size.x * size_of::<f16>() as u32),
+            rows_per_image: Some(size.y),
+        },
+        Extent3d {
+            width: size.x,
+            height: size.y,
+            depth_or_array_layers: size.z,
+        },
+    );
+}

@@ -1,0 +1,54 @@
+import { MaterialText, MaterialTypography, StateLayerArea } from "@material";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+
+// Shows someone who is picked, and stops that with a click.
+export component FriendChip {
+    in property <string> name;
+    out property <bool> has-focus <=> area.has-focus;
+
+    callback clicked <=> area.clicked;
+
+    height: 28px;
+    max-width: 160px;
+    accessible-role: AccessibleRole.button;
+    accessible-label: "Don't pick " + root.name;
+    accessible-action-default => {
+        area.clicked();
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        background: Theme.picked;
+    }
+
+    area := StateLayerArea {
+        border-radius: 8px;
+        color: Theme.on-picked;
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 4px;
+
+            MaterialText {
+                text: root.name;
+                style: MaterialTypography.body_small;
+                color: Theme.on-picked;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Image {
+                    accessible-role: AccessibleRole.none;
+                    width: 16px;
+                    height: 16px;
+                    source: Icons.close;
+                    colorize: Theme.on-picked;
+                }
+            }
+        }
+    }
+}

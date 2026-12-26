@@ -1,0 +1,27 @@
+import { MaterialText, MaterialTypography } from "@material";
+import { Theme } from "../theme.slint";
+
+// Shows a key as it looks on a keyboard.
+export component KeyCap inherits Rectangle {
+    in property <string> key;
+
+    height: 24px;
+    min-width: 24px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.quiet;
+    background: Theme.track;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+
+        MaterialText {
+            text: root.key;
+            style: MaterialTypography.body_small;
+            color: Theme.text;
+            horizontal-alignment: TextHorizontalAlignment.center;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+    }
+}

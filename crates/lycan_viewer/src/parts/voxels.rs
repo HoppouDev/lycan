@@ -1,0 +1,145 @@
+//! Shows how voxels look, and explains them on the lower edge of the view.
+
+use crate::colors::heat_at_night;
+use crate::words::SCALES;
+use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
+use bevy::prelude::*;
+use lycan_window::Show;
+use slint::{Color, ComponentHandle};
+
+use super::{Front, model};
+use crate::camera::{Pilot, View, middle};
+use crate::render::{Look, Rays};
+use crate::settings::{LEAST, Settings, Viewpoint};
+use crate::text::about;
+use crate::volume::{Built, Detail, FARTHEST, density};
+
+/// Is by which factor the least time changes with each step, because times differ by thousands.
+const FACTOR: f32 = 1.584_893_2;
+/// Counts the colors of the legend.
+const SHADES: usize = 10;
+/// Are the shortest and the longest scale, in pixels and as a part of the width of the view.
+const SCALE: (f32, f32) = (32.0, 0.12);
+
+/// Has the looks in the order of their buttons.
+pub(crate) const LOOKS: [Look; 2] = [Look::Surface, Look::Fog];
+/// Has the sizes of voxels in the order of their buttons.
+pub(crate) const DETAILS: [Detail; 3] = [Detail::Coarse, Detail::Medium, Detail::Fine];
+
+/// Returns the least time that shows for a step of its slider, in seconds for a cubic meter.
+pub(crate) fn least(step: i32) -> f32 {
+    (LEAST.start() * FACTOR.powi(step)).clamp(*LEAST.start(), *LEAST.end())
+}
+
+/// Returns the step for a least time.
+fn step(least: f32) -> f32 {
+    (least / LEAST.start()).log(FACTOR).round()
+}
+
+/// Shows what never changes.
+pub(super) fn prepare(show: &Show<'_>) {
+    let shades = (0..SHADES).map(|step| {
+        let [red, green, blue] = heat_at_night(step as f32 / (SHADES - 1) as f32);
+        Color::from_rgb_u8(red, green, blue)
+    });
+    show.set_heat(model(shades));
+    show.set_most_reach(FARTHEST as f32);
+    show.set_least_steps(step(*LEAST.end()) as i32);
+}
+
+/// Shows the settings.
+pub(super) fn show_settings(
+    front: NonSend<Front>,
+    settings: Res<Settings>,
+    pilot: Res<Pilot>,
+    camera: Single<&Transform, With<View>>,
+) {
+    let Some(window) = front.window() else {
+        return;
+    };
+    let show = window.global::<Show>();
+    let look = LOOKS.iter().position(|look| *look == settings.look);
+    let detail = DETAILS.iter().position(|detail| *detail == settings.detail);
+    show.set_look(look.unwrap_or_default() as i32);
+    show.set_detail(detail.unwrap_or_default() as i32);
+    show.set_reach(settings.reach as f32);
+    show.set_least(step(settings.least));
+    show.set_least_text(about(settings.least).into());
+    show.set_is_above(pilot.is_above(&camera));
+}
+
+/// Writes the times next to the colors.
+pub(super) fn show_legend(front: NonSend<Front>, built: Option<Res<Built>>) {
+    let (Some(window), Some(built)) = (front.window(), built) else {
+        return;
+    };
+    let show = window.global::<Show>();
+    // Without any voxels, the colors stand for nothing.
+    if built.build.cold <= 0.0 {
+        show.set_coldest("No voxels for this choice".into());
+        show.set_hottest("".into());
+        return;
+    }
+    let [cold, hot] = [built.build.cold, built.build.hot].map(|level| about(density(level)));
+    show.set_coldest(cold.into());
+    show.set_hottest(format!("{hot} per m\u{b3}").into());
+}
+
+/// Finds a round length that fits, as in the middle of the view.
+pub(super) fn show_scale(
+    front: NonSend<Front>,
+    built: Option<Res<Built>>,
+    settings: Res<Settings>,
+    camera: Single<(&Camera, &Transform, &PanOrbitCamera, &Rays), With<View>>,
+    mut distance: Local<f32>,
+) {
+    let (camera, transform, controller, rays) = *camera;
+    let (Some(window), Some(built)) = (front.window(), built) else {
+        return;
+    };
+    // Out of someone's eyes, everything is at another distance, and often nothing is in the middle.
+    if settings.viewpoint == Viewpoint::Eyes {
+        window.global::<Show>().set_scale_text("".into());
+        return;
+    }
+    let Some(size) = camera.logical_viewport_size() else {
+        return;
+    };
+    // While voxels are being written, the last distance is good enough.
+    if let Ok(voxels) = built.voxels.try_read() {
+        *distance = middle(&voxels, transform, controller, rays);
+    }
+    let height = 2.0 * *distance / camera.clip_from_view().y_axis.y;
+    let long = |meters: f32| meters / height * size.y;
+    let (shortest, longest) = (SCALE.0, SCALE.1 * size.x);
+    let meters = SCALES
+        .into_iter()
+        .find(|meters| (shortest..=longest).contains(&long(*meters)));
+    let show = window.global::<Show>();
+    if let Some(meters) = meters {
+        show.set_scale_width(long(meters));
+    }
+    let text = meters.map(|meters| format!("{meters:.0} m").into());
+    show.set_scale_text(text.unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_step_of_the_slider_has_its_own_time() {
+        let last = step(*LEAST.end()) as i32;
+        let times: Vec<f32> = (0..=last).map(least).collect();
+        assert!(times.is_sorted_by(|a, b| a < b), "{times:?}");
+        assert_eq!(
+            (times[0], times[last as usize]),
+            (*LEAST.start(), *LEAST.end())
+        );
+        for (at, time) in (0..).zip(times) {
+            assert_eq!(step(time) as i32, at);
+        }
+        let start = Settings::default().least;
+        assert!((least(step(start) as i32) - start).abs() < 1e-4);
+    }
+}

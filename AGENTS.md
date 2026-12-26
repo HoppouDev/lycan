@@ -1,0 +1,57 @@
+# Working on lycan
+
+lycan records where players are in s&box, and shows them live or from a recording in 3D.
+
+Follow [STYLE.md](STYLE.md) for all code, comments, tests and docs.
+Read the `AGENTS.md` of a module before you change anything in it.
+
+## Modules
+
+| Module | Job |
+| --- | --- |
+| [lycan](crates/lycan/AGENTS.md) | Reads the running game and records it |
+| [lycan_recording](crates/lycan_recording/AGENTS.md) | Describes and loads recordings |
+| [lycan_viewer](crates/lycan_viewer/AGENTS.md) | Is the program, with the 3D view, the live view and everything that happens in the window |
+| [lycan_window](crates/lycan_window/AGENTS.md) | Has the window and its controls, written in Slint |
+
+`lycan_viewer` uses the other three, and `lycan` uses `lycan_recording`.
+No crate may depend on `lycan_viewer`.
+
+These folders are no source code of this project:
+
+- `decompiled` has the code of the game, to look up its classes.
+- `positions` has the recordings of the user, and `pictures` the pictures they saved.
+- `sbox` has the game itself.
+
+## Commands
+
+| Command | Job |
+| --- | --- |
+| `cargo run --release` | Shows the running game, or else the newest recording |
+| `cargo run --release -- positions/<time>` | Opens a recording |
+| `cargo run --release -- record` | Records without a window until it is stopped |
+
+## Checks
+
+Run all of these before you call a change finished, because CI does so too:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo deny --workspace check
+sh scripts/check-punctuation.sh
+```
+
+The last one only sees files that git tracks, so add new ones first.
+Some tests need a graphics card or the running game, and the `AGENTS.md` of their module has the command.
+
+## Rules for the whole project
+
+- Never write to `positions` or delete anything in it, because nobody can record the same hours again.
+- Try out recording in another folder, because recordings go to `positions` in the current one.
+- Never stop a recorder that you did not start.
+- Only read the memory of the game, and never write to it.
+- Versions of dependencies are only in the main `Cargo.toml`.
+- Update the `AGENTS.md` of a module in the same change that makes it wrong, and add a new module to the table above.

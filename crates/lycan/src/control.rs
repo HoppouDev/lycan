@@ -1,0 +1,146 @@
+//! Keeps track of the recorder that runs next to the viewer.
+
+use std::mem;
+use std::process::Child;
+use std::thread::sleep;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::background::{self, Progress, Recorder};
+
+/// Is how long a recorder may take to stop, although it normally takes a few milliseconds.
+const STOPPING: Duration = Duration::from_secs(1);
+/// Is the time between two looks at whether it stopped.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// Tells whether something is recorded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    /// Nothing is recorded.
+    #[default]
+    Off,
+    /// The recorder runs, but there was nothing to record yet.
+    Waiting,
+    /// This recording grows.
+    Running(Progress),
+    /// This recording was stopped from here.
+    Saved(Progress),
+    /// This recording stopped without being told to from here, and nobody knows why.
+    Ended(Progress),
+    /// Something went wrong, although a part may have been saved before.
+    Failed {
+        /// Says what went wrong.
+        reason: String,
+        /// Is what was recorded until then.
+        saved: Option<Progress>,
+    },
+}
+
+impl State {
+    fn failed(reason: String) -> Self {
+        State::Failed {
+            reason,
+            saved: None,
+        }
+    }
+}
+
+/// Finds, starts and stops recorders.
+#[derive(Debug, Default)]
+pub struct Control {
+    /// Tells what the recorder does.
+    pub state: State,
+    recorder: Option<Recorder>,
+    /// Is the recorder if this program started it, which then has to collect it.
+    child: Option<Child>,
+    /// Is when this program started the recorder.
+    started: Option<SystemTime>,
+}
+
+impl Control {
+    /// Returns whether a recorder runs.
+    pub fn is_active(&self) -> bool {
+        self.recorder.is_some()
+    }
+
+    /// Looks at the recorder again, and returns whether it ended by itself.
+    pub fn update(&mut self) -> bool {
+        if self.recorder.is_none() {
+            self.recorder = Recorder::find();
+        }
+        let Some(recorder) = &mut self.recorder else {
+            return false;
+        };
+        let progress = recorder.progress();
+        if recorder.is_running() {
+            self.state = progress.map_or(State::Waiting, State::Running);
+            return false;
+        }
+        self.recorder = None;
+        self.collect();
+        let saved = match mem::take(&mut self.state) {
+            State::Running(progress) => Some(progress),
+            _ => None,
+        };
+        // A viewer that was opened later only knows when the recording began.
+        let began = saved.as_ref().map(|saved| UNIX_EPOCH + saved.started);
+        let reason = self.started.take().or(began).and_then(background::failure);
+        self.state = match (reason, saved) {
+            (Some(reason), saved) => State::Failed { reason, saved },
+            (None, Some(saved)) => State::Ended(saved),
+            (None, None) => {
+                State::failed("the recorder ended before it recorded anything".to_owned())
+            }
+        };
+        true
+    }
+
+    /// Starts a recorder, unless there is one.
+    pub fn start(&mut self) {
+        if self.is_active() {
+            return;
+        }
+        self.started = Some(SystemTime::now());
+        match background::start() {
+            Ok(child) => {
+                self.child = Some(child);
+                self.state = State::Waiting;
+                self.recorder = Recorder::find();
+            }
+            Err(e) => self.state = State::failed(e.to_string()),
+        }
+    }
+
+    /// Stops the recorder and waits for its last capture.
+    pub fn stop(&mut self) {
+        let Some(recorder) = &mut self.recorder else {
+            return;
+        };
+        if let Err(e) = recorder.stop() {
+            self.state = State::failed(format!("the recorder can't be stopped: {e}"));
+            return;
+        }
+        for _ in 0..STOPPING.as_millis() / LOOK.as_millis() {
+            if !recorder.is_running() {
+                break;
+            }
+            sleep(LOOK);
+        }
+        if let State::Running(last) = &self.state {
+            // The folder is known by now, so this works without the process.
+            self.state = State::Saved(recorder.progress().unwrap_or_else(|| last.clone()));
+        } else {
+            self.state = State::Off;
+        }
+        self.recorder = None;
+        self.started = None;
+        self.collect();
+    }
+
+    /// Collects the recorder that ended, if it was started here.
+    fn collect(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            // This only frees its number, so nothing depends on the result.
+            let _ = child.wait();
+        }
+    }
+}

@@ -1,0 +1,275 @@
+//! Checks that everything works with the keyboard alone.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "a test ends when its window doesn't open"
+)]
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use lycan_window::{Action, Do, Event, Friend, MainWindow, Note, Person, Show};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, SharedString, VecModel};
+
+/// Is long enough for cards to slide away.
+const SLIDE: Duration = Duration::from_millis(400);
+/// Is more than how many controls the window has.
+const CONTROLS: usize = 40;
+
+/// Are buttons of the card about a person, some of which go away when they are used.
+const PERSON: [Action; 5] = [
+    Action::GoThere,
+    Action::Follow,
+    Action::Eyes,
+    Action::Toggle,
+    Action::Clear,
+];
+
+/// Runs Slint with a clock that only the test moves.
+struct Desk {
+    window: Rc<MinimalSoftwareWindow>,
+    clock: Rc<Cell<Duration>>,
+}
+
+impl Platform for Desk {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(Rc::<MinimalSoftwareWindow>::clone(&self.window))
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.clock.get()
+    }
+}
+
+/// Is someone who only has a keyboard.
+struct Typist {
+    main: MainWindow,
+    clock: Rc<Cell<Duration>>,
+    /// Has the keys that nothing else used.
+    typed: Rc<RefCell<Vec<SharedString>>>,
+    asked: Rc<RefCell<Vec<(Action, i32)>>>,
+}
+
+impl Typist {
+    fn new(width: u32) -> Self {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let clock = Rc::new(Cell::new(Duration::ZERO));
+        let desk = Desk {
+            window: Rc::clone(&window),
+            clock: Rc::clone(&clock),
+        };
+        // Every test has its own thread, and shares the window between its steps.
+        slint::platform::set_platform(Box::new(desk)).unwrap();
+        let main = MainWindow::new().unwrap();
+        window.set_size(PhysicalSize::new(width, 900));
+        let typed = Rc::new(RefCell::new(Vec::new()));
+        let shared = Rc::clone(&typed);
+        main.on_typed(move |text, _, _, _, _| {
+            // The viewer leaves everything to Slint that has no meaning, above all `Tab`.
+            let is_known = text == "f";
+            if is_known {
+                shared.borrow_mut().push(text);
+            }
+            is_known
+        });
+        let asked = Rc::new(RefCell::new(Vec::new()));
+        let (shared, weak) = (Rc::clone(&asked), main.as_weak());
+        main.global::<Do>().on_act(move |action, value| {
+            shared.borrow_mut().push((action, value));
+            answer(&weak.unwrap(), action);
+        });
+        main.show().unwrap();
+        let typist = Typist {
+            main,
+            clock,
+            typed,
+            asked,
+        };
+        typist.reset();
+        typist
+    }
+
+    /// Shows a recording, someone with a friend, and a message.
+    fn reset(&self) {
+        let show = self.main.global::<Show>();
+        show.set_has_recording(true);
+        show.set_title("Recording".into());
+        show.set_here("2 here".into());
+        show.set_has_person(true);
+        show.set_person(Person::default());
+        show.set_friends(list([Friend::default()]));
+        show.set_events(list([Event::default(), Event::default(), Event::default()]));
+        show.set_next_event(1);
+        show.set_note(Note::Jumped);
+        self.main.set_has_cards(true);
+        self.main.set_has_appearance(false);
+        self.main.set_has_list(false);
+        self.main.invoke_clear_search();
+        self.main.invoke_focus_view();
+        self.wait(SLIDE);
+        self.typed.borrow_mut().clear();
+        self.asked.borrow_mut().clear();
+    }
+
+    fn wait(&self, time: Duration) {
+        let end = self.clock.get() + time;
+        while self.clock.get() < end {
+            self.clock.set(self.clock.get() + Duration::from_millis(20));
+            slint::platform::update_timers_and_animations();
+        }
+    }
+
+    fn press(&self, key: impl Into<SharedString>) {
+        let text = key.into();
+        let window = self.main.window();
+        window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        window.dispatch_event(WindowEvent::KeyReleased { text });
+        self.wait(Duration::from_millis(20));
+    }
+
+    fn tab(&self, times: usize) {
+        for _ in 0..times {
+            self.press(Key::Tab);
+        }
+    }
+}
+
+/// Changes what the viewer changes, as far as buttons go away with it.
+fn answer(main: &MainWindow, action: Action) {
+    let show = main.global::<Show>();
+    match action {
+        Action::GoThere => show.set_person(Person {
+            is_here: true,
+            ..show.get_person()
+        }),
+        Action::Toggle => show.set_friends(ModelRc::default()),
+        Action::GoBack => show.set_note(Note::None),
+        Action::Clear => {
+            main.invoke_focus_view();
+            show.set_has_person(false);
+        }
+        _ => {}
+    }
+}
+
+fn list<T: Clone + 'static>(items: impl IntoIterator<Item = T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from_iter(items))
+}
+
+/// Uses every control, and checks after each that the next key still does something.
+///
+/// `expected` has buttons that have to be among them.
+fn keys_arrive_after_every_control(width: u32, expected: &[Action], prepare: impl Fn(&Typist)) {
+    let typist = Typist::new(width);
+    let mut used = Vec::new();
+    for control in 1..CONTROLS {
+        typist.reset();
+        prepare(&typist);
+        typist.wait(SLIDE);
+        typist.tab(control);
+        typist.press(Key::Return);
+        typist.wait(SLIDE);
+        // This leaves menus, dialogs and the search.
+        typist.press(Key::Escape);
+        typist.wait(SLIDE);
+        typist.typed.borrow_mut().clear();
+        typist.press("f");
+        let asked = typist.asked.borrow();
+        assert_eq!(
+            *typist.typed.borrow(),
+            ["f"],
+            "no key arrives after control {control}, which asked for {asked:?}"
+        );
+        used.extend(asked.iter().map(|(action, _)| *action));
+    }
+    for action in expected {
+        assert!(used.contains(action), "{action:?} has no button");
+    }
+}
+
+#[test]
+fn keys_arrive_after_every_control_of_a_wide_window() {
+    keys_arrive_after_every_control(1600, &PERSON, |_| {});
+}
+
+#[test]
+fn keys_arrive_after_every_control_of_a_narrow_window() {
+    keys_arrive_after_every_control(700, &PERSON, |_| {});
+}
+
+#[test]
+fn keys_arrive_after_every_control_with_the_appearance() {
+    keys_arrive_after_every_control(1600, &[Action::Look, Action::Grow], |typist| {
+        typist.main.set_has_appearance(true);
+    });
+}
+
+#[test]
+fn keys_arrive_after_closing_the_list_and_the_search() {
+    let typist = Typist::new(700);
+    for control in 1..6 {
+        typist.reset();
+        typist.main.invoke_start_search();
+        typist.wait(SLIDE);
+        typist.press("a");
+        typist.tab(control);
+        typist.press(Key::Return);
+        typist.wait(SLIDE);
+        typist.press(Key::Escape);
+        typist.wait(SLIDE);
+        typist.typed.borrow_mut().clear();
+        typist.press("f");
+        assert_eq!(*typist.typed.borrow(), ["f"], "after control {control}");
+    }
+}
+
+#[test]
+fn keys_arrive_after_a_message_went_away_by_itself() {
+    let typist = Typist::new(1600);
+    for control in 1..CONTROLS {
+        typist.reset();
+        typist.tab(control);
+        typist.main.global::<Show>().set_note(Note::None);
+        typist.wait(SLIDE);
+        let has_search = typist.main.get_is_searching();
+        typist.press("f");
+        let is_typed = *typist.typed.borrow() == ["f"];
+        assert_ne!(is_typed, has_search, "after control {control}");
+    }
+}
+
+#[test]
+fn the_arrow_keys_go_through_the_activity() {
+    let typist = Typist::new(1600);
+    let goes = |tabs: usize, more: usize| {
+        typist.reset();
+        typist.tab(tabs);
+        typist.press(Key::Return);
+        typist.tab(more);
+        typist.press(Key::DownArrow);
+        typist.press(Key::Return);
+        typist.asked.borrow().contains(&(Action::GoToEvent, 2))
+    };
+    let found = (1..CONTROLS).any(|tabs| (1..4).any(|more| goes(tabs, more)));
+    assert!(found, "no key goes to what comes after the next event");
+}
+
+#[test]
+fn a_dialog_closes_wherever_the_focus_is() {
+    let typist = Typist::new(1600);
+    for tabs in 0..4 {
+        typist.reset();
+        typist.main.invoke_open_help();
+        typist.wait(SLIDE);
+        typist.press("f");
+        assert!(typist.typed.borrow().is_empty(), "the dialog gets all keys");
+        typist.tab(tabs);
+        typist.press(Key::Escape);
+        typist.wait(SLIDE);
+        typist.press("f");
+        assert_eq!(*typist.typed.borrow(), ["f"], "after {tabs} tabs");
+    }
+}

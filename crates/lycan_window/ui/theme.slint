@@ -1,0 +1,78 @@
+import { MaterialScheme } from "@material";
+import "fonts/IBMPlexSans-Regular.ttf";
+import "fonts/IBMPlexSans-SemiBold.ttf";
+
+// Has the colors, sizes and times of everything that Material doesn't have.
+//
+// `tests/colors.rs` checks that all text is easy to read, whatever is behind the glass.
+export global Theme {
+    out property <string> font: "IBM Plex Sans";
+
+    // Is behind everything, and stays dark so that voxels stand out.
+    out property <color> night: #11111b;
+    // Tints the glass so much that text is readable even over the brightest voxels.
+    out property <color> glass: #1c1d28d9;
+    out property <color> edge: #ffffff2e;
+    // Is behind names in the view. There are too many of them to blur what is below.
+    out property <color> label: #11111bd9;
+
+    out property <color> text: #f1f3f7;
+    // Is for text that explains other text.
+    out property <color> quiet: #bfc5d2;
+    // Marks what the user picked, and the most important button.
+    out property <color> accent: #ff9068;
+    out property <color> picked: #5a3325;
+    out property <color> on-picked: #ffdbcf;
+    // Marks the player who recorded.
+    out property <color> you: #8ecbff;
+    out property <color> track: #ffffff2e;
+    // Is for the part of the graph that counts, and must not outshine the voxels.
+    out property <color> graph: #7a8096;
+
+    // Is for the edges of controls.
+    out property <color> outline: #9aa1b3;
+
+    // Is the free room around cards.
+    out property <length> gap: 16px;
+    out property <length> row-height: 32px;
+    out property <duration> slide-time: 200ms;
+
+    out property <MaterialScheme> scheme: {
+        primary: root.accent,
+        surfaceTint: root.accent,
+        onPrimary: #2a0f05,
+        primaryContainer: root.picked,
+        onPrimaryContainer: root.on-picked,
+        secondary: #e7bdb0,
+        onSecondary: #442a21,
+        secondaryContainer: root.picked,
+        onSecondaryContainer: root.on-picked,
+        tertiary: root.you,
+        onTertiary: #00344f,
+        tertiaryContainer: #1d4a68,
+        onTertiaryContainer: #cbe6ff,
+        error: #ffb4ab,
+        onError: #690005,
+        errorContainer: #93000a,
+        onErrorContainer: #ffdad6,
+        background: root.night,
+        onBackground: root.text,
+        // The glass shows through everything on it.
+        surface: transparent,
+        onSurface: root.text,
+        surfaceVariant: #3a3c4a,
+        onSurfaceVariant: root.quiet,
+        outline: root.outline,
+        outlineVariant: root.edge,
+        shadow: #000000,
+        scrim: #000000,
+        inverseSurface: root.text,
+        inverseOnSurface: #1b1c24,
+        inversePrimary: #9c4221,
+        surfaceContainerLowest: root.night,
+        surfaceContainerLow: root.glass,
+        surfaceContainer: root.glass,
+        surfaceContainerHigh: root.glass,
+        surfaceContainerHighest: #3a3c4a,
+    };
+}

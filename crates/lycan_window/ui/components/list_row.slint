@@ -1,0 +1,214 @@
+import { FocusRing, MaterialText, MaterialTypography, Ripple, StateLayer } from "@material";
+import { Event, Row } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+
+// Is a row of a list that reacts to the mouse.
+//
+// The list has the keyboard focus and not its rows, because `Tab` would stop at each of them.
+component ListRow {
+    in property <bool> is-picked;
+    in property <bool> is-enabled: true;
+    // Is set for the row at which the arrow keys are.
+    in property <bool> has-keys;
+
+    // Tells whether `Ctrl` or `Shift` was held.
+    callback clicked(adds: bool);
+    callback clicked-again();
+
+    property <bool> adds;
+
+    height: Theme.row-height;
+
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
+
+        if root.is-picked : Rectangle {
+            border-radius: 8px;
+            background: Theme.picked;
+
+            // The color alone is hard to see over dark voxels.
+            Rectangle {
+                x: 0;
+                width: 3px;
+                height: 16px;
+                border-radius: 1.5px;
+                background: Theme.accent;
+            }
+        }
+
+        if area.has-hover && root.is-enabled : StateLayer {
+            width: 100%;
+            height: 100%;
+            border-radius: 8px;
+            background: Theme.text;
+            enabled: true;
+            has-hover: true;
+        }
+
+        Ripple {
+            width: 100%;
+            height: 100%;
+            pressed: area.pressed;
+            pressed-x: area.pressed-x;
+            pressed-y: area.pressed-y;
+            border-radius: 8px;
+            color: Theme.text;
+        }
+
+        FocusRing {
+            width: 100%;
+            height: 100%;
+            has-focus: root.has-keys;
+            border-radius: 8px;
+            offset: -2px;
+        }
+    }
+
+    area := TouchArea {
+        enabled: root.is-enabled;
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.adds = event.modifiers.control || event.modifiers.shift;
+            }
+        }
+
+        clicked => {
+            root.clicked(root.adds);
+        }
+
+        double-clicked => {
+            root.clicked-again();
+        }
+    }
+
+    @children
+}
+
+// Shows whether someone is there, with a shape and not only with a color.
+component Presence {
+    in property <bool> is-here;
+    in property <color> color;
+
+    width: 9px;
+
+    VerticalLayout {
+        alignment: LayoutAlignment.center;
+
+        Rectangle {
+            height: 9px;
+            border-radius: 4.5px;
+            border-width: root.is-here ? 0 : 1.5px;
+            border-color: root.color;
+            background: root.is-here ? root.color : transparent;
+        }
+    }
+}
+
+// Shows a person, or the title of those below it.
+export component PersonRow inherits ListRow {
+    in property <Row> entry;
+    in property <int> index;
+
+    is-picked: root.entry.is-picked;
+    is-enabled: root.entry.player >= 0;
+
+    property <color> color: root.entry.is-picked ? Theme.on-picked : Theme.quiet;
+
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.entry.note == "" ? root.entry.name : root.entry.name + ", " + root.entry.note;
+    accessible-item-index: root.index;
+    accessible-item-selectable: root.is-enabled;
+    accessible-item-selected: root.entry.is-picked;
+    accessible-action-default => {
+        root.clicked(false);
+    }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 11px;
+
+        if root.is-enabled : Presence {
+            is-here: root.entry.is-here;
+            color: root.entry.player == 0 ? Theme.you : root.entry.is-picked ? Theme.accent : root.entry.is-here ? Theme.text : Theme.quiet;
+        }
+
+        MaterialText {
+            horizontal-stretch: 1;
+            min-width: 0;
+            text: root.entry.name;
+            style: root.entry.is-picked ? MaterialTypography.title_small : MaterialTypography.body_medium;
+            color: root.is-enabled && (root.entry.is-here || root.entry.is-picked) ? Theme.text : Theme.quiet;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        MaterialText {
+            text: root.entry.note;
+            color: root.color;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+    }
+}
+
+// Tells that someone came or left.
+export component EventRow inherits ListRow {
+    in property <Event> event;
+    in property <int> index;
+    // Is the first event that did not happen yet.
+    in property <int> next;
+
+    property <color> color: root.index < root.next ? Theme.text : Theme.quiet;
+
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.event.time + ", " + root.event.text;
+    accessible-item-index: root.index;
+    accessible-action-default => {
+        root.clicked(false);
+    }
+
+    // Is the shown moment, between what happened and what is still to come.
+    // Nothing happened before the first event, so it needs no line.
+    if root.index == root.next && root.index > 0 : Rectangle {
+        x: 16px;
+        y: -1px;
+        width: parent.width - 32px;
+        height: 2px;
+        background: Theme.text;
+    }
+
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 11px;
+
+        MaterialText {
+            text: root.event.time;
+            color: Theme.quiet;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            Image {
+                accessible-role: AccessibleRole.none;
+                width: 16px;
+                height: 16px;
+                source: root.event.has-joined ? Icons.joined : Icons.left;
+                colorize: root.color;
+            }
+        }
+
+        MaterialText {
+            horizontal-stretch: 1;
+            min-width: 0;
+            text: root.event.text;
+            color: root.color;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+    }
+}

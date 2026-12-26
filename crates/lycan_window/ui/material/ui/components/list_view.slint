@@ -1,0 +1,9 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { ScrollView } from "./scroll_view.slint";
+
+export component ListView inherits ScrollView {
+    // The compiler writes the body.
+    public function ensure_row_visible(row: int, behavior: ScrollBehavior) {}
+}

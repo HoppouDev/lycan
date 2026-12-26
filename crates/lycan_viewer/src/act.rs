@@ -1,0 +1,294 @@
+//! Does what keys, buttons and the mouse ask for.
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use lycan_window::Action;
+
+use crate::camera::Move;
+use crate::keys::Wish;
+use crate::parts::Front;
+use crate::parts::people::{List, SORTS};
+use crate::parts::player::{End, Hovered, SPEEDS, set_end};
+use crate::parts::voxels::{DETAILS, LOOKS, least};
+use crate::people::{Chosen, YOU};
+use crate::picture::{Cancel, Painter, TakePicture};
+use crate::playback::Playback;
+use crate::recording::Opened;
+use crate::render::Look;
+use crate::settings::{PictureSize, Settings, Viewpoint};
+use crate::status::Status;
+use crate::text::{SHORT, date};
+use crate::volume::FARTHEST;
+
+/// Is how much closer the camera comes with each step.
+const ZOOM: f32 = 1.5;
+
+/// Has the sizes of pictures in the order of their menu.
+pub(crate) const PICTURES: [PictureSize; 3] =
+    [PictureSize::View, PictureSize::Uhd, PictureSize::Uhd2];
+
+/// Is everything that wishes change.
+#[derive(SystemParam)]
+pub(crate) struct Controls<'w, 's> {
+    front: NonSend<'w, Front>,
+    settings: ResMut<'w, Settings>,
+    playback: ResMut<'w, Playback>,
+    chosen: ResMut<'w, Chosen>,
+    list: ResMut<'w, List>,
+    hovered: ResMut<'w, Hovered>,
+    status: ResMut<'w, Status>,
+    opened: Option<Res<'w, Opened>>,
+    painters: Query<'w, 's, (), With<Painter>>,
+    moves: MessageWriter<'w, Move>,
+    pictures: MessageWriter<'w, TakePicture>,
+    cancel: MessageWriter<'w, Cancel>,
+}
+
+/// Is what `Esc` goes back from, the first of these that applies.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Picture,
+    Search,
+    Camera,
+    Only,
+    Chosen,
+}
+
+/// Returns the first step that applies.
+fn step_back(applies: impl Fn(Step) -> bool) -> Option<Step> {
+    use Step::{Camera, Chosen, Only, Picture, Search};
+    let steps = [Picture, Search, Camera, Only, Chosen];
+    steps.into_iter().find(|step| applies(*step))
+}
+
+/// Returns the value after or before one in a list, and stays at its ends.
+pub(crate) fn next<T: Copy>(values: &[T], is_current: impl Fn(&T) -> bool, by: isize) -> T {
+    let at = values.iter().position(is_current).unwrap_or_default();
+    values[at.saturating_add_signed(by).min(values.len() - 1)]
+}
+
+/// Does everything that was asked for.
+pub(crate) fn act(mut asked: MessageReader<Wish>, mut controls: Controls) {
+    for wish in asked.read() {
+        controls.act(*wish);
+    }
+}
+
+impl Controls<'_, '_> {
+    fn act(&mut self, Wish(action, value): Wish) {
+        // Without a recording, there is nothing to change.
+        if self.opened.is_none() && action != Action::Dismiss {
+            return;
+        }
+        match action {
+            Action::Walk | Action::WalkAdding => {
+                let Some(player) = self.list.from(self.chosen.last(), value) else {
+                    return;
+                };
+                match action {
+                    Action::WalkAdding => self.chosen.add(player),
+                    _ => self.chosen.pick(player),
+                }
+            }
+            Action::Pick => self.chosen.pick(value as u16),
+            Action::Toggle => self.chosen.toggle(value as u16),
+            Action::Clear => {
+                *self.chosen = Chosen::default();
+                self.settings.viewpoint = Viewpoint::Free;
+                self.settings.only_chosen = false;
+            }
+            Action::GoThere => self.go_there(),
+            Action::Sort => self.list.sort(SORTS[value as usize % SORTS.len()]),
+            Action::Only => {
+                self.settings.only_chosen = !self.settings.only_chosen;
+                if self.chosen.last().is_none() {
+                    self.chosen.pick(YOU);
+                }
+            }
+            Action::Follow | Action::Eyes => self.look(action, value),
+            Action::Everything => {
+                self.settings.viewpoint = Viewpoint::Free;
+                self.moves.write(Move::Everything);
+            }
+            Action::Above => drop(self.moves.write(Move::Above)),
+            Action::Turn => drop(self.moves.write(Move::Turn(value as f32))),
+            Action::Tilt => drop(self.moves.write(Move::Tilt(value as f32))),
+            Action::PanSide => drop(self.moves.write(Move::Pan(Vec2::X * value as f32))),
+            Action::PanUp => drop(self.moves.write(Move::Pan(Vec2::Y * value as f32))),
+            Action::ZoomIn => drop(self.moves.write(Move::Zoom(1.0 / ZOOM))),
+            Action::ZoomOut => drop(self.moves.write(Move::Zoom(ZOOM))),
+            Action::Save => {
+                let size = PICTURES[value as usize % PICTURES.len()];
+                self.settings.picture = size;
+                self.pictures.write(TakePicture(size));
+            }
+            Action::Cancel => drop(self.cancel.write(Cancel)),
+            Action::Dismiss => *self.status = Status::Idle,
+            Action::Leave => self.leave(),
+            Action::NextLook | Action::Look | Action::Detail | Action::Reach | Action::Least => {
+                self.act_on_voxels(action, value);
+            }
+            _ => self.act_on_time(action, value),
+        }
+    }
+
+    fn act_on_time(&mut self, action: Action, value: i32) {
+        let Some(opened) = &self.opened else {
+            return;
+        };
+        let length = opened.length;
+        let now = self.playback.moment as u32;
+        let asked = value.max(0) as u32;
+        let speed = self.settings.speed;
+        match action {
+            Action::Play => self.playback.toggle(opened),
+            Action::KeepUp => self.playback.keep_up(opened),
+            Action::Skip => {
+                let moment = self.playback.moment + f64::from(value) * 1000.0;
+                self.playback.go_to(moment.clamp(0.0, length.into()));
+            }
+            Action::Seek => {
+                self.playback.jump(asked.min(length).into());
+                self.playback.is_held = true;
+            }
+            Action::Drag => self.playback.go_to(asked.min(length).into()),
+            Action::Drop => self.playback.is_held = false,
+            Action::Hover => self.hovered.0 = u32::try_from(value).ok(),
+            Action::GoToEvent => self.go_to_event(value as usize),
+            Action::GoBack => {
+                self.playback.go_back();
+                if matches!(*self.status, Status::Jumped(_)) {
+                    *self.status = Status::Idle;
+                }
+            }
+            Action::Faster => self.settings.speed = next(&SPEEDS, |other| *other == speed, 1),
+            Action::Slower => self.settings.speed = next(&SPEEDS, |other| *other == speed, -1),
+            Action::Speed => self.settings.speed = SPEEDS[value as usize % SPEEDS.len()],
+            Action::FromHere => set_end(&mut self.settings, End::Start, now, length),
+            Action::UntilHere => set_end(&mut self.settings, End::Stop, now, length),
+            Action::MoveStart => set_end(&mut self.settings, End::Start, asked, length),
+            Action::MoveEnd => set_end(&mut self.settings, End::Stop, asked, length),
+            Action::Whole => self.settings.time = 0..u32::MAX,
+            Action::Grow => self.settings.grows = !self.settings.grows,
+            _ => {}
+        }
+    }
+
+    fn act_on_voxels(&mut self, action: Action, value: i32) {
+        let settings = &mut *self.settings;
+        match action {
+            Action::NextLook => {
+                settings.look = match settings.look {
+                    Look::Surface => Look::Fog,
+                    Look::Fog => Look::Surface,
+                }
+            }
+            Action::Look => settings.look = LOOKS[value as usize % LOOKS.len()],
+            Action::Detail => settings.detail = DETAILS[value as usize % DETAILS.len()],
+            Action::Reach => settings.reach = (value.max(1) as usize).min(FARTHEST),
+            Action::Least => settings.least = least(value),
+            _ => {}
+        }
+    }
+
+    /// Lets the camera follow someone or look out of their eyes, or stops that.
+    ///
+    /// With a `value`, it never stops.
+    fn look(&mut self, action: Action, value: i32) {
+        let viewpoint = match action {
+            Action::Eyes => Viewpoint::Eyes,
+            _ => Viewpoint::Follow,
+        };
+        if self.settings.viewpoint == viewpoint && value == 0 {
+            self.settings.viewpoint = Viewpoint::Free;
+            return;
+        }
+        // The card of the followed person has the button that stops it.
+        if self.chosen.last().is_none() {
+            self.chosen.pick(YOU);
+        }
+        self.go_there();
+        self.settings.viewpoint = viewpoint;
+    }
+
+    /// Goes to the nearest moment at which the picked person was here.
+    fn go_there(&mut self) {
+        let (Some(opened), Some(player)) = (&self.opened, self.chosen.last()) else {
+            return;
+        };
+        let now = opened.known(self.playback.moment);
+        let nearest = opened.diary.nearest(player, now);
+        if let Some(moment) = nearest.filter(|moment| *moment != now) {
+            let time = date(opened.begin + u64::from(moment), SHORT);
+            let name = opened.name(player);
+            *self.status = Status::Jumped(format!("Went to {time}, when {name} was here"));
+            self.playback.jump(moment.into());
+        }
+    }
+
+    /// Goes to when someone came or left, and picks them.
+    fn go_to_event(&mut self, index: usize) {
+        let Some(opened) = &self.opened else {
+            return;
+        };
+        let Some(event) = opened.diary.events(u32::MAX).get(index) else {
+            return;
+        };
+        self.playback.jump(event.time.into());
+        if let [(player, _)] = event.people[..] {
+            self.chosen.pick(player);
+        }
+        let time = date(opened.begin + u64::from(event.time), SHORT);
+        *self.status = Status::Jumped(format!("Went to {time}"));
+    }
+
+    /// Goes back one step.
+    fn leave(&mut self) {
+        let step = step_back(|step| match step {
+            Step::Picture => !self.painters.is_empty(),
+            Step::Search => !self.list.search().is_empty(),
+            Step::Camera => self.settings.viewpoint != Viewpoint::Free,
+            Step::Only => self.settings.only_chosen,
+            Step::Chosen => self.chosen.last().is_some(),
+        });
+        match step {
+            Some(Step::Picture) => drop(self.cancel.write(Cancel)),
+            Some(Step::Search) => {
+                self.list.find(String::new());
+                if let Some(window) = self.front.window() {
+                    window.invoke_clear_search();
+                }
+            }
+            Some(Step::Camera) => self.settings.viewpoint = Viewpoint::Free,
+            Some(Step::Only) => self.settings.only_chosen = false,
+            Some(Step::Chosen) => *self.chosen = Chosen::default(),
+            None => *self.status = Status::Idle,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_goes_back_from_the_outside_to_the_inside() {
+        use Step::{Camera, Chosen, Only, Picture, Search};
+        let mut open = vec![Chosen, Only, Camera, Search, Picture];
+        let mut left = Vec::new();
+        while let Some(step) = step_back(|step| open.contains(&step)) {
+            open.retain(|other| *other != step);
+            left.push(step);
+        }
+        assert_eq!(left, [Picture, Search, Camera, Only, Chosen]);
+    }
+
+    #[test]
+    fn values_stop_at_both_ends() {
+        let step = |from: f32, by| next(&SPEEDS, |other| *other == from, by);
+        assert_eq!(
+            [step(1.0, -1), step(1.0, 1), step(1000.0, 1)],
+            [1.0, 10.0, 1000.0]
+        );
+    }
+}

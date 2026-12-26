@@ -1,0 +1,420 @@
+import { FilledButton, MaterialPalette, MaterialText, MaterialTypography, OutlineButton, StateLayerArea } from "@material";
+import { Action, Do, Note, Show } from "data.slint";
+import { Icons } from "icons.slint";
+import { Theme } from "theme.slint";
+import { Card } from "components/card.slint";
+import { PersonMark } from "components/mark.slint";
+import { Appearance } from "parts/appearance.slint";
+import { Deleting, Help, Leaving, Recordings, Stopping } from "parts/dialogs.slint";
+import { Legend } from "parts/legend.slint";
+import { Message } from "parts/message.slint";
+import { People } from "parts/people.slint";
+import { PersonCard } from "parts/person.slint";
+import { Player } from "parts/player.slint";
+import { Toolbar } from "parts/toolbar.slint";
+import { ViewButtons } from "parts/view_buttons.slint";
+
+export * from "data.slint";
+export { Theme }
+
+// Is the part of the window that no card covers, except for small ones and the ones that come and go.
+export struct Room {
+    left: length,
+    bottom: length,
+}
+
+// Shows the view with everything that floats on it.
+export component MainWindow inherits Window {
+    // Is the picture of the view.
+    in property <image> view;
+    // Is false while the user wants to see nothing but the view.
+    in-out property <bool> has-cards: true;
+    in-out property <bool> has-appearance;
+    // Is about the list of people, which covers most of a narrow window.
+    in-out property <bool> has-list;
+    out property <bool> is-searching: people.is-searching;
+    out property <int> visible-rows: people.visible-rows;
+    out property <Room> room: {
+        left: people.is-shown && !root.is-narrow ? Theme.gap + people.width : 0px,
+        bottom: legend.is-shown ? legend.y : root.height - (player.is-shown ? player.height + Theme.gap : 0px),
+    };
+    out property <length> timeline-width: player.timeline-width;
+    // Tells how wide a name in the view is.
+    in property <string> measured;
+    out property <length> measured-width: ruler.preferred-width;
+
+    // The mouse on the view, with places from its upper left corner.
+    callback pressed(x: length, y: length, pans: bool);
+    callback moved(x: length, y: length);
+    callback released(adds: bool);
+    callback left();
+    callback scrolled(x: length, y: length, by: length);
+    callback clicked-again(x: length, y: length);
+    // Returns whether the key does something.
+    callback typed(text: string, control: bool, shift: bool, alt: bool, repeats: bool) -> bool;
+    callback searched(text: string);
+    // Tells that a thread has news.
+    callback woken();
+
+    property <bool> is-narrow: self.width < 960px;
+    property <bool> is-low: self.height < 600px;
+    property <length> card-width: min(320px, self.width - 2 * Theme.gap);
+    // Is the left edge of the cards on the right.
+    property <length> side: self.width - Theme.gap - root.card-width;
+    property <length> side-top: toolbar.y + toolbar.height + 12px;
+    property <length> side-bottom: (view-buttons.is-shown ? view-buttons.y : player.y) - 12px;
+    property <bool> is-open: root.has-cards && Show.has-recording;
+    // Tells that the list covers what is on the right.
+    property <bool> is-covered: root.is-narrow && root.has-list;
+    property <bool> has-side: root.is-open && !root.is-covered && (root.has-appearance || Show.has-person);
+
+    // Cards come and go with the width, and one of them may have the focus.
+    changed is-narrow => {
+        keys.focus();
+    }
+
+    public function focus-view() {
+        keys.focus();
+    }
+
+    public function start-search() {
+        root.has-cards = true;
+        root.has-list = true;
+        people.start-search();
+    }
+
+    public function clear-search() {
+        people.clear-search();
+    }
+
+    public function show-row(index: int) {
+        people.show-row(index);
+    }
+
+    public function show-event(index: int) {
+        people.show-event(index);
+    }
+
+    public function open-help() {
+        help.show();
+    }
+
+    public function open-recordings() {
+        recordings.show();
+    }
+
+    public function open-pictures() {
+        root.has-cards = true;
+        toolbar.open-pictures();
+    }
+
+    public function ask-to-delete() {
+        deleting.show();
+    }
+
+    public function ask-to-stop() {
+        stopping.show();
+    }
+
+    public function ask-to-quit() {
+        leaving.show();
+    }
+
+    title: Show.title == "" ? "Lycan viewer" : Show.title + " - Lycan viewer";
+    background: Theme.night;
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+    preferred-width: 1600px;
+    preferred-height: 900px;
+    min-width: 560px;
+    min-height: 340px;
+    forward-focus: keys;
+
+    init => {
+        // There is only a dark design, whatever the desktop has.
+        MaterialPalette.schemes = { light: Theme.scheme, dark: Theme.scheme };
+    }
+
+    ruler := MaterialText {
+        visible: false;
+        text: root.measured;
+        style: MaterialTypography.label_medium;
+    }
+
+    // Gets every key that nothing else uses.
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+
+        key-pressed(event) => {
+            root.typed(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt || event.modifiers.meta,
+                event.repeat) ? accept : reject
+        }
+
+        // Without a recording, the last picture of the deleted one would stay.
+        if Show.has-recording : Image {
+            width: 100%;
+            height: 100%;
+            source: root.view;
+            image-fit: ImageFit.fill;
+            accessible-role: AccessibleRole.image;
+            accessible-label: "The map in 3D";
+        }
+
+        for mark in Show.marks : PersonMark {
+            mark: mark;
+            visible: Show.has-recording && mark.is-visible;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: Show.has-mark-below ? MouseCursor.pointer : MouseCursor.default;
+
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.pressed(self.mouse-x, self.mouse-y, event.button != PointerEventButton.left);
+                }
+                if event.kind == PointerEventKind.up {
+                    root.released(event.modifiers.control || event.modifiers.shift);
+                }
+                if event.kind == PointerEventKind.move {
+                    root.moved(self.mouse-x, self.mouse-y);
+                }
+            }
+
+            scroll-event(event) => {
+                root.scrolled(self.mouse-x, self.mouse-y, event.delta-y);
+                accept
+            }
+
+            double-clicked => {
+                root.clicked-again(self.mouse-x, self.mouse-y);
+            }
+
+            changed has-hover => {
+                if !self.has-hover {
+                    root.left();
+                }
+            }
+        }
+
+        // Without a recording, there is nothing else to look at.
+        if !Show.has-recording && Show.note != Note.working : Card {
+            width: min(root.width - 2 * Theme.gap, 440px);
+            height: welcome.min-height;
+
+            welcome := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+
+                MaterialText {
+                    text: Show.note-text;
+                    style: MaterialTypography.body_large;
+                    color: Theme.text;
+                    wrap: TextWrap.word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: LayoutAlignment.start;
+                    spacing: 8px;
+
+                    FilledButton {
+                        text: "Watch live";
+                        tooltip: Do.tip("Shows the running game", Action.live, 0);
+
+                        clicked => {
+                            Do.act(Action.live, 0);
+                        }
+                    }
+
+                    OutlineButton {
+                        text: "Open a recording";
+                        tooltip: Do.tip("Shows all of them", Action.recordings, 0);
+
+                        clicked => {
+                            Do.act(Action.recordings, 0);
+                        }
+                    }
+                }
+            }
+        }
+
+        legend := Legend {
+            is-shown: root.is-open && !root.is-covered;
+            has-scale: !root.is-narrow;
+            x: (people.is-shown && !root.is-narrow ? people.x + people.width : 0px) + Theme.gap;
+            y: player.y - self.height - 12px;
+            width: self.preferred-width;
+        }
+
+        view-buttons := ViewButtons {
+            // A low window has no room for them below a card.
+            is-shown: root.is-open && !(root.is-low && root.has-side);
+            x: root.width - self.width - Theme.gap;
+            y: player.y - self.height - 12px;
+        }
+
+        player := Player {
+            is-shown: root.is-open;
+            is-narrow: root.is-narrow;
+            x: Theme.gap;
+            y: root.height - self.height - Theme.gap + (1 - self.presence) * 24px;
+            width: root.width - 2 * Theme.gap;
+        }
+
+        list-button := Card {
+            is-shown: root.is-open && root.is-narrow && !root.has-list;
+            x: Theme.gap;
+            y: Theme.gap;
+            width: min(list-label.preferred-width, toolbar.x - 2 * Theme.gap);
+            height: 48px;
+            radius: 24px;
+
+            StateLayerArea {
+                border-radius: 24px;
+                color: Theme.text;
+                tooltip: Do.tip("People and recordings", Action.search, 0);
+                accessible-role: AccessibleRole.button;
+                accessible-label: Show.title + ", " + Show.here;
+                accessible-action-default => {
+                    self.clicked();
+                }
+
+                clicked => {
+                    root.has-list = true;
+                    keys.focus();
+                }
+
+                list-label := HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 20px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+
+                        Image {
+                            accessible-role: AccessibleRole.none;
+                            width: 22px;
+                            height: 22px;
+                            source: Icons.people;
+                            colorize: Theme.text;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+
+                        MaterialText {
+                            text: Show.title;
+                            style: MaterialTypography.label_large;
+                            color: Theme.text;
+                        }
+
+                        MaterialText {
+                            text: Show.here;
+                            style: MaterialTypography.body_small;
+                            color: Theme.quiet;
+                        }
+                    }
+                }
+            }
+        }
+
+        person := PersonCard {
+            is-shown: root.has-side && Show.has-person && (!root.has-appearance || self.has-room);
+            x: root.side;
+            y: root.side-top + (appearance.is-shown ? appearance.height + 12px : 0px) - (1 - self.presence) * 24px;
+            width: root.card-width;
+            max-size: root.side-bottom - self.y;
+            property <bool> has-room: root.side-bottom - root.side-top - appearance.height > 300px;
+
+            lost-focus => {
+                keys.focus();
+            }
+        }
+
+        appearance := Appearance {
+            is-shown: root.has-side && root.has-appearance;
+            x: root.side;
+            y: root.side-top - (1 - self.presence) * 24px;
+            width: root.card-width;
+            max-size: root.side-bottom - root.side-top;
+
+            closed => {
+                root.has-appearance = false;
+                keys.focus();
+            }
+        }
+
+        toolbar := Toolbar {
+            is-shown: root.has-cards;
+            has-text: !root.is-narrow;
+            has-appearance: root.has-appearance;
+            x: root.width - self.width - Theme.gap;
+            y: Theme.gap;
+            width: self.preferred-width;
+        }
+
+        people := People {
+            is-shown: root.is-open && (!root.is-narrow || root.has-list);
+            has-close: root.is-narrow;
+            x: Theme.gap;
+            y: Theme.gap - (1 - self.presence) * 24px;
+            width: min(360px, root.width - 2 * Theme.gap);
+            height: player.y - 12px - Theme.gap;
+
+            closed => {
+                root.has-list = false;
+                keys.focus();
+            }
+
+            left-search => {
+                keys.focus();
+            }
+
+            searched(text) => {
+                root.searched(text);
+            }
+        }
+
+        Message {
+            property <length> from: people.is-shown || list-button.is-shown ? (root.is-narrow ? 0px : people.x + people.width) : 0px;
+            property <length> to: root.is-narrow || !root.has-cards ? root.width : toolbar.x;
+
+            // Without a recording, the same text is in the middle.
+            is-shown: Show.note != Note.none && !(Show.note == Note.hint && root.has-cards) && (Show.has-recording || Show.note == Note.working);
+            max-size: self.to - self.from - 2 * Theme.gap;
+            x: (self.from + self.to - self.width) / 2;
+            y: (root.is-narrow ? root.side-top : Theme.gap) - (1 - self.presence) * 24px;
+
+            lost-focus => {
+                keys.focus();
+            }
+        }
+    }
+
+    help := Help {
+        width: root.width;
+        height: root.height;
+    }
+
+    recordings := Recordings {
+        width: root.width;
+        height: root.height;
+    }
+
+    deleting := Deleting {
+        width: root.width;
+        height: root.height;
+    }
+
+    stopping := Stopping {
+        width: root.width;
+        height: root.height;
+    }
+
+    leaving := Leaving {
+        width: root.width;
+        height: root.height;
+    }
+}

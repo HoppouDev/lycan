@@ -1,0 +1,85 @@
+import { MaterialText, MaterialTypography, MenuItem, PopupMenu, StateLayerArea } from "@material";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+
+// Shows a choice, and opens a menu to change it.
+export component MenuButton {
+    in property <string> text;
+    in property <string> label;
+    in property <string> tooltip <=> area.tooltip;
+    in property <[MenuItem]> items;
+    in property <int> current: -1;
+    in property <length> menu-width: 220px;
+    // Is for buttons at the lower edge of the window.
+    in property <bool> opens-upward;
+    // Aligns the menu with the right edge of the button.
+    in property <bool> is-right;
+
+    callback chosen(index: int);
+
+    public function open() {
+        menu.show();
+    }
+
+    height: 32px;
+    min-width: layout.min-width;
+    accessible-role: AccessibleRole.combobox;
+    // Screen readers on Linux only read values that are numbers.
+    accessible-label: root.label + ", " + root.text;
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-action-expand => {
+        menu.show();
+    }
+    accessible-action-default => {
+        menu.show();
+    }
+
+    area := StateLayerArea {
+        border-radius: 16px;
+        color: Theme.text;
+
+        layout := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 6px;
+            alignment: root.is-right ? LayoutAlignment.end : LayoutAlignment.start;
+
+            MaterialText {
+                text: root.text;
+                style: MaterialTypography.label_large;
+                color: Theme.text;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Image {
+                    accessible-role: AccessibleRole.none;
+                    width: 20px;
+                    height: 20px;
+                    source: Icons.drop-down;
+                    colorize: Theme.quiet;
+                    transform-rotation: menu.is-open ? 180deg : 0deg;
+                }
+            }
+        }
+
+        clicked => {
+            menu.show();
+        }
+    }
+
+    menu := PopupMenu {
+        // A wide menu would leave the card on the right.
+        x: root.is-right ? root.width - self.width : min(root.width - self.width, 0px);
+        y: root.opens-upward ? -(root.items.length * 40px + 24px) : root.height + 4px;
+        width: root.menu-width;
+        items: root.items;
+        current_index: root.current;
+
+        activated(index) => {
+            root.chosen(index);
+        }
+    }
+}

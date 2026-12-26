@@ -1,0 +1,146 @@
+import { IconButton, MaterialText, MaterialTypography, ScrollView, SegmentedButton, Slider } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { SwitchRow } from "../components/switch_row.slint";
+
+// Has a setting with its name above it.
+component Setting inherits VerticalLayout {
+    in property <string> name;
+    in property <string> value;
+
+    HorizontalLayout {
+        MaterialText {
+            horizontal-stretch: 1;
+            text: root.name;
+            color: Theme.text;
+        }
+
+        MaterialText {
+            text: root.value;
+            color: Theme.quiet;
+        }
+    }
+
+    @children
+}
+
+// Changes how voxels look, beside the view that shows every change at once.
+export component Appearance inherits Card {
+    in property <length> max-size;
+
+    callback closed();
+
+    height: min(content.min-height, root.max-size);
+
+    ScrollView {
+        // Otherwise it keeps room for a bar at the bottom, and always seems to have more.
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        content := VerticalLayout {
+            padding: 16px;
+            padding-top: 8px;
+            padding-right: 12px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                height: 40px;
+
+                MaterialText {
+                    horizontal-stretch: 1;
+                    text: "Appearance";
+                    style: MaterialTypography.title_medium;
+                    color: Theme.text;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: "Close";
+
+                    clicked => {
+                        root.closed();
+                    }
+                }
+            }
+
+            Setting {
+                name: "Look";
+                spacing: 6px;
+
+                SegmentedButton {
+                    accessible-label: "Look";
+                    items: [{ text: "Surface" }, { text: "Fog" }];
+                    current_index <=> Show.look;
+
+                    index_changed(index) => {
+                        Do.act(Action.look, index);
+                    }
+                }
+            }
+
+            Setting {
+                name: "Size of voxels";
+                spacing: 6px;
+
+                SegmentedButton {
+                    accessible-label: "Size of voxels";
+                    items: [{ text: "25 cm" }, { text: "12 cm" }, { text: "6 cm" }];
+                    current_index <=> Show.detail;
+
+                    index_changed(index) => {
+                        Do.act(Action.detail, index);
+                    }
+                }
+            }
+
+            Setting {
+                name: "Smoothness";
+                value: Show.reach;
+
+                Slider {
+                    accessible-label: "Smoothness";
+                    enabled: true;
+                    minimum: 1;
+                    maximum: Show.most-reach;
+                    stop_count: Show.most-reach - 1;
+                    value <=> Show.reach;
+
+                    value_changed(value) => {
+                        Do.act(Action.reach, value);
+                    }
+                }
+            }
+
+            Setting {
+                name: "Hide stays shorter than";
+                value: Show.least-text;
+
+                Slider {
+                    accessible-label: "Hide stays shorter than";
+                    accessible-description: Show.least-text;
+                    enabled: true;
+                    minimum: 0;
+                    maximum: Show.least-steps;
+                    stop_count: Show.least-steps;
+                    value <=> Show.least;
+
+                    value_changed(value) => {
+                        Do.act(Action.least, value);
+                    }
+                }
+            }
+
+            SwitchRow {
+                text: "Grow while playing";
+                tooltip: Do.tip("Voxels end at the shown moment", Action.grow, 0);
+                checked <=> Show.is-growing;
+
+                toggled => {
+                    Do.act(Action.grow, 0);
+                }
+            }
+        }
+    }
+}

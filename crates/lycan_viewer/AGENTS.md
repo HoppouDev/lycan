@@ -1,0 +1,59 @@
+# lycan_viewer
+
+This program shows the running game and recordings in 3D, with people who move and voxels for the time that they spent somewhere.
+
+The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole project, and [STYLE.md](../../STYLE.md) the style.
+The look of the window is in [lycan_window](../lycan_window/AGENTS.md).
+
+## How it works
+
+Slint owns the window, the keyboard and the mouse, and Bevy draws the 3D view into a picture that Slint shows behind its cards.
+Both run in one thread, and Bevy only goes on when something changed.
+
+1. A key or button becomes an `Action`, which `interface.rs` handles itself or hands on to `act.rs`.
+2. `act.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
+3. The systems in `viewer.rs` update the view, and those in `parts` write the result into the window.
+
+`volume/workshop.rs` reads recordings and builds voxels in the background, and `live.rs` does the same for the running game.
+The running game is a recording in memory that is replaced about twice a second, so everything that works with a recording also works live.
+Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
+Use `Opened::captures` for where people are, and `Opened::known` for a moment that the diary has to know.
+
+## Files
+
+| Files | Job |
+| --- | --- |
+| `main.rs`, `stage.rs`, `interface.rs` | Start the program, run Bevy without a window, and connect it with Slint |
+| `viewer.rs` | Lists the Bevy systems in their order, and opens recordings |
+| `recording.rs`, `diary.rs`, `steps.rs` | Sum up a recording, with who was there when |
+| `live.rs` | Follows the running game |
+| `playback.rs`, `now.rs`, `people.rs` | Tell and show where everyone is at the shown moment, and what they do |
+| `camera.rs`, `picture.rs` | Move the camera, and save pictures |
+| `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
+| `parts/` | Fills one part of the window in each file |
+| `volume/` | Turns time into voxels |
+| `render/` | Draws voxels with its own shaders |
+| `text.rs`, `words.rs`, `colors.rs` | Write times and names, and have the colors |
+
+## Rules
+
+- Never do slow work in a system, because the window stands still meanwhile. Give it to the thread in `volume/workshop.rs`.
+- Draw nothing while nothing happens. A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
+- The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.
+- People always move in the live view, so whatever waits for the view to rest never happens there. Only a slow camera may lower the resolution.
+- Whatever leaves out captures picks the first one of each `beat` in `steps.rs`. Counting from the shown moment would pick others each time, and lines would tremble.
+- Add a key only to the list in `keys.rs`, which the keyboard, the tooltips and the help share.
+- Slint and Bevy share a graphics device, so update both together, and only when they use the same version of wgpu.
+- The world is in meters with y up, and `place` in `steps.rs` converts to it.
+- Moments are milliseconds since `Recording::begin`, and not unix times.
+- Recordings go to the trash and are never erased.
+
+## Tests
+
+These need a graphics card, and draw into pictures that nobody sees:
+
+```sh
+cargo test --release -p lycan_viewer tests:: -- --ignored
+```
+
+Tests must not read or change the settings of the user, so only `main.rs` may open `Store`.

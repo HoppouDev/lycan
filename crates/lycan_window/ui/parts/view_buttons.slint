@@ -1,0 +1,109 @@
+import { IconButton, MaterialText, MaterialTypography, StateLayerArea } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+
+component ViewButton inherits IconButton {
+    in property <string> tip;
+    in property <Action> action;
+    in property <int> value;
+
+    width: 40px;
+    height: 40px;
+    focus-offset: -2px;
+    tooltip: Do.tip(root.tip, root.action, root.value);
+
+    clicked => {
+        Do.act(root.action, root.value);
+    }
+}
+
+// Moves the camera without dragging anything.
+export component ViewButtons inherits Card {
+    width: 88px;
+    height: 168px;
+
+    GridLayout {
+        padding: 4px;
+
+        Row {
+            ViewButton {
+                icon: Icons.add;
+                tip: "Zoom in";
+                action: Action.zoom-in;
+            }
+
+            ViewButton {
+                icon: Icons.remove;
+                tip: "Zoom out";
+                action: Action.zoom-out;
+            }
+        }
+
+        Row {
+            ViewButton {
+                icon: Icons.turn-left;
+                tip: "Turn left";
+                action: Action.turn;
+                value: -45;
+            }
+
+            ViewButton {
+                icon: Icons.turn-right;
+                tip: "Turn right";
+                action: Action.turn;
+                value: 45;
+            }
+        }
+
+        Row {
+            ViewButton {
+                icon: Icons.up;
+                tip: "Look up";
+                action: Action.tilt;
+                value: 15;
+            }
+
+            ViewButton {
+                icon: Icons.down;
+                tip: "Look down";
+                action: Action.tilt;
+                value: -15;
+            }
+        }
+
+        Row {
+            above := StateLayerArea {
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                focus-offset: -2px;
+                color: Theme.text;
+                tooltip: Do.tip(Show.is-above ? "From the side" : "From above", Action.above, 0);
+                accessible-role: AccessibleRole.button;
+                accessible-label: Show.is-above ? "From the side" : "From above";
+                accessible-action-default => {
+                    self.clicked();
+                }
+
+                clicked => {
+                    Do.act(Action.above, 0);
+                }
+
+                // Says what the button changes to, as on maps.
+                MaterialText {
+                    text: Show.is-above ? "3D" : "2D";
+                    style: MaterialTypography.label_large;
+                    color: Theme.quiet;
+                }
+            }
+
+            ViewButton {
+                icon: Icons.fit;
+                tip: "Show everything";
+                action: Action.everything;
+            }
+        }
+    }
+}

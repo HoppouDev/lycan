@@ -1,0 +1,262 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { MaterialAnimations } from "../styling/material_animations.slint";
+import { MaterialPalette } from "../styling/material_palette.slint";
+import { ToolTip } from "./tooltip.slint";
+import { MaterialWindowAdapter } from "./material_window.slint";
+
+// The circle that spreads from where a control is pressed.
+//
+// It covers the whole control and has to exist before the press, because it outlives it.
+export component Ripple {
+    in property <bool> pressed;
+    // A key has no place on the control, so its ripple starts in the middle.
+    in property <bool> from_center;
+    in property <length> pressed_x;
+    in property <length> pressed_y;
+    in property <length> border_radius;
+    in property <color> color;
+    // Without clipping, it goes a third beyond controls that are as small as their icon.
+    in property <bool> clip_ripple: true;
+
+    property <bool> is_shown;
+    property <int> presses;
+    property <length> start_x;
+    property <length> start_y;
+    property <float> strength: root.is_shown ? MaterialPalette.state_layer_opacity_press : 0;
+    property <length> longer_side: max(root.width, root.height);
+    property <length> start_radius: root.longer_side * 0.1;
+    property <length> end_radius: (sqrt(root.width / 1px * root.width / 1px + root.height / 1px * root.height / 1px) * 1px
+        + 10px + max(root.longer_side * 0.35, 75px)) / 2;
+
+    animate strength { duration: root.is_shown ? MaterialAnimations.ripple_fade_in_duration : MaterialAnimations.ripple_fade_out_duration; }
+
+    minimum_press := Timer {
+        interval: MaterialAnimations.ripple_minimum_duration;
+        running: false;
+
+        triggered => {
+            self.running = false;
+            root.is_shown = root.pressed;
+        }
+    }
+
+    changed pressed => {
+        if root.pressed {
+            root.start_x = root.from_center ? root.width / 2 : root.pressed_x;
+            root.start_y = root.from_center ? root.height / 2 : root.pressed_y;
+            root.presses += 1;
+            root.is_shown = true;
+            minimum_press.start();
+            minimum_press.restart();
+        } else if !minimum_press.running {
+            root.is_shown = false;
+        }
+    }
+
+    // Every press gets its own circle, so pressing twice starts again from the new place.
+    if root.is_shown || root.strength > 0 : Rectangle {
+        for press in [root.presses] : circle := Rectangle {
+            property <float> growth;
+            property <length> radius: root.start_radius + (root.end_radius - root.start_radius) * self.growth;
+            property <length> center_x: root.start_x + (root.width / 2 - root.start_x) * self.growth - self.x;
+            property <length> center_y: root.start_y + (root.height / 2 - root.start_y) * self.growth - self.y;
+
+            width: root.width * (root.clip_ripple ? 1 : 4 / 3);
+            height: root.height * (root.clip_ripple ? 1 : 4 / 3);
+            border_radius: root.border_radius * (root.clip_ripple ? 1 : 4 / 3);
+            background: @radial-gradient(circle self.radius at self.center_x self.center_y,
+                root.color.with_alpha(root.strength) 0%,
+                root.color.with_alpha(root.strength) 65%,
+                root.color.with_alpha(0) 100%);
+
+            init => {
+                self.growth = 1;
+            }
+
+            animate growth { duration: MaterialAnimations.ripple_duration; easing: MaterialAnimations.ripple_easing; }
+        }
+    }
+}
+
+export component StateLayer {
+    in property <color> background;
+    in property <length> border_radius;
+    in property <bool> display_background: true;
+    in property <bool> enabled;
+    in property <bool> pressed;
+    in property <bool> has_focus;
+    in property <bool> has_hover;
+
+    property <float> state_layer_opacity;
+
+    Rectangle {
+        opacity: root.state_layer_opacity;
+        background: root.background;
+        border_radius: root.border_radius;
+    }
+
+    Rectangle {
+        clip: true;
+        border_radius: root.border_radius;
+
+        @children
+    }
+
+    states [
+        disabled when !root.enabled && root.display_background : {
+            root.state_layer_opacity: MaterialPalette.state_layer_opacity_focus;
+        }
+        focus when root.enabled && root.has_focus : {
+            root.state_layer_opacity: MaterialPalette.state_layer_opacity_focus;
+        }
+        pressed when root.enabled && root.pressed : {
+            root.state_layer_opacity: MaterialPalette.state_layer_opacity_press;
+        }
+        hover when root.enabled && root.has_hover && !MaterialWindowAdapter.disable_hover : {
+            root.state_layer_opacity: MaterialPalette.state_layer_opacity_hover;
+        }
+    ]
+
+    animate state_layer_opacity { duration: MaterialAnimations.opacity_duration; easing: MaterialAnimations.opacity_easing; }
+}
+
+// The ring that shows where the keyboard is.
+export component FocusRing {
+    in property <bool> has_focus;
+    in property <length> border_radius;
+    // Is negative where the parent would cut off a ring outside of the control.
+    in property <length> offset: 2px;
+
+    property <length> thickness: 2px;
+    property <length> beyond: root.offset < 0px ? 0px : root.offset + root.thickness;
+
+    if root.has_focus : Rectangle {
+        width: root.width + 2 * root.beyond;
+        height: root.height + 2 * root.beyond;
+        border_radius: min(root.border_radius, min(root.width, root.height) / 2) + root.beyond;
+        border_width: root.thickness;
+        border_color: MaterialPalette.on_surface;
+    }
+}
+
+export component FocusTouchArea inherits TouchArea {
+    out property <bool> has_focus <=> focus_scope.has_focus;
+    out property <bool> enter_pressed;
+    in property <string> tooltip;
+    in property <length> tooltip_offset;
+
+    // Whoever clicked knows what the control does, and may see something new at the same place.
+    property <bool> was_clicked;
+
+    changed pressed => {
+        root.was_clicked = true;
+    }
+
+    changed has_hover => {
+        root.was_clicked = false;
+    }
+
+    callback key_pressed(KeyEvent) -> EventResult;
+
+    forward_focus: focus_scope;
+
+    focus_scope := FocusScope {
+        x: 0;
+        width: 0px;
+        enabled: root.enabled;
+
+        key_pressed(event) => {
+            if !root.enabled {
+                return reject;
+            }
+
+            if (event.text == " " || event.text == "\n") && !root.enter_pressed {
+                root.enter_pressed = true;
+                root.clicked();
+                return accept;
+            }
+
+            root.key_pressed(event)
+        }
+
+        key_released(event) => {
+            if !root.enabled {
+                return reject;
+            }
+
+            if (event.text == " " || event.text == "\n") && root.enter_pressed {
+                root.enter_pressed = false;
+                return accept;
+            }
+
+            reject
+        }
+
+        // The release goes to whatever has the focus by then, so the press would never end.
+        focus_lost => {
+            root.enter_pressed = false;
+        }
+    }
+
+    @children
+
+    // Slint's own tooltip waits a moment, and nothing covers it.
+    if root.tooltip != "" && !MaterialWindowAdapter.disable_hover && !root.was_clicked : Tooltip {
+        ToolTip {
+            text: root.tooltip;
+
+            // Slint shows it at the pointer, where it would cover the control and its neighbors.
+            init => {
+                self.gap = max(root.height - root.mouse_y - 4px, 0px);
+            }
+        }
+    }
+}
+
+export component StateLayerArea inherits FocusTouchArea {
+    in property <color> color;
+    in property <length> border_radius;
+    in property <bool> transparent_background;
+    in property <bool> display_background: true;
+    in property <bool> clip_ripple: true;
+    in property <length> focus_offset: 2px;
+
+    property <bool> popup_open;
+    property <bool> has_h: root.mouse-x > 0 && root.mouse-x < root.width && root.mouse-y > 0 && root.mouse-y < root.height;
+
+    if !root.enabled || (root.enabled && (root.has_focus || root.pressed || root.enter_pressed || root.has_hover)) : StateLayer {
+        width: 100%;
+        height: 100%;
+        background: root.transparent_background ? transparent : root.color;
+        border_radius: root.border_radius;
+        enabled: root.enabled;
+        has_focus: root.has_focus;
+        has_hover: root.has_hover;
+        display_background: root.display_background;
+    }
+
+    // ripple
+    Ripple {
+        pressed: root.enabled && (root.pressed || root.enter_pressed);
+        from_center: root.enter_pressed;
+        pressed_x: root.pressed_x;
+        pressed_y: root.pressed_y;
+        width: 100%;
+        height: 100%;
+        border_radius: root.border_radius;
+        color: root.color;
+        clip_ripple: root.clip_ripple;
+    }
+
+    @children
+
+    FocusRing {
+        has_focus: root.has_focus;
+        width: 100%;
+        height: 100%;
+        border_radius: root.border_radius;
+        offset: root.focus_offset;
+    }
+}

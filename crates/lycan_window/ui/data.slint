@@ -1,0 +1,314 @@
+// Is everything that a key, a button or the mouse can ask for.
+//
+// Each comes with a number, which means nothing for most of them.
+export enum Action {
+    // Goes through the list of people by this many rows.
+    walk,
+    // Goes through the list, and keeps everyone who was picked.
+    walk-adding,
+    // Goes through the list by this many screens.
+    walk-pages,
+    // Picks the person with this number.
+    pick,
+    // Picks the person with this number in addition to others, or no longer.
+    toggle,
+    // Picks nobody.
+    clear,
+    // Goes to the nearest moment at which the picked person was there.
+    go-there,
+    // Goes to an entry of the activity, and picks whom it is about.
+    go-to-event,
+    // Sorts by an entry of the menu.
+    sort,
+    // Shows only the voxels of picked people, or everyone's.
+    only,
+    search,
+
+    play,
+    // Goes this many seconds on.
+    skip,
+    // Goes to a moment in milliseconds, and remembers the last one.
+    seek,
+    // Goes on to another moment while the mouse is held.
+    drag,
+    // Lets go of the moment.
+    drop,
+    // Goes to what happens now in the running game.
+    keep-up,
+    // Tells the moment under the mouse in milliseconds, or -1.
+    hover,
+    faster,
+    slower,
+    // Uses a speed from the list.
+    speed,
+    from-here,
+    until-here,
+    whole,
+    // Moves an end of the range to a moment in milliseconds.
+    move-start,
+    move-end,
+    grow,
+    go-back,
+
+    // Both stop when they are on already, unless the number is 1.
+    follow,
+    eyes,
+    above,
+    // Turns by this many degrees.
+    turn,
+    // Looks further up by this many degrees.
+    tilt,
+    // Moves the view by this many steps to the right, or up.
+    pan-side,
+    pan-up,
+    zoom-in,
+    zoom-out,
+    everything,
+    hide,
+
+    appearance,
+    next-look,
+    look,
+    detail,
+    reach,
+    // Hides places where less time was spent, by a step of the slider.
+    least,
+
+    pictures,
+    // Saves a picture in a size from the list.
+    save,
+    cancel,
+    dismiss,
+    recordings,
+    // Shows the running game.
+    live,
+    // Starts to record, or asks whether to stop.
+    record,
+    stop-recording,
+    // Opens a recording from the list.
+    open,
+    // Asks whether to delete a recording from the list, and does it.
+    ask-to-delete,
+    // Shows the folder with the pictures.
+    show-pictures,
+    delete,
+    help,
+    larger-text,
+    smaller-text,
+    normal-text,
+    single-keys,
+    // Goes back one step.
+    leave,
+    quit,
+}
+
+// Is a row in the list of people.
+export struct Row {
+    // Is negative for a title, which nobody can pick.
+    player: int,
+    name: string,
+    // Says where they are, or when they were there.
+    note: string,
+    is-here: bool,
+    is-picked: bool,
+}
+
+// Tells that someone came or left.
+export struct Event {
+    time: string,
+    text: string,
+    has-joined: bool,
+}
+
+// Is someone who is picked in addition to others.
+export struct Friend {
+    player: int,
+    name: string,
+}
+
+// Is everything about the person who was picked last.
+export struct Person {
+    name: string,
+    letter: string,
+    is-you: bool,
+    is-here: bool,
+    // Says since when they are there, or when they were there.
+    presence: string,
+    distance: string,
+    // Is where they are from you, turning right from the top.
+    direction: angle,
+    has-direction: bool,
+    activity: string,
+    is-moving: bool,
+    total: string,
+    // Is the time at which they were there last or next.
+    nearest: string,
+    is-followed: bool,
+    has-eyes: bool,
+}
+
+// Is a part of the time, with both ends from 0 to 1.
+export struct Span {
+    from: float,
+    to: float,
+}
+
+// Is a time below the graph, at a place from 0 to 1.
+export struct Tick {
+    place: float,
+    text: string,
+}
+
+export enum Symbol {
+    // Has only a name.
+    none,
+    you,
+    picked,
+    other,
+    // Stands for several people at the same place.
+    group,
+}
+
+// Marks people in the view.
+export struct Mark {
+    x: length,
+    y: length,
+    width: length,
+    symbol: Symbol,
+    text: string,
+    // Is set when the text is on the left, because there is no room on the right.
+    is-left: bool,
+    is-hovered: bool,
+    is-visible: bool,
+}
+
+export enum Note {
+    none,
+    // Takes a while.
+    working,
+    // Tells how much of a picture is finished.
+    painting,
+    done,
+    // Tells where a picture is.
+    saved,
+    // Tells how to get the cards back.
+    hint,
+    // Tells about a jump, which can be undone.
+    jumped,
+    // Tells whose eyes the view comes from.
+    seeing,
+    problem,
+}
+
+// Is a recording that can be opened.
+export struct Offer {
+    title: string,
+    details: string,
+    is-open: bool,
+}
+
+export struct KeyEntry {
+    keys: [string],
+    text: string,
+}
+
+export struct KeyGroup {
+    title: string,
+    entries: [KeyEntry],
+}
+
+// Lets the interface ask for something.
+export global Do {
+    callback act(action: Action, value: int);
+
+    // Returns the key for an action, or nothing.
+    pure callback key(action: Action, value: int) -> string;
+
+    // Adds the key to a short text about an action.
+    pure public function tip(text: string, action: Action, value: int) -> string {
+        return root.key(action, value) == "" ? text : text + " (" + root.key(action, value) + ")";
+    }
+}
+
+// Has everything that is shown.
+export global Show {
+    in property <bool> has-recording;
+    in property <string> title;
+    in property <string> subtitle;
+    // Tells that the running game is shown, and not a recording.
+    in property <bool> has-game;
+    // Tells that the view keeps up with it.
+    in property <bool> is-live;
+    // Tells that a recorder runs, whatever is shown.
+    in property <bool> is-recording;
+    // Says what it does, and for how long already.
+    in property <string> recorder: "Record";
+
+    in property <[Row]> rows;
+    in property <int> people-count;
+    in property <string> found;
+    // Counts who is here.
+    in property <string> here;
+    // Is the index in `Do.sort`.
+    in property <int> order;
+    in property <[Event]> events;
+    // Is the first event that is still to come.
+    in property <int> next-event;
+
+    in property <bool> has-person;
+    in property <Person> person;
+    in property <[Friend]> friends;
+    // Is changed by its switch as well, like the other ones that go in and out.
+    in-out property <bool> only-picked;
+
+    in property <bool> is-playing;
+    in property <string> time;
+    in property <string> date;
+    in property <float> moment;
+    // Is the length of the recording in milliseconds.
+    in property <int> length;
+    // Is the outline of the graph, in a box of 1 by 1.
+    in property <string> graph;
+    in property <string> fewest;
+    in property <string> most;
+    in property <[Span]> visits;
+    in property <[Tick]> ticks;
+    // Is when the most people were here, without a text if nobody came or left.
+    in property <Tick> peak;
+    in property <Span> range;
+    in property <string> range-text;
+    in-out property <bool> is-growing;
+    in property <[string]> speeds;
+    in property <int> speed;
+    // Is the time under the mouse, from 0 to 1.
+    in property <float> hovered;
+    in property <string> hover-text;
+
+    in-out property <int> look;
+    in-out property <int> detail;
+    in-out property <float> reach;
+    in property <float> most-reach;
+    in-out property <float> least;
+    in property <int> least-steps;
+    in property <string> least-text;
+    in property <bool> is-above;
+    in property <string> coldest;
+    in property <string> hottest;
+    in property <[color]> heat;
+    in property <string> scale-text;
+    in property <length> scale-width;
+    in property <[Mark]> marks;
+    in property <bool> has-mark-below;
+
+    in property <Note> note;
+    in property <string> note-text;
+    in property <float> note-share;
+
+    in property <[string]> picture-sizes;
+    in property <[Offer]> offers;
+    // Is about the recording from the list that may be deleted.
+    in property <string> question;
+    in property <int> asked-offer;
+    in property <[KeyGroup]> keys;
+    in-out property <bool> has-single-keys: true;
+}

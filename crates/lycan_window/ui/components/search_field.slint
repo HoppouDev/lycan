@@ -1,0 +1,137 @@
+import { IconButton, MaterialPalette, MaterialTypography } from "@material";
+import { Theme } from "../theme.slint";
+import { Icons } from "../icons.slint";
+
+// Filters what is below it while the user types.
+export component SearchField {
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-focus <=> input.has-focus;
+
+    callback edited(text: string);
+    // Goes through what was found by this many rows.
+    callback walked(by: int);
+    // Tells that the user is done, and wants to use the keys for something else.
+    callback left();
+
+    public function start() {
+        input.focus();
+        input.select-all();
+    }
+
+    function clear() {
+        input.text = "";
+        root.edited("");
+    }
+
+    height: 40px;
+    forward-focus: input;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    Rectangle {
+        border-radius: self.height / 2;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? MaterialPalette.primary : MaterialPalette.outline;
+        background: Theme.track.with-alpha(0.07);
+    }
+
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+
+        capture-key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                root.walked(event.text == Key.UpArrow ? -1 : 1);
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.clear();
+                root.left();
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.left();
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 4px;
+            spacing: 10px;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Image {
+                    accessible-role: AccessibleRole.none;
+                    width: 20px;
+                    height: 20px;
+                    source: Icons.search;
+                    colorize: Theme.quiet;
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+
+                if input.text == "" : Text {
+                    x: 0;
+                    text: root.placeholder;
+                    color: Theme.quiet;
+                    font-size: MaterialTypography.body_medium.font_size;
+                    vertical-alignment: TextVerticalAlignment.center;
+                    accessible-role: AccessibleRole.none;
+                }
+
+                input := TextInput {
+                    width: parent.width;
+                    color: Theme.text;
+                    font-size: MaterialTypography.body_medium.font_size;
+                    selection-background-color: Theme.picked;
+                    selection-foreground-color: Theme.text;
+                    vertical-alignment: TextVerticalAlignment.center;
+                    single-line: true;
+                    accessible-role: AccessibleRole.text-input;
+                    accessible-label: root.placeholder;
+
+                    edited => {
+                        root.edited(self.text);
+                    }
+                }
+            }
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                // Keeps its room, so that the text doesn't move.
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+
+                    if input.text != "" : IconButton {
+                        width: 32px;
+                        height: 32px;
+                        icon: Icons.close;
+                        inline: true;
+                        tooltip: "Clear the search";
+
+                        // The button goes away, so the focus has to go somewhere else.
+                        clicked => {
+                            input.focus();
+                            root.clear();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

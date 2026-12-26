@@ -1,0 +1,40 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: MIT
+
+import { MaterialText } from "./material_text.slint";
+import { MaterialPalette } from "../styling/material_palette.slint";
+import { MaterialTypography } from "../styling/material_typography.slint";
+
+export component ToolTip {
+    in property <string> text;
+    // Is left free above it.
+    in_out property <length> gap;
+
+    z: 10000;
+    min_width: layout.min_width;
+    preferred_width: layout.preferred_width;
+    min_height: layout.min_height + root.gap;
+
+    background_layer := Rectangle {
+        y: root.gap;
+        height: root.height - root.gap;
+        border_radius: 4px;
+        background: MaterialPalette.inverse_surface;
+
+        layout := HorizontalLayout {
+            max_width: 200px;
+            padding_top: 4px;
+            padding_bottom: 4px;
+            padding_left: 8px;
+            padding_right: 8px;
+
+            MaterialText {
+                text: root.text;
+                vertical_alignment: center;
+                color: MaterialPalette.inverse_on_surface;
+                style: MaterialTypography.body_small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

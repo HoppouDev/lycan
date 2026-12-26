@@ -1,0 +1,19 @@
+[package]
+name = "lycan_window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+slint.workspace = true
+
+# The tests look at pictures, which this renderer draws without a graphics card.
+[dev-dependencies]
+slint = { workspace = true, features = ["renderer-software"] }
+
+[build-dependencies]
+slint-build.workspace = true
+
+[lints]
+workspace = true

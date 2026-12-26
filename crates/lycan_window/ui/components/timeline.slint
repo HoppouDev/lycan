@@ -1,0 +1,275 @@
+import { FocusRing, MaterialText, MaterialTypography } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+
+// Is an end of the time that voxels show.
+//
+// It is only for the mouse. The menu beside the timeline does the same for everyone.
+component Grip {
+    // Is where the end is on the line.
+    in property <length> place;
+
+    callback dragged(place: length);
+
+    x: root.place - self.width / 2;
+    // The upper half belongs to the shown moment, which often is at the same place.
+    y: 16px;
+    width: 24px;
+    height: 24px;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.ew-resize;
+
+        moved => {
+            root.dragged(root.place + self.mouse-x - self.pressed-x);
+        }
+    }
+
+    Rectangle {
+        width: 12px;
+        height: 100%;
+        border-radius: 3px;
+        border-width: 2px;
+        border-color: Theme.night;
+        background: Theme.quiet;
+
+        Rectangle {
+            width: 2px;
+            height: 10px;
+            background: Theme.night;
+        }
+    }
+}
+
+// Shows the whole recording, and goes to the moment that is clicked.
+export component Timeline {
+    out property <length> line-width: track.width;
+
+    property <length> graph-height: 40px;
+    property <length> wide: max(track.width, 1px);
+
+    // Returns the moment at a place on the line, in milliseconds.
+    pure function moment(place: length) -> int {
+        return round(clamp(place / root.wide, 0, 1) * Show.length);
+    }
+
+    min-width: 160px;
+    height: root.graph-height + 20px;
+    forward-focus: keys;
+
+    accessible-role: AccessibleRole.slider;
+    accessible-label: "Time";
+    accessible-value: round(Show.moment * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-description: Show.time;
+    accessible-action-increment => {
+        Do.act(Action.skip, 10);
+    }
+    accessible-action-decrement => {
+        Do.act(Action.skip, -10);
+    }
+
+    // The arrow keys work everywhere, so this only shows where the focus is.
+    keys := FocusScope {
+        focus-on-click: false;
+    }
+
+    // Tells what the numbers count.
+    Image {
+        accessible-role: AccessibleRole.none;
+        x: 0;
+        y: (root.graph-height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        source: Icons.people;
+        colorize: Theme.quiet;
+    }
+
+    for number[index] in [Show.most, Show.fewest] : MaterialText {
+        x: 18px;
+        y: index * (root.graph-height - 16px);
+        width: 20px;
+        height: 16px;
+        text: number;
+        style: MaterialTypography.body_small;
+        color: Theme.quiet;
+        horizontal-alignment: TextHorizontalAlignment.right;
+        vertical-alignment: TextVerticalAlignment.center;
+        overflow: TextOverflow.clip;
+    }
+
+    track := Rectangle {
+        x: 52px;
+        y: 0;
+        width: parent.width - 64px;
+        height: root.graph-height;
+
+        Path {
+            width: 100%;
+            height: 100%;
+            commands: Show.graph;
+            viewbox-width: 1;
+            viewbox-height: 1;
+            fit: ImageFit.fill;
+            fill: Theme.track;
+        }
+
+        // Is the part of which voxels show the time.
+        Rectangle {
+            x: Show.range.from * root.wide;
+            width: (Show.range.to - Show.range.from) * root.wide;
+            height: 100%;
+            clip: true;
+
+            Path {
+                x: -parent.x;
+                width: root.wide;
+                height: 100%;
+                commands: Show.graph;
+                viewbox-width: 1;
+                viewbox-height: 1;
+                fit: ImageFit.fill;
+                fill: Theme.graph;
+            }
+        }
+
+        for visit in Show.visits : Rectangle {
+            x: visit.from * root.wide;
+            y: parent.height;
+            // Even a short visit has to be visible.
+            width: max((visit.to - visit.from) * root.wide, 2px);
+            height: 4px;
+            background: Theme.accent;
+        }
+
+        if Show.peak.text != "" : Rectangle {
+            x: Show.peak.place * root.wide - 1px;
+            y: -2px;
+            width: 2px;
+            height: 4px;
+            background: Theme.quiet;
+        }
+
+        if Show.peak.text != "" && !touch.has-hover : MaterialText {
+            x: clamp(Show.peak.place * root.wide - self.width / 2, 0px, root.wide - self.width);
+            y: -18px;
+            height: 16px;
+            // Makes room for the shown moment.
+            visible: abs((Show.moment - Show.peak.place) * root.wide) > self.width / 2 + 8px;
+            text: Show.peak.text;
+            style: MaterialTypography.body_small;
+            color: Theme.quiet;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        touch := TouchArea {
+            // The grips and the times below are easier to reach with some room around the line.
+            x: -12px;
+            width: parent.width + 24px;
+            height: root.height;
+
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    Do.act(Action.seek, root.moment(self.mouse-x + self.x));
+                }
+                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    Do.act(Action.drop, 0);
+                }
+                if event.kind == PointerEventKind.move {
+                    Do.act(Action.hover, root.moment(self.mouse-x + self.x));
+                }
+            }
+
+            moved => {
+                Do.act(Action.drag, root.moment(self.mouse-x + self.x));
+            }
+
+            changed has-hover => {
+                if !self.has-hover {
+                    Do.act(Action.hover, -1);
+                }
+            }
+        }
+
+        if touch.has-hover : Rectangle {
+            x: Show.hovered * root.wide;
+            width: 1px;
+            height: 100%;
+            background: Theme.quiet;
+        }
+
+        // Is the shown moment.
+        Rectangle {
+            x: Show.moment * root.wide - 1px;
+            width: 2px;
+            height: 100%;
+            background: Theme.text;
+
+            Rectangle {
+                y: -5px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: Theme.night;
+                background: Theme.text;
+            }
+        }
+
+        Grip {
+            place: Show.range.from * root.wide;
+
+            dragged(place) => {
+                Do.act(Action.move-start, root.moment(place));
+            }
+        }
+
+        Grip {
+            place: Show.range.to * root.wide;
+
+            dragged(place) => {
+                Do.act(Action.move-end, root.moment(place));
+            }
+        }
+
+        if touch.has-hover && Show.hover-text != "" : Rectangle {
+            x: clamp(Show.hovered * root.wide - self.width / 2, 0px, root.wide - self.width);
+            y: -28px;
+            width: self.preferred-width;
+            height: 24px;
+            border-radius: 6px;
+            background: Theme.text;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+
+                MaterialText {
+                    text: Show.hover-text;
+                    style: MaterialTypography.body_small;
+                    color: Theme.night;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+    }
+
+    for tick in Show.ticks : MaterialText {
+        x: track.x + tick.place * root.wide - self.width / 2;
+        y: root.graph-height + 4px;
+        height: 16px;
+        text: tick.text;
+        style: MaterialTypography.body_small;
+        color: Theme.quiet;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+
+    FocusRing {
+        width: 100%;
+        height: 100%;
+        has_focus: keys.has-focus;
+        border_radius: 8px;
+    }
+}

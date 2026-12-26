@@ -1,0 +1,190 @@
+import { CircularProgressIndicator, IconButton, LinearProgressIndicator, MaterialPalette, MaterialText, TextButton } from "@material";
+import { Action, Do, Note, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+
+// Tells what the program is doing, or what became of it.
+export component Message inherits Card {
+    in property <length> max-size;
+
+    // Tells that the button with the focus is gone, and that something else has to get it.
+    callback lost-focus();
+
+    // A message fades out with its last text.
+    property <Note> kind;
+    property <string> last-text;
+    // Stays true when the button goes away, because nothing tells about that.
+    property <bool> has-keys;
+
+    is-shown: Show.note != Note.none;
+    radius: 24px;
+    width: min(layout.preferred-width, root.max-size);
+    height: layout.min-height;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.is-shown ? Show.note-text : "";
+    accessible-live-region: Show.note == Note.problem ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+
+    changed is-shown => {
+        root.keep();
+        root.check-focus();
+    }
+
+    changed current => {
+        root.check-focus();
+    }
+
+    function check-focus() {
+        if root.has-keys {
+            root.has-keys = false;
+            root.lost-focus();
+        }
+    }
+
+    init => {
+        root.keep();
+    }
+
+    function keep() {
+        if Show.note != Note.none {
+            root.kind = Show.note;
+            root.last-text = Show.note-text;
+        }
+    }
+
+    property <Note> current: Show.note == Note.none ? root.kind : Show.note;
+
+    // Everything else stays until it is closed, because someone may need its text.
+    Timer {
+        interval: 10s;
+        running: (Show.note == Note.jumped || Show.note == Note.hint) && !area.has-hover && !root.has-keys;
+
+        triggered => {
+            Do.act(Action.dismiss, 0);
+        }
+    }
+
+    area := TouchArea {
+        layout := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: root.has-button ? 6px : 20px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            spacing: 12px;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                if root.current == Note.working : CircularProgressIndicator {
+                    height: 20px;
+                    indeterminate: root.is-shown;
+                }
+
+                if root.current != Note.working : Image {
+                    accessible-role: AccessibleRole.none;
+                    width: 20px;
+                    height: 20px;
+                    source: root.current == Note.problem ? Icons.error : root.current == Note.jumped ? Icons.history : root.current == Note.painting ? Icons.photo : root.current == Note.seeing ? Icons.people : root.current == Note.hint ? Icons.help : Icons.done;
+                    colorize: root.current == Note.problem ? MaterialPalette.error : Theme.quiet;
+                }
+            }
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+                min-height: 40px;
+                horizontal-stretch: 1;
+                spacing: 4px;
+
+                MaterialText {
+                    text: Show.note == Note.none ? root.last-text : Show.note-text;
+                    color: Theme.text;
+                    wrap: TextWrap.word-wrap;
+                }
+
+                if root.current == Note.painting : LinearProgressIndicator {
+                    height: 4px;
+                    progress: Show.note-share;
+                }
+            }
+
+            if root.current == Note.jumped : TextButton {
+                text: "Go back";
+                tooltip: Do.tip("To the moment before", Action.go-back, 0);
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.go-back, 0);
+                }
+            }
+
+            if root.current == Note.seeing : TextButton {
+                text: "Leave";
+                tooltip: Do.tip("Back to where the camera was", Action.eyes, 0);
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.eyes, 0);
+                }
+            }
+
+            if root.current == Note.hint : TextButton {
+                text: "Show cards";
+                tooltip: Do.tip("Bring the cards back", Action.hide, 0);
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.hide, 0);
+                }
+            }
+
+            if root.current == Note.saved : TextButton {
+                text: "Show in folder";
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.show-pictures, 0);
+                }
+            }
+
+            if root.current == Note.painting : TextButton {
+                text: "Cancel";
+                tooltip: Do.tip("Don't save the picture", Action.leave, 0);
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.cancel, 0);
+                }
+            }
+
+            if root.current == Note.problem || root.current == Note.done || root.current == Note.saved : IconButton {
+                icon: Icons.close;
+                tooltip: "Close";
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.dismiss, 0);
+                }
+            }
+        }
+    }
+
+    property <bool> has-button: root.current != Note.working && root.current != Note.none;
+}

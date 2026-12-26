@@ -1,0 +1,272 @@
+import { FilledButton, IconButton, MaterialPalette, MaterialText, MaterialTypography, ScrollView, StateLayerArea } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { FriendChip } from "../components/friend_chip.slint";
+import { SwitchRow } from "../components/switch_row.slint";
+
+// Tells something about a person in one line.
+component Fact inherits HorizontalLayout {
+    in property <image> icon;
+    in property <angle> direction;
+    in property <string> text;
+
+    height: 24px;
+    spacing: 12px;
+
+    VerticalLayout {
+        alignment: LayoutAlignment.center;
+
+        Image {
+            accessible-role: AccessibleRole.none;
+            width: 18px;
+            height: 18px;
+            source: root.icon;
+            colorize: Theme.quiet;
+            transform-rotation: root.direction;
+        }
+    }
+
+    MaterialText {
+        horizontal-stretch: 1;
+        text: root.text;
+        color: Theme.text;
+        vertical-alignment: TextVerticalAlignment.center;
+    }
+}
+
+// Is something that the camera can do with a person, as one button that keeps the focus.
+component Choice {
+    in property <string> text;
+    in property <string> tip;
+    in property <bool> is-on;
+    in property <Action> action;
+
+    property <color> color: root.is-on ? MaterialPalette.on-primary : MaterialPalette.primary;
+
+    // Both choices stay equally wide, whether they are on or not.
+    horizontal-stretch: 1;
+    min-width: 132px;
+    preferred-width: 132px;
+    height: 40px;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.is-on;
+    accessible-action-default => {
+        area.clicked();
+    }
+
+    Rectangle {
+        border-radius: 20px;
+        border-width: root.is-on ? 0 : 1px;
+        border-color: MaterialPalette.outline;
+        background: root.is-on ? MaterialPalette.primary : transparent;
+    }
+
+    area := StateLayerArea {
+        border-radius: 20px;
+        color: root.color;
+        tooltip: Do.tip(root.is-on ? "Stop this" : root.tip, root.action, 0);
+
+        clicked => {
+            Do.act(root.action, 0);
+        }
+
+        HorizontalLayout {
+            alignment: LayoutAlignment.center;
+            spacing: 8px;
+
+            if root.is-on : VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Image {
+                    accessible-role: AccessibleRole.none;
+                    width: 18px;
+                    height: 18px;
+                    source: Icons.check;
+                    colorize: root.color;
+                }
+            }
+
+            MaterialText {
+                text: root.text;
+                style: MaterialTypography.label_large;
+                color: root.color;
+                vertical-alignment: TextVerticalAlignment.center;
+                overflow: TextOverflow.clip;
+            }
+        }
+    }
+}
+
+// Tells everything about whoever was picked last, and lets the camera stay with them.
+export component PersonCard inherits Card {
+    in property <length> max-size;
+
+    // Tells that the button with the focus is gone, and that something else has to get it.
+    callback lost-focus();
+
+    // Stays true when the button goes away, because nothing tells about that.
+    property <bool> has-keys;
+    // Changes with every button that comes and goes.
+    property <int> buttons: Show.friends.length * 2 + (Show.person.is-here ? 0 : 1);
+
+    changed buttons => {
+        if root.has-keys {
+            root.has-keys = false;
+            root.lost-focus();
+        }
+    }
+
+    height: min(content.min-height, root.max-size);
+
+    ScrollView {
+        // Otherwise it keeps room for a bar at the bottom, and always seems to have more.
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        content := VerticalLayout {
+            padding: 16px;
+            padding-right: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.center;
+
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 22px;
+                        background: Show.person.is-you ? Theme.you : Theme.accent;
+
+                        MaterialText {
+                            text: Show.person.letter;
+                            style: MaterialTypography.title_large;
+                            color: Theme.night;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: LayoutAlignment.center;
+
+                    MaterialText {
+                        text: Show.person.name;
+                        // The arrow keys pick people from everywhere.
+                        accessible-live-region: AccessibleLiveness.polite;
+                        style: MaterialTypography.title_medium;
+                        color: Theme.text;
+                    }
+
+                    MaterialText {
+                        text: Show.person.presence;
+                        color: Theme.quiet;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.start;
+
+                    IconButton {
+                        icon: Icons.close;
+                        tooltip: "Close";
+
+                        clicked => {
+                            Do.act(Action.clear, 0);
+                        }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                if Show.person.distance != "" : Fact {
+                    icon: Icons.arrow;
+                    direction: Show.person.direction;
+                    text: Show.person.distance;
+                }
+
+                if Show.person.activity != "" : Fact {
+                    icon: Show.person.is-moving ? Icons.walk : Icons.pause;
+                    text: Show.person.activity;
+                }
+
+                Fact {
+                    icon: Icons.clock;
+                    text: Show.person.total;
+                }
+            }
+
+            if !Show.person.is-here : FilledButton {
+                text: "Go to " + Show.person.nearest;
+                tooltip: Do.tip("The nearest time at which they were here", Action.go-there, 0);
+
+                changed has-focus => {
+                    root.has-keys = self.has-focus;
+                }
+
+                clicked => {
+                    Do.act(Action.go-there, 0);
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Choice {
+                    text: "Follow";
+                    tip: "Keep them in the middle of the view";
+                    is-on: Show.person.is-followed;
+                    action: Action.follow;
+                }
+
+                Choice {
+                    text: "Their view";
+                    tip: "Look out of their eyes";
+                    is-on: Show.person.has-eyes;
+                    action: Action.eyes;
+                }
+            }
+
+            SwitchRow {
+                text: "Only their voxels";
+                tooltip: Do.tip("Hide everyone else's voxels", Action.only, 0);
+                checked <=> Show.only-picked;
+
+                toggled => {
+                    Do.act(Action.only, 0);
+                }
+            }
+
+            if Show.friends.length > 0 : VerticalLayout {
+                spacing: 8px;
+
+                MaterialText {
+                    text: "Also picked";
+                    color: Theme.quiet;
+                }
+
+                FlexboxLayout {
+                    flex-wrap: FlexboxLayoutWrap.wrap;
+                    spacing: 6px;
+
+                    for friend in Show.friends : FriendChip {
+                        name: friend.name;
+
+                        changed has-focus => {
+                            root.has-keys = self.has-focus;
+                        }
+
+                        clicked => {
+                            Do.act(Action.toggle, friend.player);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

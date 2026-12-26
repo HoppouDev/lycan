@@ -1,0 +1,50 @@
+import { MaterialText, MaterialTypography } from "@material";
+import { Mark, Symbol } from "../data.slint";
+import { Theme } from "../theme.slint";
+
+// Marks people in the view, with the name of whoever matters most.
+//
+// The view finds out which mark was clicked, so that dragging works everywhere.
+export component PersonMark {
+    in property <Mark> mark;
+
+    property <color> color: root.mark.symbol == Symbol.you ? Theme.you : root.mark.symbol == Symbol.picked ? Theme.accent : Theme.text;
+    property <bool> has-dot: root.mark.symbol != Symbol.none && root.mark.symbol != Symbol.group;
+
+    x: root.mark.x;
+    y: root.mark.y;
+    width: root.mark.width;
+    height: 24px;
+    visible: root.mark.is-visible;
+
+    if root.mark.text != "" : Rectangle {
+        y: 2px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.label;
+        border-width: root.mark.is-hovered ? 2px : 1px;
+        border-color: root.has-dot || root.mark.is-hovered ? root.color : Theme.outline;
+
+        MaterialText {
+            x: root.has-dot && !root.mark.is-left ? 22px : 0;
+            width: parent.width - (root.has-dot ? 22px : 0);
+            height: 100%;
+            text: root.mark.text;
+            style: root.has-dot ? MaterialTypography.label_medium : MaterialTypography.body_small;
+            color: root.color;
+            horizontal-alignment: !root.has-dot ? TextHorizontalAlignment.center : root.mark.is-left ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            vertical-alignment: TextVerticalAlignment.center;
+            overflow: TextOverflow.clip;
+        }
+    }
+
+    if root.has-dot : Rectangle {
+        x: root.mark.is-left ? parent.width - self.width - 6px : 6px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        border-width: root.mark.is-hovered ? 3px : 2px;
+        border-color: root.mark.is-hovered ? Theme.accent : Theme.night;
+        background: root.color;
+    }
+}

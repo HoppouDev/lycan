@@ -1,0 +1,88 @@
+//! Holds everything that the panels can change.
+
+use std::ops::{Range, RangeInclusive};
+
+use bevy::prelude::*;
+
+use crate::render::Look;
+use crate::volume::Detail;
+
+/// Are the least and the most time that [`Settings::least`] can have.
+pub(crate) const LEAST: RangeInclusive<f32> = 0.05..=300.0;
+
+/// Is where the camera is.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Viewpoint {
+    /// Stays where the mouse moves it.
+    #[default]
+    Free,
+    /// Keeps its distance to the person who was chosen last.
+    Follow,
+    /// Is in the eyes of that person.
+    Eyes,
+}
+
+/// Is the size of a saved picture.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum PictureSize {
+    /// Is as large as the view.
+    View,
+    /// Is 3840 pixels wide.
+    #[default]
+    Uhd,
+    /// Is 7680 pixels wide.
+    Uhd2,
+}
+
+/// Says what to show and how.
+#[derive(Clone, Debug, PartialEq, Resource)]
+pub(crate) struct Settings {
+    pub(crate) look: Look,
+    pub(crate) detail: Detail,
+    /// Is how many voxels time spreads in each direction.
+    pub(crate) reach: usize,
+    /// Is the least time that shows, in seconds for a cubic meter.
+    pub(crate) least: f32,
+    /// Is the part of the recording that voxels show, in milliseconds since the first capture.
+    pub(crate) time: Range<u32>,
+    /// Lets that part end at the moment that is shown.
+    pub(crate) grows: bool,
+    /// Shows only the voxels of chosen people.
+    pub(crate) only_chosen: bool,
+    pub(crate) viewpoint: Viewpoint,
+    /// Is how many seconds of the recording pass in a second.
+    pub(crate) speed: f32,
+    /// Is the size of the last picture.
+    pub(crate) picture: PictureSize,
+    /// Is the size of all text and controls, as a factor.
+    pub(crate) text: f32,
+}
+
+impl Settings {
+    /// Returns the time that voxels show at a moment, in milliseconds since the first capture.
+    pub(crate) fn range(&self, moment: f64) -> Range<u32> {
+        let Range { start, end } = self.time;
+        match self.grows {
+            true => start..end.min(moment as u32).max(start),
+            false => start..end,
+        }
+    }
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            look: Look::default(),
+            detail: Detail::default(),
+            reach: 4,
+            least: 0.5,
+            time: 0..u32::MAX,
+            grows: false,
+            only_chosen: false,
+            viewpoint: Viewpoint::default(),
+            speed: 1.0,
+            picture: PictureSize::default(),
+            text: 1.0,
+        }
+    }
+}

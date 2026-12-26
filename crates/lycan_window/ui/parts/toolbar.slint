@@ -1,0 +1,144 @@
+import { MaterialText, MaterialTypography, PopupMenu, StateLayerArea } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+
+component Tool {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> tooltip <=> area.tooltip;
+    in property <bool> has-text;
+    in property <bool> is-on;
+    in property <color> icon-color: root.is-on ? Theme.on-picked : Theme.text;
+    // Is false for buttons that only open something.
+    in property <bool> can-stay-on;
+
+    callback clicked <=> area.clicked;
+
+    height: 40px;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.text;
+    accessible-checkable: root.can-stay-on;
+    accessible-checked: root.is-on;
+    accessible-action-default => {
+        area.clicked();
+    }
+
+    if root.is-on : Rectangle {
+        border-radius: 20px;
+        background: Theme.picked;
+    }
+
+    area := StateLayerArea {
+        border-radius: 20px;
+        focus-offset: -2px;
+        color: Theme.text;
+
+        HorizontalLayout {
+            padding-left: root.has-text ? 12px : 9px;
+            padding-right: root.has-text ? 16px : 9px;
+            spacing: 8px;
+
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Image {
+                    accessible-role: AccessibleRole.none;
+                    width: 22px;
+                    height: 22px;
+                    source: root.icon;
+                    colorize: root.icon-color;
+                }
+            }
+
+            if root.has-text : MaterialText {
+                text: root.text;
+                style: MaterialTypography.label_large;
+                color: root.is-on ? Theme.on-picked : Theme.text;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+    }
+}
+
+// Has everything that is not about the time or about people.
+export component Toolbar inherits Card {
+    in property <bool> has-text: true;
+    in property <bool> has-appearance;
+
+    public function open-pictures() {
+        pictures.show();
+    }
+
+    height: 48px;
+    radius: 24px;
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+
+        Tool {
+            icon: Icons.record;
+            // Shows without any text that something is recorded.
+            icon-color: Show.is-recording ? Theme.accent : Theme.text;
+            text: Show.recorder;
+            tooltip: Do.tip(Show.is-recording ? "Stop recording" : "Record the running game", Action.record, 0);
+            has-text: root.has-text;
+
+            clicked => {
+                Do.act(Action.record, 0);
+            }
+        }
+
+        Tool {
+            icon: Icons.tune;
+            text: "Appearance";
+            tooltip: Do.tip("How voxels look", Action.appearance, 0);
+            has-text: root.has-text;
+            can-stay-on: true;
+            is-on: root.has-appearance;
+
+            clicked => {
+                Do.act(Action.appearance, 0);
+            }
+        }
+
+        photo := Tool {
+            icon: Icons.photo;
+            text: "Save picture";
+            tooltip: Do.tip("Save a picture of the view", Action.pictures, 0);
+            has-text: root.has-text;
+
+            clicked => {
+                Do.act(Action.pictures, 0);
+            }
+        }
+
+        Tool {
+            icon: Icons.help;
+            text: "Help";
+            tooltip: Do.tip("Keys and mouse", Action.help, 0);
+            has-text: root.has-text;
+
+            clicked => {
+                Do.act(Action.help, 0);
+            }
+        }
+    }
+
+    pictures := PopupMenu {
+        x: photo.x + photo.width - self.width;
+        y: root.height + 4px;
+        width: 260px;
+        items: [
+            { text: Show.picture-sizes[0], enabled: true },
+            { text: Show.picture-sizes[1], enabled: true },
+            { text: Show.picture-sizes[2], enabled: true },
+        ];
+
+        activated(index) => {
+            Do.act(Action.save, index);
+        }
+    }
+}

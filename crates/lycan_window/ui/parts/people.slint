@@ -1,0 +1,300 @@
+import { FocusRing, IconButton, ListView, MaterialText, MaterialTypography, SecondaryTabBar, StateLayerArea } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { EventRow, PersonRow } from "../components/list_row.slint";
+import { MenuButton } from "../components/menu_button.slint";
+import { SearchField } from "../components/search_field.slint";
+
+// Tells what is open, and opens something else.
+component Title {
+    in property <bool> has-close;
+    callback closed();
+
+    height: 48px;
+
+    HorizontalLayout {
+        StateLayerArea {
+            accessible-role: AccessibleRole.button;
+            accessible-label: Show.title + ", " + Show.subtitle;
+            accessible-action-default => {
+                self.clicked();
+            }
+            horizontal-stretch: 1;
+            border-radius: 12px;
+            color: Theme.text;
+            tooltip: Do.tip("Open a recording or the running game", Action.recordings, 0);
+
+            clicked => {
+                Do.act(Action.recordings, 0);
+            }
+
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 8px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: LayoutAlignment.center;
+
+                    MaterialText {
+                        text: Show.title;
+                        style: MaterialTypography.title_medium;
+                        color: Theme.text;
+                    }
+
+                    MaterialText {
+                        text: Show.subtitle;
+                        style: MaterialTypography.body_small;
+                        color: Theme.quiet;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.center;
+
+                    Image {
+                        accessible-role: AccessibleRole.none;
+                        width: 24px;
+                        height: 24px;
+                        source: Icons.drop-down;
+                        colorize: Theme.quiet;
+                    }
+                }
+            }
+        }
+
+        if root.has-close : IconButton {
+            icon: Icons.close;
+            tooltip: "Close the list";
+
+            clicked => {
+                root.closed();
+            }
+        }
+    }
+}
+
+// Lists everyone, and tells who came and left.
+export component People inherits Card {
+    // Is set where the list covers most of the view.
+    in property <bool> has-close;
+    out property <int> visible-rows: max(floor(people.visible_height / Theme.row-height), 1);
+    out property <bool> is-searching <=> search.has-focus;
+
+    callback closed();
+    callback left-search();
+
+    property <int> tab;
+    // Is the row of whoever was picked last.
+    property <int> person-row: -1;
+    // Is the row of the activity at which the arrow keys are.
+    property <int> event-row: -1;
+
+    public function start-search() {
+        root.tab = 0;
+        search.start();
+    }
+
+    public function clear-search() {
+        search.text = "";
+    }
+
+    public function show-row(index: int) {
+        root.person-row = index;
+        people.ensure_row_visible(index, ScrollBehavior.instant);
+    }
+
+    function go-to-row(index: int) {
+        root.event-row = clamp(index, 0, max(Show.events.length - 1, 0));
+        events.ensure_row_visible(root.event-row, ScrollBehavior.instant);
+    }
+
+    // Keeps what happened last and what comes next in the middle of the list.
+    public function show-event(index: int) {
+        if !events-area.has-hover && !event-keys.has-focus {
+            events.content_y = -clamp(index * Theme.row-height - events.visible_height / 2, 0px,
+                max(Show.events.length * Theme.row-height - events.visible_height, 0px));
+        }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        padding-bottom: 0;
+
+        Title {
+            has-close: root.has-close;
+
+            closed => {
+                root.closed();
+            }
+        }
+
+        VerticalLayout {
+            padding-top: 4px;
+            padding-left: 4px;
+            padding-right: 4px;
+
+            search := SearchField {
+                placeholder: Show.people-count == 1 ? "Search 1 person" : "Search " + Show.people-count + " people";
+
+                edited(text) => {
+                    people.content_y = 0;
+                    root.searched(text);
+                }
+
+                walked(by) => {
+                    Do.act(Action.walk, by);
+                }
+
+                left => {
+                    root.left-search();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 8px;
+        }
+
+        SecondaryTabBar {
+            height: 40px;
+            items: [{ text: "People" }, { text: "Activity" }];
+            current_index <=> root.tab;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                visible: root.tab == 0;
+
+                HorizontalLayout {
+                    height: 32px;
+                    padding-left: 20px;
+
+                    MaterialText {
+                        horizontal-stretch: 1;
+                        text: Show.found;
+                        accessible-live-region: search.text == "" ? AccessibleLiveness.off : AccessibleLiveness.polite;
+                        color: Theme.quiet;
+                        vertical-alignment: TextVerticalAlignment.center;
+                    }
+
+                    MenuButton {
+                        label: "Sort by";
+                        tooltip: "Sort";
+                        text: ["Name", "Distance", "Total time"][Show.order];
+                        items: [
+                            { text: "Name", enabled: true },
+                            { text: "Distance", enabled: true },
+                            { text: "Total time", enabled: true },
+                        ];
+                        current: Show.order;
+                        is-right: true;
+                        menu-width: 180px;
+
+                        chosen(index) => {
+                            Do.act(Action.sort, index);
+                        }
+                    }
+                }
+
+                keys := FocusScope {
+                    focus-on-click: false;
+                    accessible-role: AccessibleRole.list;
+                    accessible-label: "People";
+                    accessible-item-count: Show.rows.length;
+                    accessible-delegate-focus: root.person-row;
+
+                    people := ListView {
+                        for entry[index] in Show.rows : PersonRow {
+                            entry: entry;
+                            index: index;
+
+                            clicked(adds) => {
+                                Do.act(adds ? Action.toggle : Action.pick, entry.player);
+                            }
+
+                            clicked-again => {
+                                Do.act(Action.follow, 1);
+                            }
+                        }
+                    }
+
+                    FocusRing {
+                        width: 100%;
+                        height: 100%;
+                        has_focus: keys.has-focus;
+                        border_radius: 12px;
+                        offset: -2px;
+                    }
+                }
+            }
+
+            events-area := TouchArea {
+                visible: root.tab == 1;
+
+                scroll-event(event) => {
+                    reject
+                }
+
+                event-keys := FocusScope {
+                    focus-on-click: false;
+                    enabled: Show.events.length > 0;
+                    accessible-role: AccessibleRole.list;
+                    accessible-label: "Activity";
+                    accessible-item-count: Show.events.length;
+                    accessible-delegate-focus: root.event-row;
+
+                    focus-gained => {
+                        root.go-to-row(Show.next-event);
+                    }
+
+                    key-pressed(event) => {
+                        // With another key held, the arrows do something else.
+                        if event.modifiers.control || event.modifiers.shift || event.modifiers.alt {
+                            return reject;
+                        }
+                        if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                            root.go-to-row(root.event-row + (event.text == Key.UpArrow ? -1 : 1));
+                            return accept;
+                        }
+                        if event.text == Key.PageUp || event.text == Key.PageDown {
+                            root.go-to-row(root.event-row + (event.text == Key.PageUp ? -root.visible-rows : root.visible-rows));
+                            return accept;
+                        }
+                        if event.text == Key.Return {
+                            Do.act(Action.go-to-event, root.event-row);
+                            return accept;
+                        }
+                        reject
+                    }
+
+                    events := ListView {
+                        for event[index] in Show.events : EventRow {
+                            event: event;
+                            index: index;
+                            next: Show.next-event;
+                            has-keys: event-keys.has-focus && index == root.event-row;
+
+                            clicked => {
+                                Do.act(Action.go-to-event, index);
+                            }
+                        }
+                    }
+                }
+
+                if Show.events.length == 0 : MaterialText {
+                    text: "Nobody came or left.";
+                    color: Theme.quiet;
+                    horizontal-alignment: TextHorizontalAlignment.center;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+            }
+        }
+    }
+
+    callback searched(text: string);
+}

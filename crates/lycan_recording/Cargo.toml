@@ -1,0 +1,12 @@
+[package]
+name = "lycan_recording"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+bytemuck.workspace = true
+
+[lints]
+workspace = true

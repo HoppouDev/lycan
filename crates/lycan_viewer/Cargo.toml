@@ -1,0 +1,24 @@
+[package]
+name = "lycan_viewer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+bevy.workspace = true
+bytemuck.workspace = true
+colorous.workspace = true
+half.workspace = true
+icu_normalizer.workspace = true
+jiff.workspace = true
+lycan.workspace = true
+lycan_recording.workspace = true
+lycan_window.workspace = true
+rayon.workspace = true
+slint.workspace = true
+trash.workspace = true
+unicode-width.workspace = true
+
+[lints]
+workspace = true

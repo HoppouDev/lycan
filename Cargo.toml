@@ -1,0 +1,89 @@
+[workspace]
+members = ["crates/*"]
+# Keeps `cargo run` short.
+default-members = ["crates/lycan_viewer"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# mat needs this release.
+rust-version = "1.100.0"
+
+[workspace.dependencies]
+# The viewer draws 3D meshes and lines into pictures, which Slint shows in its window.
+bevy = { version = "0.20.1", default-features = false, features = [
+    "async_executor",
+    "bevy_anti_alias",
+    "bevy_gizmos_render",
+    "bevy_log",
+    "bevy_pbr",
+    "bevy_settings",
+    "multi_threaded",
+    "pan_orbit_camera",
+    "png",
+    "std",
+] }
+bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
+colorous = "1.0.16"
+glam = { version = "0.34.4", default-features = false, features = ["bytemuck", "i32", "std"] }
+half = { version = "2.7.1", features = ["bytemuck"] }
+icu_normalizer = "2.4.0"
+# Knows the time zone of the computer, which the standard library does not.
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+lycan = { path = "crates/lycan" }
+lycan_recording = { path = "crates/lycan_recording" }
+lycan_window = { path = "crates/lycan_window" }
+# The default feature disassembles code, which nothing here does.
+mat = { git = "https://github.com/HoppouDev/mat.git", default-features = false }
+rayon = "1.12.0"
+# Slint only shares pictures with Bevy while both use the same version of wgpu, and may change how in
+# each release.
+slint = { version = "~1.19.1", default-features = false, features = [
+    "accessibility",
+    "backend-winit",
+    "compat-1-18",
+    "renderer-femtovg-wgpu",
+    "std",
+    "unstable-wgpu-30",
+] }
+slint-build = "~1.19.1"
+# Is unmaintained since 5.4.2, but small, and the only crate that just moves files to the trash.
+trash = { version = "5.4.2", default-features = false, features = ["freedesktop", "jiff"] }
+unicode-width = "0.2.2"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+# Code
+too_many_lines = "warn"
+wildcard_imports = "warn"
+# Ownership and borrowing
+needless_pass_by_value = "warn"
+trivially_copy_pass_by_ref = "warn"
+clone_on_ref_ptr = "warn"
+redundant_clone = "warn"
+# Errors and panics
+unwrap_used = "warn"
+# Types and names
+module_name_repetitions = "warn"
+fn_params_excessive_bools = "warn"
+# unsafe
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+# Performance
+assigning_clones = "warn"
+format_push_string = "warn"
+# Tests
+redundant_test_prefix = "warn"
+# Comments
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+doc_paragraphs_missing_punctuation = "warn"
+# Lint exceptions
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"

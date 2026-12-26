@@ -1,0 +1,84 @@
+import { MaterialText, MaterialTypography } from "@material";
+import { Show } from "../data.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+
+// Explains the colors of the voxels, and how long a round number of meters is.
+export component Legend inherits Card {
+    in property <bool> has-scale: true;
+
+    height: 28px;
+    radius: 14px;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+
+        if Show.hottest != "" : MaterialText {
+            text: "Time spent";
+            style: MaterialTypography.body_small;
+            color: Theme.quiet;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        MaterialText {
+            text: Show.coldest;
+            style: MaterialTypography.body_small;
+            color: Theme.text;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        if Show.hottest != "" : VerticalLayout {
+            alignment: LayoutAlignment.center;
+
+            HorizontalLayout {
+                for shade in Show.heat : Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    background: shade;
+                }
+            }
+        }
+
+        if Show.hottest != "" : MaterialText {
+            text: Show.hottest;
+            style: MaterialTypography.body_small;
+            color: Theme.text;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        if root.has-scale && Show.scale-text != "" : HorizontalLayout {
+            padding-left: 16px;
+            spacing: 8px;
+
+            // Has its ends at the exact distance.
+            VerticalLayout {
+                alignment: LayoutAlignment.center;
+
+                Rectangle {
+                    width: Show.scale-width;
+                    height: 8px;
+
+                    Rectangle {
+                        height: 2px;
+                        background: Theme.text;
+                    }
+
+                    for side in [0, 1] : Rectangle {
+                        x: side * (parent.width - self.width);
+                        width: 2px;
+                        background: Theme.text;
+                    }
+                }
+            }
+
+            MaterialText {
+                text: Show.scale-text;
+                style: MaterialTypography.body_small;
+                color: Theme.text;
+                vertical-alignment: TextVerticalAlignment.center;
+            }
+        }
+    }
+}

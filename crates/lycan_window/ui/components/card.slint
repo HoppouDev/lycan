@@ -1,0 +1,29 @@
+import { Theme } from "../theme.slint";
+
+// Is a pane of frosted glass that floats on the view, and slides in from above or below.
+export component Card inherits Rectangle {
+    in property <bool> is-shown: true;
+    in property <length> radius: 20px;
+
+    // Is 1 when the card is there completely.
+    out property <float> presence: root.is-shown ? 1 : 0;
+
+    animate presence { duration: Theme.slide-time; easing: cubic-bezier(0.2, 0, 0, 1); }
+
+    visible: root.presence > 0;
+    opacity: root.presence;
+    border-radius: root.radius;
+    border-width: 1px;
+    border-color: Theme.edge;
+    background: Theme.glass;
+    backdrop-blur: 18px;
+
+    // The view behind the glass must not react to the mouse.
+    TouchArea {
+        scroll-event(event) => {
+            accept
+        }
+    }
+
+    @children
+}
