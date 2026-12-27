@@ -19,8 +19,8 @@ use bevy::render::view::ViewTarget;
 
 use super::{Rays, Rest};
 
-/// Is exact enough to add hundreds of frames.
-const SUM_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
+/// Is exact enough to add the few frames that `STILL` in `camera.rs` allows.
+const SUM_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 /// Has the sum of all frames since a view rests.
 #[derive(Component, Debug)]
