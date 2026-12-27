@@ -237,7 +237,7 @@ pub(super) fn prepare(
             nodes: textures.nodes.id(),
             build: textures.build,
         };
-        let mut turn = 0;
+        let (mut turn, mut place) = (0, 0);
         match layer {
             Some(mut layer) if layer.size == size => {
                 if layer.shown.seen != shown.seen {
@@ -247,6 +247,11 @@ pub(super) fn prepare(
                     (layer.shown, layer.frames) = (shown, 0);
                 }
                 (rays.frame, turn) = (layer.frames, layer.turn);
+                // The same voxels look the same again, whatever the map did meanwhile.
+                place = match layer.frames <= rest.voxel_frames {
+                    true => layer.frames,
+                    false => layer.turn,
+                };
             }
             _ => drop(
                 commands
@@ -254,7 +259,7 @@ pub(super) fn prepare(
                     .insert(Layer::new(&device, size, shown)),
             ),
         }
-        rays.aside = spread(turn);
+        rays.aside = spread(place);
         // The first frame only shows the map at once, so the second one replaces it.
         // While something moves, old frames must not count for too long.
         let most = if rest.is_live { BLENDED } else { u32::MAX };
@@ -262,7 +267,7 @@ pub(super) fn prepare(
         for (entity, mut jitter) in &mut maps {
             // Both parts of the picture look at the same place in each pixel.
             if backdrop.is_some_and(|backdrop| backdrop.camera == entity.id()) {
-                jitter.offset = shake(turn, view.clip_from_view);
+                jitter.offset = shake(place, view.clip_from_view);
             }
         }
     }

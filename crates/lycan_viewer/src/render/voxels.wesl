@@ -460,7 +460,12 @@ fn blend_map(in: FullscreenVertexOutput) -> Surface {
 
 /// Puts light in front of the picture of the map.
 fn over_map(light: vec4<f32>, pixel: vec2<i32>) -> vec4<f32> {
-    return light + (1.0 - light.a) * textureLoad(backdrop, pixel, 0);
+    return light + (1.0 - light.a) * textureLoad(backdrop, on_backdrop(pixel), 0);
+}
+
+/// Returns the nearest pixel that the picture of the map has, which is a single one without a map.
+fn on_backdrop(pixel: vec2<i32>) -> vec2<i32> {
+    return min(pixel, vec2<i32>(textureDimensions(backdrop)) - 1);
 }
 
 /// Draws the surface into the layer.
@@ -485,7 +490,7 @@ fn surface(in: FullscreenVertexOutput) -> Surface {
 
 /// Returns the depth of the surface or of the map, whichever is nearer.
 fn solid_depth(pixel: vec2<i32>) -> f32 {
-    return max(textureLoad(layer_depth, pixel, 0), textureLoad(backdrop_depth, pixel, 0));
+    return max(textureLoad(layer_depth, pixel, 0), textureLoad(backdrop_depth, on_backdrop(pixel), 0));
 }
 
 /// Shows the surface where no figure is in front of it.
@@ -607,7 +612,7 @@ fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 fn show_fog(in: FullscreenVertexOutput) -> Surface {
     let pixel = vec2<i32>(in.position.xy);
     let depth = textureLoad(figures, pixel, 0);
-    let behind = textureLoad(backdrop_depth, pixel, 0);
+    let behind = textureLoad(backdrop_depth, on_backdrop(pixel), 0);
     if depth > 0.0 && depth >= behind {
         return Surface(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
     }

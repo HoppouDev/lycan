@@ -100,8 +100,10 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 These need a graphics card, and draw into pictures that nobody sees:
 
 ```sh
-cargo test --release -p lycan_viewer tests:: -- --ignored
+cargo test --release -p lycan_viewer tests:: -- --ignored --test-threads=1
 ```
+
+Several at once make shaders so late that a view can rest before someone's figure is there.
 
 Tests must not read or change the settings of the user, so only `run` in `lib.rs` may open `Store`.
 
