@@ -278,9 +278,10 @@ impl Film {
 
     /// Returns what the server knows, with the ids of players.
     fn place(&mut self, server: &Server, samples: &[Sample]) -> Place {
+        // Writing into memory can't fail.
+        let ids = self.tape.ids(samples).unwrap_or_default();
         let guests = server.connections.iter().filter_map(|connection| {
-            let sample = samples.get(connection.player?)?;
-            let player = self.tape.player(&sample.name).ok()?;
+            let player = *ids.get(connection.player?)?;
             let guest = Guest {
                 ping: connection.ping,
                 joined: connection.joined.as_millis() as u64,

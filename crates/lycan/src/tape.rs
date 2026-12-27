@@ -51,12 +51,13 @@ impl<W: Write> Tape<W> {
             players: samples.len() as u32,
             map: self.maps.id(&first.scene)? as u32,
         };
+        let ids = self.ids(samples)?;
         self.buffer.clear();
         self.buffer.extend_from_slice(bytes_of(&capture));
-        for sample in samples {
+        for (sample, id) in samples.iter().zip(ids) {
             let [x, y, z] = sample.position.to_array();
             let entry = Entry {
-                player: self.players.id(&sample.name)? as i32,
+                player: id as i32,
                 x,
                 y,
                 z,
@@ -77,6 +78,28 @@ impl<W: Write> Tape<W> {
     /// Fails when the name can't be written, which can't happen in memory.
     pub fn player(&mut self, name: &str) -> io::Result<usize> {
         self.players.id(name)
+    }
+
+    /// Returns the ids of everyone at one moment, which all differ.
+    ///
+    /// People can have the same name, and then all but the first get a number behind it.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a name can't be written, which can't happen in memory.
+    pub fn ids(&mut self, samples: &[Sample]) -> io::Result<Vec<usize>> {
+        // shortcut: whoever is first can change when one of them leaves, use Steam ids to prevent it.
+        let mut ids = Vec::with_capacity(samples.len());
+        for sample in samples {
+            let mut id = self.players.id(&sample.name)?;
+            let mut number = 1;
+            while ids.contains(&id) {
+                number += 1;
+                id = self.players.id(&format!("{} ({number})", sample.name))?;
+            }
+            ids.push(id);
+        }
+        Ok(ids)
     }
 
     /// Describes how the recording is going.
@@ -208,6 +231,21 @@ mod tests {
         assert_eq!(maps, [0, 0, 1]);
         assert_eq!(recording.players.file, b"me\nyou\nnew\n");
         assert_eq!(recording.maps.file, b"pond\ncity\n");
+    }
+
+    #[test]
+    fn people_with_the_same_name_have_ids_of_their_own() {
+        let mut tape = recording();
+        let samples = ["me", "Alex", "Alex", "Alex (2)", "me"].map(|name| sample(name, "pond"));
+        assert_eq!(tape.ids(&samples).unwrap(), [0, 1, 2, 3, 4]);
+        assert_eq!(tape.ids(&samples).unwrap(), [0, 1, 2, 3, 4]);
+        assert_eq!(
+            tape.names(),
+            ["me", "Alex", "Alex (2)", "Alex (2) (2)", "me (2)"]
+        );
+        tape.add(Duration::ZERO, &samples).unwrap();
+        let players: Vec<i32> = tape.take()[1..].iter().map(|entry| entry.player).collect();
+        assert_eq!(players, [0, 1, 2, 3, 4]);
     }
 
     #[test]
