@@ -196,9 +196,14 @@ pub(crate) fn go_on(
             move |captured: On<ScreenshotCaptured>,
                   mut commands: Commands,
                   mut images: ResMut<Assets<Image>>,
+                  painters: Query<(), With<Painter>>,
                   saved: Res<Saved>,
                   mut status: ResMut<Status>,
                   wake: Option<Res<Wake>>| {
+                // It may have been canceled while the picture was on its way.
+                if !painters.contains(entity) {
+                    return;
+                }
                 commands.entity(entity).despawn();
                 images.remove(&image);
                 *status = Status::Working("Saving the picture".to_owned());
