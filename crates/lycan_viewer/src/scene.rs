@@ -14,7 +14,7 @@ use bevy::render::render_resource::PollType;
 use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
 
-use crate::camera::{EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE, Stir, View};
+use crate::camera::{EYES, FOLLOW_DISTANCE, Motion, Move, Pilot, SIDE, Stir, View};
 use crate::map::Land;
 use crate::people::Crowd;
 use crate::playback::Playback;
@@ -146,6 +146,15 @@ impl Scene {
         self.measure(frames, |scene| {
             scene.stage.world().resource_mut::<Stir>().0 = true;
         })
+    }
+
+    /// Draws frames in which only the map moves, and returns how long they took.
+    pub fn move_map(&mut self, frames: u32) -> Duration {
+        self.settle();
+        self.stage.world().resource_mut::<Motion>().has_focus = true;
+        let taken = self.measure(frames, |_| ());
+        self.stage.world().resource_mut::<Motion>().has_focus = false;
+        taken
     }
 
     /// Stops the camera and draws until nothing changes any more, and returns how long the voxels

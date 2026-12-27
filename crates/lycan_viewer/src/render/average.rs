@@ -36,6 +36,9 @@ pub(super) struct Pass {
     enlarge: CachedRenderPipelineId,
     add: CachedRenderPipelineId,
     show: CachedRenderPipelineId,
+    /// Is for a frame together with the sum.
+    both_layout: BindGroupLayoutDescriptor,
+    follow: CachedRenderPipelineId,
 }
 
 /// Creates the pipelines.
@@ -45,15 +48,17 @@ pub(super) fn prepare(
     fullscreen: Res<FullscreenShader>,
     cache: Res<PipelineCache>,
 ) {
+    let picture = texture_2d(TextureSampleType::Float { filterable: false });
     let layout = BindGroupLayoutDescriptor::new(
         "average",
-        &BindGroupLayoutEntries::single(
-            ShaderStages::FRAGMENT,
-            texture_2d(TextureSampleType::Float { filterable: false }),
-        ),
+        &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, picture),
+    );
+    let both_layout = BindGroupLayoutDescriptor::new(
+        "average with sum",
+        &BindGroupLayoutEntries::sequential(ShaderStages::FRAGMENT, (picture, picture)),
     );
     let shader = load_embedded_asset!(assets.as_ref(), "average.wesl");
-    let pipeline = |entry: &'static str, format, blend| {
+    let pipeline = |entry: &'static str, layout: &BindGroupLayoutDescriptor, format, blend| {
         cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some(entry.into()),
             layout: vec![layout.clone()],
@@ -77,17 +82,20 @@ pub(super) fn prepare(
         operation: BlendOperation::Add,
     };
     commands.insert_resource(Pass {
-        enlarge: pipeline("enlarge", TextureFormat::Rgba16Float, None),
+        enlarge: pipeline("enlarge", &layout, TextureFormat::Rgba16Float, None),
         add: pipeline(
             "add",
+            &layout,
             SUM_FORMAT,
             Some(BlendState {
                 color: sum,
                 alpha: sum,
             }),
         ),
-        show: pipeline("show", TextureFormat::Rgba16Float, None),
+        show: pipeline("show", &layout, TextureFormat::Rgba16Float, None),
+        follow: pipeline("follow", &both_layout, TextureFormat::Rgba16Float, None),
         layout,
+        both_layout,
     });
 }
 
@@ -118,6 +126,8 @@ pub(super) fn create_sums(
 }
 
 /// Adds the frame to the sum, and replaces it with the average. A halved frame is only enlarged.
+///
+/// While the map moves, the sum only has the last average.
 pub(super) fn draw(
     view: ViewQuery<(
         &ViewTarget,
@@ -134,20 +144,24 @@ pub(super) fn draw(
     if rest.frame == 0 && halved.is_none() {
         return;
     }
-    let pipelines = [pass.enlarge, pass.add, pass.show];
+    let pipelines = [pass.enlarge, pass.add, pass.show, pass.follow];
     let pipelines = pipelines.map(|pipeline| cache.get_render_pipeline(pipeline));
-    let [Some(enlarge), Some(add), Some(show)] = pipelines else {
+    let [Some(enlarge), Some(add), Some(show), Some(follow)] = pipelines else {
         rest.tell(0);
         return;
     };
+    let clear = LoadOp::Clear(LinearRgba::NONE.into());
     let load = match rest.frame {
-        1 => LoadOp::Clear(LinearRgba::NONE.into()),
+        1 => clear,
         _ => LoadOp::Load,
     };
-    let layout = cache.get_bind_group_layout(&pass.layout);
     let written = target.post_process_write();
     let steps = match halved {
         Some(_) => &[(enlarge, written.source, written.destination, LoadOp::Load)][..],
+        None if rest.is_live && rest.frame > 1 => &[
+            (follow, written.source, written.destination, LoadOp::Load),
+            (add, written.destination, &sum.view, clear),
+        ],
         None => &[
             (add, written.source, &sum.view, load),
             (show, &sum.view, written.destination, LoadOp::Load),
@@ -156,9 +170,19 @@ pub(super) fn draw(
     let recorder = context.diagnostic_recorder();
     let recorder = recorder.as_deref();
     for &(pipeline, from, to, load) in steps {
-        let entries = BindGroupEntries::single(from);
         let device = context.render_device();
-        let group = device.create_bind_group("average", &layout, &entries);
+        let group = match std::ptr::eq(pipeline, follow) {
+            true => device.create_bind_group(
+                "average with sum",
+                &cache.get_bind_group_layout(&pass.both_layout),
+                &BindGroupEntries::sequential((from, &sum.view)),
+            ),
+            false => device.create_bind_group(
+                "average",
+                &cache.get_bind_group_layout(&pass.layout),
+                &BindGroupEntries::single(from),
+            ),
+        };
         let mut drawing = context.begin_tracked_render_pass(RenderPassDescriptor {
             label: Some("average"),
             color_attachments: &[Some(RenderPassColorAttachment {

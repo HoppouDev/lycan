@@ -37,6 +37,8 @@ struct Rays {
     deep: f32,
     /// Is the exposure, the brightness and the saturation of the map.
     film: vec3<f32>,
+    /// Is how much this frame counts in the picture of the map.
+    share: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -51,10 +53,15 @@ struct Rays {
 /// Is the map in this frame, with a depth of 0 where there is nothing.
 @group(0) @binding(8) var map: texture_2d<f32>;
 @group(0) @binding(9) var map_depth: texture_depth_2d;
+/// Is the sky, which covers nothing where it is not shown.
+@group(0) @binding(10) var sky: texture_cube<f32>;
 
 /// Is the picture from the pass before, which has the voxels without people for the last pass.
 @group(1) @binding(0) var layer: texture_2d<f32>;
 @group(1) @binding(1) var layer_depth: texture_depth_2d;
+/// Is the last picture of the map, and where it is.
+@group(1) @binding(2) var backdrop: texture_2d<f32>;
+@group(1) @binding(3) var backdrop_depth: texture_depth_2d;
 
 /// Is the side of a brick in voxels, and of a block in bricks.
 const SIDE: f32 = 8.0;
@@ -416,15 +423,44 @@ fn distance_of(depth: f32) -> f32 {
     return select(NOTHING, view.clip_from_view[3][2] / depth, depth > 0.0);
 }
 
-/// Puts light in front of the map.
-fn over_map(light: vec4<f32>, pixel: vec2<f32>) -> vec4<f32> {
-    let color = textureLoad(map, on_map(vec2<i32>(pixel)), 0);
-    return light + (1.0 - light.a) * vec4<f32>(graded(color.rgb, rays.film) * color.a, color.a);
-}
-
 struct Surface {
     @location(0) color: vec4<f32>,
     @builtin(frag_depth) depth: f32,
+}
+
+/// Returns the final color of the map in this frame, or of the sky where there is none.
+fn map_color(pixel: vec2<i32>) -> vec4<f32> {
+    let at = on_map(pixel);
+    var color = textureLoad(map, at, 0);
+    if color.a == 0.0 {
+        let direction = sight_aside(vec2<f32>(at) + 0.5).ray.direction;
+        // The game has its north where the view has its back, and z points up.
+        color = textureSampleLevel(sky, smooth_sampler, vec3<f32>(direction.x, -direction.z, direction.y), 0.0);
+    }
+    return vec4<f32>(graded(color.rgb, rays.film) * color.a, color.a);
+}
+
+/// Blends this frame of the map into the ones before.
+@fragment
+fn blend_map(in: FullscreenVertexOutput) -> Surface {
+    let pixel = vec2<i32>(in.position.xy);
+    let now = map_color(pixel);
+    var least = now;
+    var highest = now;
+    for (var i = 0; i < 4; i++) {
+        // These are the pixels to both sides, above and below.
+        let near = map_color(pixel + vec2<i32>((i - 1) % 2, (2 - i) % 2));
+        least = min(least, near);
+        highest = max(highest, near);
+    }
+    // What is not around any more has moved away, and would leave a trail.
+    let before = clamp(textureLoad(layer, pixel, 0), least, highest);
+    return Surface(mix(before, now, rays.share), depth_of_map(pixel));
+}
+
+/// Puts light in front of the picture of the map.
+fn over_map(light: vec4<f32>, pixel: vec2<i32>) -> vec4<f32> {
+    return light + (1.0 - light.a) * textureLoad(backdrop, pixel, 0);
 }
 
 /// Draws the surface into the layer.
@@ -437,7 +473,7 @@ fn surface(in: FullscreenVertexOutput) -> Surface {
     let hit = march(sight.ray, start, end, STEP);
     if hit.at == NOTHING {
         // This counts for the average as well, which makes edges smooth.
-        return Surface(over_map(vec4<f32>(0.0), in.position.xy), behind);
+        return Surface(vec4<f32>(0.0), 0.0);
     }
     let at = refine(sight.ray, hit);
     let place = sight.ray.origin + sight.ray.direction * at;
@@ -447,21 +483,25 @@ fn surface(in: FullscreenVertexOutput) -> Surface {
     return Surface(vec4<f32>(lit, 1.0), view.clip_from_view[3][2] / (at * sight.away));
 }
 
+/// Returns the depth of the surface or of the map, whichever is nearer.
+fn solid_depth(pixel: vec2<i32>) -> f32 {
+    return max(textureLoad(layer_depth, pixel, 0), textureLoad(backdrop_depth, pixel, 0));
+}
+
 /// Shows the surface where no figure is in front of it.
 @fragment
 fn show_surface(in: FullscreenVertexOutput) -> Surface {
     let pixel = vec2<i32>(in.position.xy);
-    let lit = textureLoad(layer, pixel, 0);
+    let lit = over_map(textureLoad(layer, pixel, 0), pixel);
     if lit.a == 0.0 {
         discard;
     }
     // At an edge, the last frame may have looked past the surface, but the pixels around it know.
-    var depth = textureLoad(layer_depth, pixel, 0);
+    var depth = solid_depth(pixel);
     if depth == 0.0 {
         let last = vec2<i32>(textureDimensions(layer_depth)) - 1;
         for (var i = 0; i < 9; i++) {
-            let near = clamp(pixel + vec2<i32>(i % 3, i / 3) - 1, vec2<i32>(0), last);
-            depth = max(depth, textureLoad(layer_depth, near, 0));
+            depth = max(depth, solid_depth(clamp(pixel + vec2<i32>(i % 3, i / 3) - 1, vec2<i32>(0), last)));
         }
     }
     // Someone behind the surface shines through, because people often stand in it.
@@ -529,7 +569,7 @@ fn blend_of_4(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 /// Fills the layer where no more rays are needed, and leaves out other pixels.
 @fragment
 fn blend_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return over_map(blend(in, SAME_OF_2, 2), in.position.xy);
+    return blend(in, SAME_OF_2, 2);
 }
 
 /// Returns after which share of a step the rays of this frame look first.
@@ -559,13 +599,7 @@ fn fog_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 /// Draws the fog into the layer, where it is not filled yet.
 @fragment
 fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return over_map(glow_aside(in.position.xy), in.position.xy);
-}
-
-/// Keeps the depth of the map for the last pass, which also draws when the map does not.
-@fragment
-fn keep_depth(in: FullscreenVertexOutput) -> @builtin(frag_depth) f32 {
-    return depth_of_map(vec2<i32>(in.position.xy));
+    return glow_aside(in.position.xy);
 }
 
 /// Shows the fog and the map, which end where a figure is.
@@ -573,13 +607,13 @@ fn keep_depth(in: FullscreenVertexOutput) -> @builtin(frag_depth) f32 {
 fn show_fog(in: FullscreenVertexOutput) -> Surface {
     let pixel = vec2<i32>(in.position.xy);
     let depth = textureLoad(figures, pixel, 0);
-    let behind = textureLoad(layer_depth, pixel, 0);
+    let behind = textureLoad(backdrop_depth, pixel, 0);
     if depth > 0.0 && depth >= behind {
         return Surface(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
     }
     // Someone behind the map shines through, or nobody would know that they are there.
     let cover = select(1.0, COVER, depth > 0.0);
-    return Surface(textureLoad(layer, pixel, 0) * cover, behind);
+    return Surface(over_map(textureLoad(layer, pixel, 0), pixel) * cover, behind);
 }
 
 /// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.
@@ -653,7 +687,7 @@ fn flat(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Nothing is left of a column without any time, whose logarithm would be infinite.
     let level = log2(max(seconds, 1e-9) / rays.scale.x) / rays.scale.y;
     let cover = saturate((level - rays.least) / EDGE);
-    return over_map(vec4<f32>(color_of(level), 1.0) * cover, in.position.xy);
+    return vec4<f32>(color_of(level), 1.0) * cover;
 }
 
 /// Shows the columns behind figures, who stand on them like on a map.
@@ -663,5 +697,5 @@ fn show_flat(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if textureLoad(figures, pixel, 0) > 0.0 {
         discard;
     }
-    return textureLoad(layer, pixel, 0);
+    return over_map(textureLoad(layer, pixel, 0), pixel);
 }

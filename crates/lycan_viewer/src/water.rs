@@ -9,6 +9,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 
 use crate::camera::View;
+use crate::picture::Painter;
 use crate::render::Rest;
 use crate::surface::Surface;
 
@@ -140,17 +141,18 @@ impl Material for Water {
     }
 }
 
-/// Lets water flow and wind blow while the camera moves.
+/// Lets water flow and wind blow while the window has the focus.
 ///
-/// A camera that rests keeps its picture of the map, and averages it over many frames.
+/// Nothing may move while a picture is painted, because it is an average of many frames.
 pub(crate) fn flow(
     time: Res<Time>,
     view: Single<&Rest, With<View>>,
+    painters: Query<(), With<Painter>>,
     mut waters: ResMut<Assets<Water>>,
     mut surfaces: ResMut<Assets<Surface>>,
     mut moment: Local<f32>,
 ) {
-    if !view.is_moved {
+    if !view.is_live || !painters.is_empty() {
         return;
     }
     *moment = (*moment + time.delta_secs()) % LONGEST;
@@ -194,7 +196,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn water_only_flows_while_the_view_moves() {
+    fn water_only_flows_while_the_map_is_live() {
         let mut world = World::new();
         let mut waters = Assets::<Water>::default();
         let water = waters.add(Water::new(&green(), &[Handle::default()]));
@@ -204,8 +206,8 @@ pub(crate) mod tests {
         time.advance_by(Duration::from_secs(2));
         world.insert_resource(time);
         let view = world.spawn((View, Rest::new(1))).id();
-        let mut time_after = |is_moved| {
-            world.get_mut::<Rest>(view).unwrap().is_moved = is_moved;
+        let mut time_after = |is_live| {
+            world.get_mut::<Rest>(view).unwrap().is_live = is_live;
             world.run_system_once(flow).unwrap();
             let waters = world.resource::<Assets<Water>>();
             waters.get(&water).unwrap().look.time

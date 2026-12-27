@@ -11,7 +11,7 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::camera::{Move, Pilot, STILL, Stir, View, is_flat};
+use crate::camera::{Motion, Move, Pilot, STILL, Stir, View, is_flat};
 use crate::map::{Land, MapView};
 use crate::playback::Playback;
 use crate::render::{Look, Rays, Rest};
@@ -603,7 +603,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn the_map_is_not_drawn_again_while_only_people_move() {
+fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     let people: Vec<_> = (0..400)
         .map(|i: u16| [(0, vec3(f32::from(i) * 0.02, 0.0, 0.0))])
         .collect();
@@ -634,4 +634,17 @@ fn the_map_is_not_drawn_again_while_only_people_move() {
         assert!(!is_map_drawn(&mut stage), "it is drawn after step {step}");
     }
     assert!(drawn > 50, "people are only drawn in {drawn} frames");
+
+    stage.world().resource_mut::<Motion>().has_focus = true;
+    for step in 1..100 {
+        stage.update();
+        assert!(is_map_drawn(&mut stage), "it is not drawn in frame {step}");
+    }
+    let mut view = stage.world().query_filtered::<&Rest, With<View>>();
+    let frame = view.single(stage.world()).unwrap().frame;
+    // These frames only count while the voxels are not drawn.
+    assert!(frame > 80, "the voxels are drawn again until frame {frame}");
+    stage.world().resource_mut::<Motion>().has_focus = false;
+    stage.update();
+    assert!(!is_map_drawn(&mut stage), "it goes on without the focus");
 }

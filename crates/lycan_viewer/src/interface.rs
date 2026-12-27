@@ -11,7 +11,7 @@ use bevy::prelude::Message;
 use lycan::control::{Control, State};
 use lycan_window::{Action, Do, MainWindow, Note, Offer as Shown, Show};
 use slint::platform::WindowEvent;
-use slint::winit_030::WinitWindowAccessor;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 use slint::{
     CloseRequestResponse, ComponentHandle, LogicalSize, RenderingState, SharedString, Timer,
     TimerMode, Weak,
@@ -397,6 +397,7 @@ impl Desk {
         }
         let begin = Instant::now();
         let mut stage = self.stage.borrow_mut();
+        note_focus(window.window(), stage.world());
         if stage.update() || stage.has_drawn() {
             self.is_ahead.set(true);
             window.window().request_redraw();
@@ -408,11 +409,9 @@ impl Desk {
     /// Asks for the next frame as soon as it may look different. `begin` is when this one began.
     fn plan(self: &Rc<Self>, window: &MainWindow, stage: &mut Stage, begin: Instant) {
         let window = window.window();
-        let has_focus = window.with_winit_window(|window| window.has_focus());
         let is_awake = stage.is_awake();
         let world = stage.world();
-        let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
-        world.resource_mut::<Motion>().is_calm = is_calm;
+        let is_calm = world.resource::<Motion>().is_calm;
         if is_awake && !is_calm {
             window.request_redraw();
             return;
@@ -458,6 +457,7 @@ impl Desk {
             return;
         }
         let begin = Instant::now();
+        note_focus(window.window(), stage.world());
         let drags = |start: Vec2| self.mouse.get().is_none_or(|at| at.distance(start) > SLIP);
         let is_dragging = self.pressed.get().is_some_and(drags);
         if is_new || !is_ahead {
@@ -469,6 +469,26 @@ impl Desk {
             window.set_view(picture);
         }
     }
+}
+
+/// Draws again once the window gets the focus, because the map only goes on then.
+fn listen_to_focus(window: &MainWindow, desk: &Rc<Desk>) {
+    let desk = Rc::downgrade(desk);
+    window.window().on_winit_window_event(move |window, event| {
+        if let (winit::event::WindowEvent::Focused(true), Some(desk)) = (event, desk.upgrade()) {
+            desk.is_stale.set(true);
+            window.request_redraw();
+        }
+        EventResult::Propagate
+    });
+}
+
+/// Tells the world whether the window has the focus.
+fn note_focus(window: &slint::Window, world: &mut bevy::prelude::World) {
+    let has_focus = window.with_winit_window(|window| window.has_focus());
+    let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
+    let mut motion = world.resource_mut::<Motion>();
+    (motion.is_calm, motion.has_focus) = (is_calm, has_focus == Some(true));
 }
 
 impl Interface {
@@ -496,6 +516,7 @@ impl Interface {
             scale: Cell::default(),
         });
         listen_to_mouse(&window, &desk);
+        listen_to_focus(&window, &desk);
         listen_to_actions(&window, &desk);
         let shared = Rc::clone(&desk);
         window

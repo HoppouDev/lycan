@@ -111,6 +111,9 @@ fn render(criterion: &mut Criterion) {
         group.bench_function("people move, Near", |bencher| {
             bencher.iter_custom(|frames| scene.move_people(frames as u32));
         });
+        group.bench_function("map moves, Near", |bencher| {
+            bencher.iter_custom(|frames| scene.move_map(frames as u32));
+        });
         group.bench_function("until it rests, Near", |bencher| {
             bencher.iter_custom(|times| (0..times).map(|_| scene.rest()).sum());
         });

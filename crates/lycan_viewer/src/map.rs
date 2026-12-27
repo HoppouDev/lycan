@@ -1,6 +1,7 @@
 //! Shows the map of the game, which has a camera and a picture of its own.
 //!
-//! The map stands still, so its picture is kept together with that of the voxels in `render/layer.rs`.
+//! `render/layer.rs` keeps the last picture of it, because the map only moves while the window has the
+//! focus.
 
 use std::f32::consts::FRAC_PI_2;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -171,6 +172,7 @@ pub(crate) struct Land {
     /// Is how many more frames it counts up, because not everything arrives at once.
     fresh: u32,
     light: Light,
+    sky: Option<Handle<Image>>,
 }
 
 impl Land {
@@ -257,6 +259,8 @@ pub(crate) struct Backdrop {
     pub(crate) camera: Entity,
     /// Changes whenever the map looks different, and is 0 without one.
     pub(crate) version: u32,
+    /// Is the texture of the sky, if it is shown.
+    pub(crate) sky: Option<AssetId<Image>>,
 }
 
 /// Is a copy of a projection, with which two cameras see exactly the same.
@@ -303,6 +307,8 @@ struct Ready {
     low: Vec3,
     high: Vec3,
     light: Light,
+    /// Is the number of the texture of the sky.
+    sky: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -374,9 +380,11 @@ pub(crate) fn add_camera(
             ChildOf(view),
         ))
         .id();
-    commands
-        .entity(view)
-        .insert(Backdrop { camera, version: 0 });
+    commands.entity(view).insert(Backdrop {
+        camera,
+        version: 0,
+        sky: None,
+    });
 }
 
 /// Returns a picture without any pixels in memory.
@@ -539,6 +547,7 @@ fn receive(
     }
     (land.low, land.high) = (ready.low, ready.high);
     land.light = ready.light;
+    land.sky = ready.sky.map(|sky| images_[sky].clone());
     (land.root, land.outside) = (Some(root), Some(outside));
     (land.version, land.fresh) = (1, FRESH);
 }
@@ -648,9 +657,16 @@ fn aim(
             commands.entity(entity).remove::<OcclusionCulling>();
         }
         // The map from above has no place for a camera to be in.
-        let is_inside = clip.w_axis.w == 0.0
+        let has_perspective = clip.w_axis.w == 0.0;
+        let is_inside = has_perspective
             && place.translation.cmpge(land.low).all()
             && place.translation.cmple(land.high).all();
+        // A map that is cut open would look odd in front of a sky.
+        let has_sky = is_inside || has_perspective && !settings.cuts_trees;
+        let sky = land.sky.as_ref().filter(|_| has_sky).map(Handle::id);
+        if backdrop.sky != sky {
+            backdrop.sky = sky;
+        }
         // shortcut: all views share this, until two of them look from different places at once.
         // A camera that rests needs it too when the setting changes.
         if camera.is_active || settings.is_changed() {
@@ -703,6 +719,7 @@ impl Ready {
             low: vec3(low.x, low.z, -high.y) * METERS,
             high: vec3(high.x, high.z, -low.y) * METERS,
             light: map.light,
+            sky: map.sky,
             images: map.textures.into_iter().map(image).collect(),
             shapes: map
                 .shapes
@@ -892,6 +909,7 @@ pub(crate) mod tests {
                 low: Vec3::splat(-10.0),
                 high: Vec3::splat(10.0),
                 light: Light::default(),
+                sky: None,
             };
             let (sender, news) = mpsc::channel();
             sender.send(Ok(Box::new(ready))).unwrap();

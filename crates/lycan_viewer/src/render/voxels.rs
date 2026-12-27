@@ -12,22 +12,24 @@ use bevy::render::RenderApp;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex, ExtractComponent};
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{
-    sampler, storage_buffer_read_only_sized, texture_2d, texture_3d, texture_depth_2d,
-    uniform_buffer,
+    sampler, storage_buffer_read_only_sized, texture_2d, texture_3d, texture_cube,
+    texture_depth_2d, uniform_buffer,
 };
 use bevy::render::render_resource::{
     BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
     BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState, ColorWrites,
-    CompareFunction, DepthBiasState, DepthStencilState, FilterMode, FragmentState, LoadOp,
-    Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment,
+    CompareFunction, DepthBiasState, DepthStencilState, Extent3d, FilterMode, FragmentState,
+    LoadOp, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment,
     RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
     SamplerDescriptor, ShaderStages, ShaderType, StencilState, StoreOp, TextureDataOrder,
     TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-    TextureView, TextureViewDescriptor,
+    TextureView, TextureViewDescriptor, TextureViewDimension,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::sync_world::MainEntity;
+use bevy::render::texture::GpuImage;
 use bevy::render::view::{
     ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms,
 };
@@ -83,6 +85,8 @@ pub(crate) struct Rays {
     pub(crate) scale: Vec2,
     pub(crate) deep: f32,
     pub(crate) film: Vec3,
+    /// Is only known to the render world too.
+    pub(crate) share: f32,
 }
 
 /// Has what both looks need for each frame.
@@ -91,8 +95,8 @@ pub(super) struct Pass {
     layout: BindGroupLayoutDescriptor,
     /// Is for the picture from the pass before.
     before_layout: BindGroupLayoutDescriptor,
-    /// Is for a picture together with its depth.
-    solid_layout: BindGroupLayoutDescriptor,
+    /// Is for the finished pictures of voxels and map with their depths.
+    finished_layout: BindGroupLayoutDescriptor,
     surface: CachedRenderPipelineId,
     /// Draws fog for every fourth pixel in both directions.
     fog_of_4: CachedRenderPipelineId,
@@ -100,8 +104,8 @@ pub(super) struct Pass {
     fog_of_2: [CachedRenderPipelineId; 2],
     /// Fill all pixels in the same way.
     fog: [CachedRenderPipelineId; 2],
-    /// Keeps where the map is, which the fog itself has no place for.
-    keep_depth: CachedRenderPipelineId,
+    /// Adds a frame to the picture of the map.
+    blend_map: CachedRenderPipelineId,
     show_surface: CachedRenderPipelineId,
     show_fog: CachedRenderPipelineId,
     /// Draws columns, and shows them.
@@ -110,6 +114,7 @@ pub(super) struct Pass {
     viridis: TextureView,
     /// Stand for a map where there is none.
     no_map: [TextureView; 2],
+    no_sky: TextureView,
 }
 
 /// Creates the pipelines.
@@ -121,7 +126,7 @@ pub(super) fn prepare(
     fullscreen: Res<FullscreenShader>,
     cache: Res<PipelineCache>,
 ) {
-    let [layout, before_layout, solid_layout] = create_layouts();
+    let [layout, before_layout, finished_layout] = create_layouts();
     let shader = load_embedded_asset!(assets.as_ref(), "voxels.wesl");
     let pipeline = |entry: &'static str, groups, blend, depth_stencil| {
         cache.queue_render_pipeline(RenderPipelineDescriptor {
@@ -131,14 +136,11 @@ pub(super) fn prepare(
             fragment: Some(FragmentState {
                 shader: shader.clone(),
                 entry_point: Some(entry.into()),
-                targets: match entry {
-                    "keep_depth" => vec![],
-                    _ => vec![Some(ColorTargetState {
-                        format: TextureFormat::Rgba16Float,
-                        blend,
-                        write_mask: ColorWrites::ALL,
-                    })],
-                },
+                targets: vec![Some(ColorTargetState {
+                    format: TextureFormat::Rgba16Float,
+                    blend,
+                    write_mask: ColorWrites::ALL,
+                })],
                 ..default()
             }),
             depth_stencil,
@@ -182,16 +184,16 @@ pub(super) fn prepare(
             pipeline("blend_of_2", after(&before_layout), average, any.clone()),
             pipeline("fog", alone(), average, unfilled),
         ],
-        show_surface: pipeline("show_surface", after(&solid_layout), over, nearest),
-        keep_depth: pipeline("keep_depth", alone(), None, any.clone()),
-        show_fog: pipeline("show_fog", after(&solid_layout), over, any),
+        show_surface: pipeline("show_surface", after(&finished_layout), over, nearest),
+        blend_map: pipeline("blend_map", after(&before_layout), None, any.clone()),
+        show_fog: pipeline("show_fog", after(&finished_layout), over, any),
         flat: [
             pipeline("flat", alone(), average, None),
-            pipeline("show_flat", after(&before_layout), over, None),
+            pipeline("show_flat", after(&finished_layout), over, None),
         ],
         layout,
         before_layout,
-        solid_layout,
+        finished_layout,
         sampler: device.create_sampler(&SamplerDescriptor {
             mag_filter: FilterMode::Linear,
             min_filter: FilterMode::Linear,
@@ -199,11 +201,16 @@ pub(super) fn prepare(
         }),
         viridis: create_viridis(&device, &queue),
         no_map: [TextureFormat::Rgba16Float, CORE_3D_DEPTH_FORMAT]
-            .map(|format| create_empty(&device, format)),
+            .map(|format| create_empty(&device, format, TextureViewDimension::D2)),
+        no_sky: create_empty(
+            &device,
+            TextureFormat::Rgba16Float,
+            TextureViewDimension::Cube,
+        ),
     });
 }
 
-/// Returns what a pass needs: the voxels, a picture, and a picture with its depth.
+/// Returns what a pass needs: the voxels, a picture, and all that is finished.
 fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
     let filterable = TextureSampleType::Float { filterable: true };
     let layout = BindGroupLayoutDescriptor::new(
@@ -221,6 +228,7 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
                 texture_2d(filterable),
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_depth_2d(),
+                texture_cube(filterable),
             ),
         ),
     );
@@ -229,19 +237,32 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
         "picture before",
         &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, picture),
     );
-    let solid_layout = BindGroupLayoutDescriptor::new(
-        "surface before",
-        &BindGroupLayoutEntries::sequential(ShaderStages::FRAGMENT, (picture, texture_depth_2d())),
+    let finished_layout = BindGroupLayoutDescriptor::new(
+        "finished pictures",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (picture, texture_depth_2d(), picture, texture_depth_2d()),
+        ),
     );
-    [layout, before_layout, solid_layout]
+    [layout, before_layout, finished_layout]
 }
 
-/// Creates a texture with a single pixel, which stands for nothing.
-fn create_empty(device: &RenderDevice, format: TextureFormat) -> TextureView {
+/// Creates a texture with a single pixel on each side, which stands for nothing.
+fn create_empty(
+    device: &RenderDevice,
+    format: TextureFormat,
+    dimension: TextureViewDimension,
+) -> TextureView {
     // The graphics card fills new textures with zeros.
     let texture = device.create_texture(&TextureDescriptor {
-        label: Some("no map"),
-        size: UVec2::ONE.to_extents(),
+        label: Some("nothing"),
+        size: Extent3d {
+            depth_or_array_layers: match dimension {
+                TextureViewDimension::Cube => 6,
+                _ => 1,
+            },
+            ..default()
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
@@ -249,7 +270,10 @@ fn create_empty(device: &RenderDevice, format: TextureFormat) -> TextureView {
         usage: TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
-    texture.create_view(&TextureViewDescriptor::default())
+    texture.create_view(&TextureViewDescriptor {
+        dimension: Some(dimension),
+        ..default()
+    })
 }
 
 /// Creates a texture that has all colors in a row.
@@ -282,7 +306,7 @@ struct Pipelines<'a> {
     alone: &'a RenderPipeline,
     fog_of_2: [&'a RenderPipeline; 2],
     fog: [&'a RenderPipeline; 2],
-    keep_depth: &'a RenderPipeline,
+    blend_map: &'a RenderPipeline,
     show: &'a RenderPipeline,
 }
 
@@ -299,9 +323,23 @@ impl Pass {
             alone: find(alone)?,
             fog_of_2: [find(self.fog_of_2[0])?, find(self.fog_of_2[1])?],
             fog: [find(self.fog[0])?, find(self.fog[1])?],
-            keep_depth: find(self.keep_depth)?,
+            blend_map: find(self.blend_map)?,
             show: find(show)?,
         })
+    }
+
+    /// Returns the pictures of voxels and map for the last pass.
+    fn finish(&self, device: &RenderDevice, cache: &PipelineCache, layer: &Layer) -> BindGroup {
+        let [map, map_depth] = match layer.has_map() {
+            true => [layer.maps()[0], &layer.map_depth],
+            // An old picture may still be there.
+            false => self.no_map.each_ref(),
+        };
+        device.create_bind_group(
+            "finished pictures",
+            &cache.get_bind_group_layout(&self.finished_layout),
+            &BindGroupEntries::sequential((&layer.color, &layer.depth, map, map_depth)),
+        )
     }
 }
 
@@ -313,7 +351,7 @@ struct Stroke<'a> {
     pipelines: &'a [&'a RenderPipeline],
     /// Has what the pass before drew.
     before: Option<&'a BindGroup>,
-    onto: Option<RenderPassColorAttachment<'a>>,
+    onto: RenderPassColorAttachment<'a>,
     depth: Option<RenderPassDepthStencilAttachment<'a>>,
     size: UVec2,
     /// Is how much the pass counts, if it adds to an average.
@@ -326,7 +364,7 @@ fn paint(context: &mut RenderContext, group: (&BindGroup, [u32; 2]), stroke: Str
     let recorder = recorder.as_deref();
     let mut drawing = context.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some(stroke.name),
-        color_attachments: stroke.onto.is_some().then_some(stroke.onto).as_slice(),
+        color_attachments: &[Some(stroke.onto)],
         depth_stencil_attachment: stroke.depth,
         timestamp_writes: None,
         occlusion_query_set: None,
@@ -395,7 +433,7 @@ fn draw_fog(
         name: "coarse",
         pipelines: &[pipelines.alone],
         before: None,
-        onto: Some(onto(&layer.coarse[1], true)),
+        onto: onto(&layer.coarse[1], true),
         depth: None,
         size: half(size),
         share: 1.0,
@@ -405,7 +443,7 @@ fn draw_fog(
         name: "coarse",
         pipelines: &pipelines.fog_of_2,
         before: Some(before[0]),
-        onto: Some(onto(&layer.coarse[0], true)),
+        onto: onto(&layer.coarse[0], true),
         depth: Some(cleared(&layer.coarse_depth, 1.0)),
         size,
         share: 1.0,
@@ -418,16 +456,31 @@ fn draw_fog(
         ..last
     };
     paint(context, group, third);
-    let depth = Stroke {
+}
+
+/// Adds a frame to the picture of the voxels.
+fn draw_layer(
+    context: &mut RenderContext,
+    group: (&BindGroup, [u32; 2]),
+    layer: &Layer,
+    pipelines: &Pipelines,
+    before: [&BindGroup; 2],
+    look: Look,
+) {
+    let stroke = Stroke {
         name: "layer",
-        pipelines: &[pipelines.keep_depth],
+        pipelines: &[pipelines.alone],
         before: None,
-        onto: None,
-        depth: Some(cleared(&layer.depth, 0.0)),
+        onto: onto(&layer.color, layer.frames == 0),
+        depth: (look == Look::Surface).then(|| cleared(&layer.depth, 0.0)),
         size: layer.pixels(),
-        share: 1.0,
+        // The first frame only shows the voxels at once, so the second one replaces it.
+        share: 1.0 / layer.frames.max(1) as f32,
     };
-    paint(context, group, depth);
+    match look {
+        Look::Fog => draw_fog(context, group, layer, pipelines, before, stroke),
+        Look::Surface | Look::Flat => paint(context, group, stroke),
+    }
 }
 
 /// Draws the voxels for a camera, and sends rays only when they would find something new.
@@ -453,13 +506,13 @@ pub(super) fn draw(
     cache: Res<PipelineCache>,
     views: Res<ViewUniforms>,
     rays: Res<ComponentUniforms<Rays>>,
+    images: Res<RenderAssets<GpuImage>>,
     mut context: RenderContext,
 ) {
     let (Some(pass), Some(textures)) = (pass, textures) else {
         return;
     };
     let (target, depth, prepass, view, index, look, rest, mut layer, backdrop) = view.into_inner();
-    let is_solid = *look == Look::Surface;
     let Some(pipelines) = pass.find(&cache, *look) else {
         rest.tell(0);
         return;
@@ -470,9 +523,11 @@ pub(super) fn draw(
         // It has no water, so that whoever is in the water can be seen.
         Some([target.main_texture_view(), depth.depth_only_view()?])
     });
-    let is_drawn = map.is_some() || !layer.has_map();
     let map = map.filter(|_| layer.has_map());
+    let has_new_map = map.is_some();
     let [map, map_depth] = map.unwrap_or(pass.no_map.each_ref());
+    let sky = layer.sky().and_then(|sky| images.get(sky));
+    let sky = sky.map_or(&pass.no_sky, |sky| &sky.texture_view);
     let group = || -> Option<BindGroup> {
         Some(device.create_bind_group(
             "voxels",
@@ -488,6 +543,7 @@ pub(super) fn draw(
                 &pass.viridis,
                 map,
                 map_depth,
+                sky,
             )),
         ))
     };
@@ -502,49 +558,44 @@ pub(super) fn draw(
         )
     };
     let [from_2, from_4] = layer.coarse.each_ref().map(before);
-    let finished = match look {
-        Look::Surface | Look::Fog => device.create_bind_group(
-            "surface before",
-            &cache.get_bind_group_layout(&pass.solid_layout),
-            &BindGroupEntries::sequential((&layer.color, &layer.depth)),
-        ),
-        Look::Flat => before(&layer.color),
-    };
+    let last_map = before(layer.maps()[0]);
     let group = (&group, [view.offset, index.index()]);
 
     let size = layer.pixels();
+    if has_new_map {
+        let stroke = Stroke {
+            name: "map",
+            pipelines: &[pipelines.blend_map],
+            before: Some(&last_map),
+            onto: onto(layer.maps()[1], true),
+            depth: Some(cleared(&layer.map_depth, 0.0)),
+            size,
+            share: 1.0,
+        };
+        paint(&mut context, group, stroke);
+    }
+    let is_drawn = has_new_map || !layer.has_map();
     // Without the picture of the map, this frame would have to be drawn again.
     if layer.frames <= rest.voxel_frames && is_drawn {
-        let last = Stroke {
-            name: "layer",
-            pipelines: &[pipelines.alone],
-            before: None,
-            onto: Some(onto(&layer.color, layer.frames == 0)),
-            depth: is_solid.then(|| cleared(&layer.depth, 0.0)),
-            size,
-            // The first frame only shows the voxels at once, so the second one replaces it.
-            share: 1.0 / layer.frames.max(1) as f32,
-        };
-        match look {
-            Look::Fog => {
-                let before = [&from_4, &from_2];
-                draw_fog(&mut context, group, &layer, &pipelines, before, last);
-            }
-            Look::Surface | Look::Flat => paint(&mut context, group, last),
-        }
+        let before = [&from_4, &from_2];
+        draw_layer(&mut context, group, &layer, &pipelines, before, *look);
         layer.frames += 1;
-        // Parts of the map are missing until all of its shaders are ready.
-        if layer.has_map() && cache.waiting_pipelines().next().is_some() {
-            layer.frames = 0;
-        }
+    }
+    if is_drawn {
+        layer.go_on();
+    }
+    // Parts of the map are missing until all of its shaders are ready.
+    if has_new_map && cache.waiting_pipelines().next().is_some() {
+        layer.start_over();
     }
     rest.tell(layer.frames);
 
+    let finished = pass.finish(context.render_device(), &cache, &layer);
     let stroke = Stroke {
         name: "voxels",
         pipelines: &[pipelines.show],
         before: Some(&finished),
-        onto: Some(target.get_color_attachment()),
+        onto: target.get_color_attachment(),
         depth: (*look != Look::Flat).then(|| depth.get_attachment(StoreOp::Store)),
         size,
         share: 1.0,

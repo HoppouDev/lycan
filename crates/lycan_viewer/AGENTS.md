@@ -8,7 +8,7 @@ The look of the window is in [lycan_window](../lycan_window/AGENTS.md).
 ## How it works
 
 Slint owns the window, the keyboard and the mouse, and Bevy draws the 3D view into a picture that Slint shows behind its cards.
-Both run in one thread, and Bevy only goes on when something changed.
+Both run in one thread, and Bevy only goes on when something changed or the map moves.
 
 1. A key or button becomes an `Action`, which `interface.rs` handles itself or hands on to `act.rs`.
 2. `act.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
@@ -19,9 +19,12 @@ The running game is a recording in memory that is replaced about twice a second,
 Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
 Use `Opened::captures` for where people are, and `Opened::known` for a moment that the diary has to know.
 
-`render/layer.rs` keeps the voxels and the map as a picture of their own, because sending rays takes far longer than everything else.
+`render/layer.rs` keeps the voxels and the map as two pictures, because sending rays takes far longer than everything else.
 Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
-People are drawn in front of that picture, and averaged once it is finished.
+People are drawn in front of both pictures, and averaged once the voxels are finished.
+While the window has the focus, `Rest::is_live` lets the map go on, with water that flows and plants that sway.
+It is then drawn with every refresh of the screen, and each frame is blended into the last ones where nothing moved away.
+Without the focus, time stops for the map, and its last picture stays until the view changes.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
 People only count as moving once someone in the view got half a pixel farther, which `people::watch` finds out.
 `Desk::plan` in `interface.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
@@ -35,8 +38,8 @@ Each camera has a second one below it that draws only the map, with exactly the 
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
 Rays end where the map is, and people behind it shine through as they do behind the surface.
 The map has the light and the colors of the game, which are not those of Bevy.
-`render/light.wesl` lights each surface, and `render/grade.wesl` turns the light into colors once the map is behind the voxels.
-Until then, the picture of the map has light and no colors.
+`render/light.wesl` lights each surface, and `render/grade.wesl` turns the light into colors once `blend_map` in `render/voxels.wesl` adds the frame to the picture of the map.
+That pass also puts the sky where nothing else is, but not behind a map that is cut open.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
 `render/surface.wesl` has ports of all shaders for things and plants, and `render/ground.wesl` that for the ground.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
@@ -44,7 +47,7 @@ What differs from copy to copy, such as the wind or the color of a flower, is ca
 Plants that sway need a larger `Aabb`, or they vanish at the edge of the view.
 `render/water.wesl` is a port of the shader of the game for water, and `water.rs` its material.
 Bevy draws it after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
-Water only flows while the view moves, because a resting one is not drawn again.
+`water::flow` moves the time of water and wind, but not while a picture is saved, which averages many frames.
 Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk, or without `Settings::cuts_trees`.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
@@ -78,7 +81,7 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 
 - Never do slow work in a system, because the window stands still meanwhile.
   Give it to the thread in `volume/workshop.rs`.
-- Draw nothing while nothing happens.
+- Draw nothing while nothing happens, except for the map while the window has the focus.
   Each changed property of the window draws all of it again, so round numbers to what a pixel can show.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
 - The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.

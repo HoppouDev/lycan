@@ -74,6 +74,8 @@ pub(crate) struct Motion {
     pub(crate) next: Option<Duration>,
     /// Is set while the program draws less often than it could.
     pub(crate) is_calm: bool,
+    /// Says whether the window has the focus, without which the map stands still.
+    pub(crate) has_focus: bool,
 }
 
 /// Is what the mouse does to the view, with places in pixels from its upper left corner.
@@ -919,11 +921,12 @@ pub(crate) fn rest(
     // A halved frame can't be averaged with others, and neither can people who move.
     let is_moved = is_new || was_halved || is_resized;
     let is_different = is_moved || is_stirred;
+    rest.is_live = motion.has_focus && backdrop.version > 0;
     let left = rest.go_on(is_different || motion.next.is_some());
-    let needs_voxels = left + rest.frame > STILL;
-    rest.needs_map = is_moved || needs_voxels;
-    rest.is_moved = is_moved;
-    let is_active = is_different || needs_voxels || motion.next.is_none() && left > 0;
+    let needs_voxels = rest.needs_map;
+    rest.needs_map |= is_moved || rest.is_live;
+    let is_active =
+        is_different || rest.is_live || needs_voxels || motion.next.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;
     }
@@ -937,7 +940,10 @@ pub(crate) fn rest(
     }
     // The next frame may be the same as this one when people are slow or far away.
     let is_due = motion.next.is_some_and(|next| next < SOON);
-    if is_due || is_active && (is_new || was_halved || needs_voxels || motion.next.is_none()) {
+    if is_due
+        || rest.is_live
+        || is_active && (is_new || was_halved || needs_voxels || motion.next.is_none())
+    {
         redraw.write(RequestRedraw);
     }
 }

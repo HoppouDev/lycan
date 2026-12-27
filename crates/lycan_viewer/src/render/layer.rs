@@ -1,4 +1,6 @@
-//! Keeps the voxels of each view as a picture without people, which only changes when it has to.
+//! Keeps the voxels and the map of each view as two pictures without people.
+//!
+//! That of the voxels only changes when it has to, because their rays take the longest.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -23,6 +25,11 @@ use crate::camera::{STILL, shake, spread};
 use crate::map::{Backdrop, MapView};
 use crate::volume::Textures;
 
+/// Is how many frames of a map that moves are blended, so that its edges are smooth.
+const BLENDED: u32 = 16;
+/// Is after how many frames those of a map that moves look at the same places again.
+const LOOP: u32 = 256;
+
 /// Is how far a view has come to rest.
 #[derive(Clone, Component, Debug, ExtractComponent)]
 #[extract_app(RenderApp)]
@@ -35,8 +42,8 @@ pub(crate) struct Rest {
     missing: Arc<AtomicU32>,
     /// Says whether the picture of the voxels and of the map behind them may have to change.
     pub(crate) needs_map: bool,
-    /// Says whether the view itself changed, and not only people in it.
-    pub(crate) is_moved: bool,
+    /// Says whether time goes on for the map, which then looks different in each frame.
+    pub(crate) is_live: bool,
 }
 
 impl Rest {
@@ -46,7 +53,7 @@ impl Rest {
             voxel_frames,
             missing: Arc::new(AtomicU32::new(voxel_frames)),
             needs_map: true,
-            is_moved: false,
+            is_live: false,
         }
     }
 
@@ -61,10 +68,12 @@ impl Rest {
         let missing = self.missing.swap(0, Ordering::Relaxed);
         self.frame = match is_moving || missing > 0 {
             true => 0,
+            // Each frame of a map that moves looks at another place.
+            false if self.is_live => self.frame % LOOP + 1,
             false => (self.frame + 1).min(STILL),
         };
         self.needs_map = missing > 0;
-        missing + STILL - self.frame
+        missing + STILL.saturating_sub(self.frame)
     }
 
     /// Tells how many frames of the voxels were drawn.
@@ -74,14 +83,20 @@ impl Rest {
     }
 }
 
-/// Is the picture of the voxels alone.
+/// Has the pictures of the voxels and of the map.
 #[derive(Component, Debug)]
 pub(super) struct Layer {
     size: UVec2,
     /// Has the average of all frames, with how much of each pixel the voxels hide.
     pub(super) color: TextureView,
-    /// Is where the surface or the map is.
+    /// Is where the surface is.
     pub(super) depth: TextureView,
+    /// Have the map with its final colors in the last two frames.
+    maps: [TextureView; 2],
+    /// Is which of them is the last one.
+    last: usize,
+    /// Is where the map was when it was last drawn.
+    pub(super) map_depth: TextureView,
     /// Marks which pixels of the fog are filled.
     pub(super) filled: TextureView,
     /// Have fog for every second and every fourth pixel in both directions.
@@ -89,23 +104,32 @@ pub(super) struct Layer {
     /// Marks which of every second pixel are filled.
     pub(super) coarse_depth: TextureView,
     shown: Shown,
-    /// Counts the frames that were drawn since the picture had to change.
+    /// Counts the frames of the voxels that were drawn since they had to change.
     pub(super) frames: u32,
+    /// Counts all frames of voxels and map since the view changed.
+    turn: u32,
 }
 
 /// Is everything that the picture of the voxels depends on.
 #[derive(Clone, Debug, PartialEq)]
 struct Shown {
-    eye: Mat4,
-    clip: Mat4,
-    /// Is half of the size of the picture while the camera is slow.
-    size: UVec2,
+    seen: Seen,
     rays: Rays,
     look: Look,
     nodes: BufferId,
     build: u32,
+}
+
+/// Is everything that the picture of the map depends on, but time.
+#[derive(Clone, Debug, PartialEq)]
+struct Seen {
+    eye: Mat4,
+    clip: Mat4,
+    /// Is half of the size of the picture while the camera is slow.
+    size: UVec2,
     /// Is 0 without a map.
     map: u32,
+    sky: Option<AssetId<Image>>,
 }
 
 /// Returns the size of a picture with every second pixel, and one more after the last.
@@ -114,14 +138,35 @@ pub(super) fn half(size: UVec2) -> UVec2 {
 }
 
 impl Layer {
-    /// Returns whether the map belongs into this picture.
+    /// Returns whether the map is shown.
     pub(super) fn has_map(&self) -> bool {
-        self.shown.map > 0
+        self.shown.seen.map > 0
+    }
+
+    /// Returns the texture of the sky, if it is shown.
+    pub(super) fn sky(&self) -> Option<AssetId<Image>> {
+        self.shown.seen.sky
+    }
+
+    /// Returns the last picture of the map, and the one before, which the next one replaces.
+    pub(super) fn maps(&self) -> [&TextureView; 2] {
+        [&self.maps[self.last], &self.maps[1 - self.last]]
+    }
+
+    /// Goes on after a frame, which has a new picture of the map if there is one.
+    pub(super) fn go_on(&mut self) {
+        self.turn += 1;
+        self.last = 1 - self.last;
+    }
+
+    /// Draws everything again.
+    pub(super) fn start_over(&mut self) {
+        (self.frames, self.turn) = (0, 0);
     }
 
     /// Returns how many pixels are drawn, which start in the upper left corner.
     pub(super) fn pixels(&self) -> UVec2 {
-        self.shown.size
+        self.shown.seen.size
     }
 
     fn new(device: &RenderDevice, size: UVec2, shown: Shown) -> Self {
@@ -142,12 +187,16 @@ impl Layer {
             size,
             color: texture("layer color", size, TextureFormat::Rgba16Float),
             depth: texture("layer depth", size, CORE_3D_DEPTH_FORMAT),
+            maps: ["map"; 2].map(|name| texture(name, size, TextureFormat::Rgba16Float)),
+            map_depth: texture("map depth", size, CORE_3D_DEPTH_FORMAT),
             filled: texture("layer filled", size, CORE_3D_DEPTH_FORMAT),
             coarse: [half(size), half(half(size))]
                 .map(|size| texture("coarse fog", size, TextureFormat::Rgba16Float)),
             coarse_depth: texture("coarse depth", half(size), CORE_3D_DEPTH_FORMAT),
             shown,
+            last: 0,
             frames: 0,
+            turn: 0,
         }
     }
 }
@@ -164,33 +213,40 @@ pub(super) fn prepare(
         Option<&MainPassResolutionOverride>,
         &Look,
         &mut Rays,
+        &Rest,
         Option<&mut Layer>,
         Option<&Backdrop>,
     )>,
     mut maps: Query<(&MainEntity, &mut TemporalJitter), With<MapView>>,
 ) {
     let Some(textures) = textures else { return };
-    for (entity, camera, view, halved, look, mut rays, layer, backdrop) in &mut views {
+    for (entity, camera, view, halved, look, mut rays, rest, layer, backdrop) in &mut views {
         let Some(size) = camera.physical_target_size else {
             continue;
         };
         let shown = Shown {
-            eye: view.world_from_view.to_matrix(),
-            clip: view.clip_from_view,
-            size: halved.map_or(size, |halved| halved.0),
+            seen: Seen {
+                eye: view.world_from_view.to_matrix(),
+                clip: view.clip_from_view,
+                size: halved.map_or(size, |halved| halved.0),
+                map: backdrop.map_or(0, |backdrop| backdrop.version),
+                sky: backdrop.and_then(|backdrop| backdrop.sky),
+            },
             rays: *rays,
             look: *look,
             nodes: textures.nodes.id(),
             build: textures.build,
-            map: backdrop.map_or(0, |backdrop| backdrop.version),
         };
+        let mut turn = 0;
         match layer {
-            Some(layer) if layer.shown == shown => {
-                rays.frame = layer.frames;
-                rays.aside = spread(layer.frames);
-            }
             Some(mut layer) if layer.size == size => {
-                (layer.shown, layer.frames) = (shown, 0);
+                if layer.shown.seen != shown.seen {
+                    layer.start_over();
+                }
+                if layer.shown != shown {
+                    (layer.shown, layer.frames) = (shown, 0);
+                }
+                (rays.frame, turn) = (layer.frames, layer.turn);
             }
             _ => drop(
                 commands
@@ -198,10 +254,15 @@ pub(super) fn prepare(
                     .insert(Layer::new(&device, size, shown)),
             ),
         }
+        rays.aside = spread(turn);
+        // The first frame only shows the map at once, so the second one replaces it.
+        // While something moves, old frames must not count for too long.
+        let most = if rest.is_live { BLENDED } else { u32::MAX };
+        rays.share = 1.0 / turn.clamp(1, most) as f32;
         for (entity, mut jitter) in &mut maps {
             // Both parts of the picture look at the same place in each pixel.
             if backdrop.is_some_and(|backdrop| backdrop.camera == entity.id()) {
-                jitter.offset = shake(rays.frame, view.clip_from_view);
+                jitter.offset = shake(turn, view.clip_from_view);
             }
         }
     }
@@ -225,5 +286,18 @@ mod tests {
         assert_eq!(rest.frame, STILL);
         assert_eq!(rest.go_on(true), STILL);
         assert_eq!(rest.frame, 0);
+    }
+
+    #[test]
+    fn frames_go_on_while_the_map_moves() {
+        let mut rest = Rest::new(0);
+        rest.is_live = true;
+        for _ in 0..=STILL {
+            rest.go_on(false);
+        }
+        assert_eq!(rest.frame, STILL + 1);
+        rest.is_live = false;
+        assert_eq!(rest.go_on(false), 0);
+        assert_eq!(rest.frame, STILL);
     }
 }
