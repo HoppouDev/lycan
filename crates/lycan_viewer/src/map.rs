@@ -14,6 +14,7 @@ use bevy::camera::{
 };
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::ecs::system::SystemParam;
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
 };
@@ -22,6 +23,7 @@ use bevy::light::cluster::ClusterConfig;
 use bevy::math::Vec3A;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::camera::TemporalJitter;
@@ -32,9 +34,10 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use crate::camera::SUN;
+use crate::camera::{self, SUN};
 use crate::recording::Opened;
 use crate::render::{Halved, Rest};
+use crate::settings::Settings;
 use crate::stage::Wake;
 use crate::words::METERS;
 
@@ -52,6 +55,9 @@ const SHADOWS: f32 = 1200.0;
 const NEAR_SHADOWS: f32 = 60.0;
 /// Is how many frames after a map came its picture may still miss something.
 const FRESH: u32 = 3;
+
+/// Says that a map is there but broken.
+const UNREADABLE: &str = "Its files can't be read";
 
 /// Is the material of the painted ground.
 type Painted = ExtendedMaterial<StandardMaterial, Layers>;
@@ -108,6 +114,7 @@ impl Plugin for MapPlugin {
             .add_systems(
                 PostUpdate,
                 aim.before(CameraUpdateSystems)
+                    .before(camera::rest)
                     .before(VisibilitySystems::VisibilityPropagate),
             );
     }
@@ -119,7 +126,9 @@ pub(crate) struct Land {
     /// Is the name of the map, also while it is read or missing.
     name: String,
     /// Is only there while the map is read, and is never locked for long.
-    news: Option<Mutex<Receiver<Option<Box<Ready>>>>>,
+    news: Option<Mutex<Receiver<Result<Box<Ready>, &'static str>>>>,
+    /// Says why there is no map.
+    problem: Option<&'static str>,
     /// Has all entities of the map.
     root: Option<Entity>,
     /// Has those that would only be in the way of a camera that looks at the map from outside.
@@ -137,6 +146,49 @@ impl Land {
     /// Returns whether the map is not there yet.
     pub(crate) fn is_reading(&self) -> bool {
         self.news.is_some()
+    }
+
+    /// Returns the map once after it was read, and notes why if there is none.
+    fn take(&mut self) -> Option<Box<Ready>> {
+        let news = self.news.as_mut()?.get_mut();
+        let ready = match news.unwrap_or_else(PoisonError::into_inner).try_recv() {
+            Err(TryRecvError::Empty) => return None,
+            // The thread ended early, so something is wrong with the files.
+            Err(TryRecvError::Disconnected) => Err(UNREADABLE),
+            Ok(ready) => ready,
+        };
+        self.news = None;
+        self.problem = ready.as_ref().err().copied();
+        ready.ok()
+    }
+
+    /// Returns why there is no map, or an empty text.
+    pub(crate) fn problem(&self) -> &'static str {
+        self.problem.unwrap_or_default()
+    }
+}
+
+/// Marks each part of the map.
+#[derive(Clone, Component, Copy, Debug)]
+pub(crate) struct Part;
+
+/// Finds places on the map that is shown.
+#[derive(SystemParam)]
+pub(crate) struct Terrain<'w, 's> {
+    caster: MeshRayCast<'w, 's>,
+    parts: Query<'w, 's, (), With<Part>>,
+}
+
+impl Terrain<'_, '_> {
+    /// Returns how far away the map is along a ray.
+    pub(crate) fn hit(&mut self, ray: Ray3d) -> Option<f32> {
+        let parts = &self.parts;
+        let is_part = |entity| parts.contains(entity);
+        let how = MeshRayCastSettings::default()
+            .with_filter(&is_part)
+            .with_visibility(RayCastVisibility::Visible);
+        let (_, hit) = self.caster.cast_ray(ray, &how).first()?;
+        Some(hit.distance)
     }
 }
 
@@ -321,19 +373,19 @@ fn open(
     });
 }
 
-/// Reads a map, or returns nothing when it is not on this computer.
-fn read(name: &str) -> Option<Ready> {
+/// Reads a map, or returns why there is none.
+fn read(name: &str) -> Result<Ready, &'static str> {
     match lycan_map::Map::open(name) {
         Ok(Some(map)) => {
             for problem in &map.problems {
                 warn!("A part of the map {name} is missing: {problem}");
             }
-            Some(Ready::new(map))
+            Ok(Ready::new(map))
         }
-        Ok(None) => None,
+        Ok(None) => Err("Its files are not on this computer"),
         Err(e) => {
             warn!("Can't read the map {name}: {e}");
-            None
+            Err(UNREADABLE)
         }
     }
 }
@@ -351,18 +403,7 @@ fn receive(
     if land.fresh > 0 {
         (land.fresh, land.version) = (land.fresh - 1, land.version + 1);
     }
-    let Some(news) = &mut land.news else {
-        return;
-    };
-    let news = news.get_mut().unwrap_or_else(PoisonError::into_inner);
-    let ready = match news.try_recv() {
-        Err(TryRecvError::Empty) => return,
-        // A map that could not be read has the same effect as a missing one.
-        Err(TryRecvError::Disconnected) => None,
-        Ok(ready) => ready,
-    };
-    land.news = None;
-    let Some(ready) = ready else {
+    let Some(ready) = land.take() else {
         return;
     };
     let turn = Quat::from_rotation_x(-FRAC_PI_2);
@@ -404,6 +445,7 @@ fn receive(
             (
                 shapes[shape].clone(),
                 place,
+                Part,
                 NoCpuCulling,
                 RenderLayers::layer(MAP_LAYER),
                 ChildOf(parent),
@@ -435,6 +477,7 @@ fn receive(
                 (
                     Mesh3d(meshes.add(tile)),
                     MeshMaterial3d(material.clone()),
+                    Part,
                     NoCpuCulling,
                     RenderLayers::layer(MAP_LAYER),
                     ChildOf(root),
@@ -451,6 +494,7 @@ fn receive(
 /// Lets each camera for the map see the same as its parent.
 fn aim(
     land: Res<Land>,
+    settings: Res<Settings>,
     mut images: ResMut<Assets<Image>>,
     mut views: Query<(
         &Camera,
@@ -474,12 +518,23 @@ fn aim(
     mut visibilities: Query<&mut Visibility>,
     mut commands: Commands,
 ) {
+    let mut show = |entity: Option<Entity>, is_shown| {
+        if let Some(mut shown) = entity.and_then(|entity| visibilities.get_mut(entity).ok()) {
+            shown.set_if_neq(match is_shown {
+                true => Visibility::Inherited,
+                false => Visibility::Hidden,
+            });
+        }
+    };
+    // The mouse finds no hidden map either.
+    show(land.root, settings.has_map);
+    let version = if settings.has_map { land.version } else { 0 };
     for (entity, ChildOf(view), mut map, mut projection, picture, is_culled) in &mut cameras {
         let Ok((camera, seen, place, target, halved, mut backdrop)) = views.get_mut(*view) else {
             continue;
         };
-        if backdrop.version != land.version {
-            backdrop.version = land.version;
+        if backdrop.version != version {
+            backdrop.version = version;
         }
         let (RenderTarget::Image(target), RenderTarget::Image(picture)) = (target, picture) else {
             continue;
@@ -515,12 +570,8 @@ fn aim(
             && place.translation.cmpge(land.low).all()
             && place.translation.cmple(land.high).all();
         // shortcut: all views share this, until two of them look from different places at once.
-        let outside = land.outside.filter(|_| camera.is_active);
-        if let Some(mut outside) = outside.and_then(|entity| visibilities.get_mut(entity).ok()) {
-            outside.set_if_neq(match is_inside {
-                true => Visibility::Inherited,
-                false => Visibility::Hidden,
-            });
+        if camera.is_active {
+            show(land.outside, is_inside);
         }
     }
 }
@@ -538,13 +589,13 @@ fn resize(images: &mut Assets<Image>, picture: &ImageRenderTarget, size: UVec2) 
 
 /// Draws maps only for views that need a new picture of them.
 pub(crate) fn rest(
-    views: Query<(&Camera, &Rest), Without<MapView>>,
+    views: Query<(&Camera, &Rest, &Backdrop), Without<MapView>>,
     mut cameras: Query<(&ChildOf, &mut Camera), With<MapView>>,
-    land: Res<Land>,
 ) {
     for (ChildOf(view), mut camera) in &mut cameras {
-        let is_needed = |(view, rest): (&Camera, &Rest)| view.is_active && rest.needs_map;
-        let is_active = land.version > 0 && views.get(*view).is_ok_and(is_needed);
+        let is_active = views.get(*view).is_ok_and(|(view, rest, backdrop)| {
+            view.is_active && rest.needs_map && backdrop.version > 0
+        });
         if camera.is_active != is_active {
             camera.is_active = is_active;
         }
@@ -700,4 +751,55 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
     }
     let colors: Vec<[f32; 4]> = from.colors.iter().map(|color| color.to_array()).collect();
     mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    impl Land {
+        /// Returns a map of round shapes, each with its middle and its size in meters.
+        ///
+        /// All of them are copies of one shape, and those that are marked are outside.
+        pub(crate) fn of(shapes: &[(Vec3, Vec3, bool)]) -> Self {
+            // On a map, z is up and north is the other way.
+            let copies = shapes.iter().map(|(place, size, is_outside)| {
+                let place = vec3(place.x, -place.z, place.y) / METERS;
+                let size = vec3(size.x, size.z, size.y) / METERS;
+                let place = Transform::from_translation(place).with_scale(size);
+                (0, place, *is_outside)
+            });
+            let ready = Ready {
+                images: Vec::new(),
+                materials: vec![(rough(), None)],
+                shapes: vec![(Sphere::new(0.5).mesh().uv(48, 24), 0)],
+                copies: copies.collect(),
+                ground: None,
+                low: Vec3::splat(-10.0),
+                high: Vec3::splat(10.0),
+            };
+            let (sender, news) = mpsc::channel();
+            sender.send(Ok(Box::new(ready))).unwrap();
+            Land {
+                news: Some(Mutex::new(news)),
+                ..default()
+            }
+        }
+    }
+
+    #[test]
+    fn a_copied_projection_has_the_same_corners() {
+        let from = PerspectiveProjection {
+            aspect_ratio: 1.6,
+            ..default()
+        };
+        let copy = Copied(from.get_clip_from_view());
+        let [one, other] = [
+            from.get_frustum_corners(-1.0, -50.0),
+            copy.get_frustum_corners(-1.0, -50.0),
+        ];
+        for (one, other) in one.into_iter().zip(other) {
+            assert!(one.distance(other) < 1e-3, "{one} is not {other}");
+        }
+    }
 }

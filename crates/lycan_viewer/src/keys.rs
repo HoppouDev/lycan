@@ -140,6 +140,10 @@ const GROUPS: [Group; 5] = [
                 help: "2D or 3D",
             },
             Entry {
+                keys: &[("M", Action::Map, 0)],
+                help: "Show or hide the map",
+            },
+            Entry {
                 keys: &[
                     ("A", Action::Turn, -45),
                     ("D", Action::Turn, 45),

@@ -17,7 +17,7 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::view::NoIndirectDrawing;
 use bevy::window::RequestRedraw;
 
-use crate::map;
+use crate::map::{self, Backdrop, Terrain};
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
 use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
@@ -322,15 +322,25 @@ fn everything(places: impl Iterator<Item = Vec3>, is_flat: bool, slope: Vec2) ->
     }
 }
 
+/// Returns the smaller distance of two things that a ray may have hit.
+fn nearest(one: Option<f32>, other: Option<f32>) -> Option<f32> {
+    one.into_iter().chain(other).min_by(f32::total_cmp)
+}
+
 /// Returns how far away the middle of the view is.
 pub(crate) fn middle(
     voxels: &Voxels,
+    terrain: &mut Terrain,
     transform: &Transform,
     controller: &PanOrbitCamera,
     rays: &Rays,
 ) -> f32 {
-    let hit = voxels.hit(transform.translation, *transform.forward(), rays.least);
-    // Without a voxel there, it is as far away as what the camera turns around.
+    let (eye, forward) = (transform.translation, transform.forward());
+    let hit = nearest(
+        voxels.hit(eye, *forward, rays.least),
+        terrain.hit(Ray3d::new(eye, forward)),
+    );
+    // Without anything there, it is as far away as what the camera turns around.
     hit.unwrap_or(controller.last_anchor_depth().abs() as f32)
 }
 
@@ -340,6 +350,7 @@ pub(crate) fn plan(
     camera: Single<(&Camera, &Transform, &Projection, &PanOrbitCamera, &Rays), With<View>>,
     room: Res<Room>,
     built: Option<Res<Built>>,
+    mut terrain: Terrain,
     crowd: Res<Crowd>,
     chosen: Res<Chosen>,
     mut settings: ResMut<Settings>,
@@ -361,7 +372,7 @@ pub(crate) fn plan(
         let distance = match (settings.viewpoint, person) {
             (Viewpoint::Follow, Some((_, eyes))) => transform.translation.distance(eyes),
             _ => built.voxels.try_read().map_or(FOLLOW_DISTANCE, |voxels| {
-                middle(&voxels, transform, controller, rays)
+                middle(&voxels, &mut terrain, transform, controller, rays)
             }),
         };
         let now = Pose::new(transform, projection, distance, size.y);
@@ -581,17 +592,19 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
     world.flush();
 }
 
-/// Returns the point under the mouse as the camera sees it, at the depth of the voxels there or of
-/// the last such point.
+/// Returns the point under the mouse as the camera sees it, at the depth of the voxels or the map
+/// there, or of the last such point.
 fn anchor(
     mouse: Vec2,
     (camera, transform, controller): (&Camera, &GlobalTransform, &PanOrbitCamera),
     rays: &Rays,
     built: Option<&Built>,
+    terrain: &mut Terrain,
 ) -> Option<bevy::math::DVec3> {
     let ray = camera.viewport_to_world(transform, mouse).ok()?;
     let voxels = built.and_then(|built| built.voxels.try_read().ok());
     let hit = voxels.and_then(|voxels| voxels.hit(ray.origin, *ray.direction, rays.least));
+    let hit = nearest(hit, terrain.hit(ray));
     let to_view = transform.affine().inverse();
     let origin = to_view.transform_point3(ray.origin).as_dvec3();
     let direction = to_view.transform_vector3(*ray.direction).as_dvec3();
@@ -608,6 +621,7 @@ pub(crate) fn steer(
     mut hand: Local<Hand>,
     camera: Single<(&Camera, &GlobalTransform, &Rays, &mut PanOrbitCamera), With<View>>,
     built: Option<Res<Built>>,
+    mut terrain: Terrain,
     followed: Followed,
     mut pilot: ResMut<Pilot>,
     mut moves: MessageWriter<Move>,
@@ -615,12 +629,13 @@ pub(crate) fn steer(
 ) {
     let (camera, transform, rays, mut controller) = camera.into_inner();
     let (mut moved, mut scrolled) = (Vec2::ZERO, 0.0);
-    let find = |place, controller: &PanOrbitCamera| {
+    let mut find = |place, controller: &PanOrbitCamera| {
         anchor(
             place,
             (camera, transform, controller),
             rays,
             built.as_deref(),
+            &mut terrain,
         )
     };
     let has_eyes = followed.eyes().is_some();
@@ -844,6 +859,8 @@ pub(crate) struct Seen {
     size: UVec2,
     rays: [f32; 6],
     look: Look,
+    /// Is 0 without a map.
+    map: u32,
 }
 
 /// Is less than the time between two frames, also on fast screens.
@@ -861,6 +878,7 @@ pub(crate) fn rest(
             &Look,
             &mut Halved,
             &mut Fxaa,
+            &Backdrop,
         ),
         With<View>,
     >,
@@ -871,7 +889,7 @@ pub(crate) fn rest(
     mut last: Local<Seen>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    let (mut camera, rays, mut rest, mut jitter, transform, look, mut halved, mut edges) =
+    let (mut camera, rays, mut rest, mut jitter, transform, look, mut halved, mut edges, backdrop) =
         camera.into_inner();
     let seen = Seen {
         eye: transform.to_matrix(),
@@ -881,6 +899,7 @@ pub(crate) fn rest(
             rays.least, rays.cold, rays.hot, rays.fog, rays.voxel, rays.low.x,
         ],
         look: *look,
+        map: backdrop.version,
     };
     let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0);
     let is_new = std::mem::replace(&mut *last, seen) != seen;
@@ -898,10 +917,11 @@ pub(crate) fn rest(
     let is_resized = halved.now != next;
     halved.set_if_neq(Halved { next, ..*halved });
     // A halved frame can't be averaged with others, and neither can people who move.
-    let is_different = is_new || is_stirred || was_halved || is_resized;
+    let is_moved = is_new || was_halved || is_resized;
+    let is_different = is_moved || is_stirred;
     let left = rest.go_on(is_different || motion.next.is_some());
     let needs_voxels = left + rest.frame > STILL;
-    rest.needs_map = is_different || needs_voxels;
+    rest.needs_map = is_moved || needs_voxels;
     let is_active = is_different || needs_voxels || motion.next.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;

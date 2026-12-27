@@ -36,6 +36,8 @@ Bevy draws all copies of a shape together, and leaves out what is hidden behind 
 Rays end where the map is, and people behind it shine through as they do behind the surface.
 Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk.
 The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
+The mouse and the scale take the nearer of voxels and `Terrain::hit`.
+`Settings::has_map` hides everything of it, and then the view is the same as without a map.
 In 2D, `Pilot::is_flat` keeps the camera straight above with north up, and it has no perspective.
 There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
 Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.

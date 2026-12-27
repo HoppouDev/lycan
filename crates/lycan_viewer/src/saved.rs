@@ -25,6 +25,7 @@ pub(crate) struct Memory {
     pub(crate) detail: Detail,
     pub(crate) reach: usize,
     pub(crate) least: f32,
+    pub(crate) has_map: bool,
     pub(crate) is_calm: bool,
 }
 
@@ -41,6 +42,7 @@ impl Default for Memory {
             detail: settings.detail,
             reach: settings.reach,
             least: settings.least,
+            has_map: settings.has_map,
             is_calm: settings.is_calm,
         }
     }

@@ -523,6 +523,7 @@ impl Interface {
         settings.detail = memory.detail;
         settings.reach = memory.reach;
         settings.least = memory.least;
+        settings.has_map = memory.has_map;
         settings.is_calm = memory.is_calm;
     }
 
@@ -542,6 +543,7 @@ impl Interface {
             detail: settings.detail,
             reach: settings.reach,
             least: settings.least,
+            has_map: settings.has_map,
             is_calm: settings.is_calm,
         }
     }

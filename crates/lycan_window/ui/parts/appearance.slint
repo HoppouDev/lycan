@@ -133,6 +133,17 @@ export component Appearance inherits Card {
             }
 
             SwitchRow {
+                text: "Map";
+                hint: Show.map-problem;
+                tooltip: Do.tip("Trees, rocks and water of the game", Action.map, 0);
+                checked <=> Show.has-map;
+
+                toggled => {
+                    Do.act(Action.map, 0);
+                }
+            }
+
+            SwitchRow {
                 text: "Grow while playing";
                 tooltip: Do.tip("Voxels end at the shown moment", Action.grow, 0);
                 checked <=> Show.is-growing;

@@ -5,10 +5,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::camera::RenderTarget;
+use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::camera::{Move, Pilot, STILL, View, is_flat};
+use crate::camera::{Move, Pilot, STILL, Stir, View, is_flat};
+use crate::map::{Land, MapView};
 use crate::playback::Playback;
 use crate::render::{Look, Rays, Rest};
 use crate::settings::Settings;
@@ -74,7 +78,7 @@ fn color_at(picture: &Image, pixel: UVec2) -> Srgba {
 
 /// Opens a recording that is not in a file.
 fn open(recording: lycan_recording::Recording) -> Stage {
-    let mut stage = Stage::new(None, ());
+    let mut stage = Stage::new(None, RenderDiagnosticsPlugin);
     let source = Source::Map(PathBuf::new(), Arc::new(recording), 0);
     stage.world().write_message(Open(source));
     stage.resize(VIEW, 1.0);
@@ -348,4 +352,172 @@ fn someone_in_front_of_the_fog_hides_it() {
     let yellow = |color: Srgba| color.red.min(color.green) - color.blue;
     assert!(yellow(without) > 0.2, "{without:?} is no fog");
     assert!(yellow(with) < 0.1, "{with:?} is not the figure");
+}
+
+/// Opens a recording of someone who stands somewhere for 10 seconds, and is gone 10 seconds later.
+fn open_with_someone_at(place: Vec3) -> Stage {
+    // Someone runs past in the distance, whose short time gets the first color.
+    let people: Vec<_> = (0..=200)
+        .map(|i| [(0, place), (1, vec3(i as f32 * 0.4 - 40.0, 1.0, -30.0))])
+        .collect();
+    let captures: Vec<(u64, u32, &[(i32, Vec3)])> = (0..)
+        .zip(&people)
+        .map(|(i, people)| (i * 50, 0, &people[..]))
+        .chain([(20_000, 0, &[][..])])
+        .collect();
+    let mut stage = open(crate::steps::tests::recording(&captures));
+    stage.world().resource_mut::<Settings>().look = Look::Fog;
+    run_until(&mut stage, |world| {
+        world.contains_resource::<Built>() && !world.resource::<Land>().is_reading()
+    });
+    run_until(&mut stage, |world| !is_drawing(world));
+    stage
+}
+
+/// Takes a picture of the view once nothing changes in it any more.
+fn take_last_picture(stage: &mut Stage) -> Image {
+    // Changes only reach the view after some updates.
+    for _ in 0..5 {
+        stage.update();
+    }
+    run_until(stage, |world| !is_drawing(world));
+    // Only a view that is drawn can be taken, and people alone don't change the rest.
+    stage.world().resource_mut::<Stir>().0 = true;
+    take_picture(stage)
+}
+
+/// Returns the largest difference between two colors.
+fn difference(one: Srgba, other: Srgba) -> f32 {
+    (one.to_vec3() - other.to_vec3()).abs().max_element()
+}
+
+/// Returns the largest difference between two pictures.
+fn largest_difference(one: &Image, other: &Image) -> f32 {
+    let size = one.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    pixels
+        .map(|pixel| difference(color_at(one, pixel), color_at(other, pixel)))
+        .fold(0.0, f32::max)
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
+    let mut stage = open_with_someone_at(Vec3::Y);
+    // Time is at the feet, and their body is above.
+    let eye = Transform::from_translation(vec3(0.0, 1.0, 9.0)).looking_to(Vec3::NEG_Z, Vec3::Y);
+    put_camera(stage.world(), eye);
+    let mut shoot = |moment, land: Option<Land>, has_map| {
+        let world = stage.world();
+        world.resource_mut::<Playback>().moment = moment;
+        world.resource_mut::<Settings>().has_map = has_map;
+        if let Some(land) = land {
+            world.insert_resource(land);
+        }
+        take_last_picture(&mut stage)
+    };
+    let wall = [(vec3(0.0, 1.0, 5.0), vec3(6.0, 6.0, 1.0), false)];
+    let [there, gone] = [7500.0, 20_000.0];
+    let without = shoot(gone, None, true);
+    let wall = shoot(gone, Some(Land::of(&wall)), true);
+    let person = shoot(there, None, true);
+    let hidden = shoot(gone, None, false);
+
+    let middle = |picture: &Image| color_at(picture, picture.size() / 2);
+    let yellow = |color: Srgba| color.red.min(color.green) - color.blue;
+    assert!(yellow(middle(&without)) > 0.1, "there is no fog");
+    assert!(yellow(middle(&wall)) < 0.05, "the wall hides no fog");
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(world).unwrap();
+    let body = camera.world_to_viewport(transform, Vec3::Y * 1.8);
+    let body = |picture: &Image| color_at(picture, body.unwrap().as_uvec2());
+    let shine = difference(body(&person), body(&wall));
+    assert!(shine > 0.05, "nobody shines through");
+    let change = largest_difference(&without, &hidden);
+    assert!(change < 0.02, "a hidden map changes a pixel by {change}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
+    let mut stage = open_with_someone_at(vec3(0.0, 1.0, 20.0));
+    // Many small shapes are behind a wall, and some look out beside it.
+    let small = (0..400).map(|i| {
+        let place = vec3((i % 20) as f32 - 10.0, (i / 20) as f32 - 10.0, -6.0);
+        (place, Vec3::splat(0.8), false)
+    });
+    let wall = (Vec3::ZERO, vec3(18.0, 18.0, 1.0), false);
+    let shapes: Vec<_> = small.chain([wall]).collect();
+    stage.world().insert_resource(Land::of(&shapes));
+    let mut shoot = |is_culled: bool| {
+        let world = stage.world();
+        let mut maps = world.query_filtered::<Entity, With<MapView>>();
+        let map = maps.single(world).unwrap();
+        if !is_culled {
+            world.entity_mut(map).remove::<OcclusionCulling>();
+        }
+        // What was hidden in the last frame decides, so the camera has to stay for some.
+        let eye = Transform::from_xyz(0.0, 0.0, 15.0).looking_to(Vec3::NEG_Z, Vec3::Y);
+        put_camera(world, eye.with_translation(eye.translation + Vec3::X));
+        stage.update();
+        put_camera(stage.world(), eye);
+        let start = Instant::now();
+        let picture = take_last_picture(&mut stage);
+        let store = stage.world().resource::<DiagnosticsStore>();
+        let corners = store.iter().filter(|diagnostic| {
+            let path = diagnostic.path().as_str();
+            path.contains("main_opaque_pass_3d") && path.ends_with("vertex_shader_invocations")
+        });
+        // The camera for people has the same path, so only the average tells something.
+        let frames = corners.flat_map(|corners| corners.measurements());
+        let frames = frames.filter(|frame| frame.time > start);
+        let frames: Vec<f64> = frames.map(|frame| frame.value).collect();
+        (picture, frames.iter().sum::<f64>() / frames.len() as f64)
+    };
+    let ((culled, few), (all, many)) = (shoot(true), shoot(false));
+    assert!(
+        few > 0.0 && few * 2.0 < many,
+        "{few} of {many} corners are drawn"
+    );
+    let back = color(crate::colors::NIGHT).to_srgba();
+    let wall = difference(color_at(&all, all.size() / 2), back);
+    assert!(wall > 0.05, "there is no wall");
+    let change = largest_difference(&culled, &all);
+    assert!(change < 0.02, "culling changes a pixel by {change}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_map_is_not_drawn_again_while_only_people_move() {
+    let people: Vec<_> = (0..400)
+        .map(|i: u16| [(0, vec3(f32::from(i) * 0.02, 0.0, 0.0))])
+        .collect();
+    let captures: Vec<(u64, u32, &[(i32, Vec3)])> = (0..)
+        .zip(&people)
+        .map(|(i, people)| (i * 50, 0, &people[..]))
+        .collect();
+    let mut stage = open(crate::steps::tests::recording(&captures));
+    stage.world().resource_mut::<Playback>().moment = 0.0;
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    run_until(&mut stage, |world| !is_drawing(world));
+    let shapes = [(Vec3::ZERO, Vec3::splat(4.0), false)];
+    stage.world().insert_resource(Land::of(&shapes));
+    let is_map_drawn = |stage: &mut Stage| {
+        let world = stage.world();
+        let mut maps = world.query_filtered::<&Camera, With<MapView>>();
+        maps.single(world).unwrap().is_active
+    };
+    stage.update();
+    stage.update();
+    assert!(is_map_drawn(&mut stage), "a new map is not drawn");
+    run_until(&mut stage, |world| !is_drawing(world));
+    let mut drawn = 0;
+    for step in 1..100 {
+        stage.world().resource_mut::<Playback>().moment = f64::from(step) * 100.0;
+        stage.update();
+        drawn += u32::from(is_drawing(stage.world()));
+        assert!(!is_map_drawn(&mut stage), "it is drawn after step {step}");
+    }
+    assert!(drawn > 50, "people are only drawn in {drawn} frames");
 }

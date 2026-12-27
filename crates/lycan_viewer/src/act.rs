@@ -126,6 +126,7 @@ impl Controls<'_, '_> {
             Action::Cancel => drop(self.cancel.write(Cancel)),
             Action::Dismiss => *self.status = Status::Idle,
             Action::Leave => self.leave(),
+            Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::NextLook | Action::Look | Action::Detail | Action::Reach | Action::Least => {
                 self.act_on_voxels(action, value);
             }

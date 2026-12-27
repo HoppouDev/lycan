@@ -9,6 +9,7 @@ use slint::{Color, ComponentHandle};
 
 use super::{Front, model};
 use crate::camera::{Pilot, View, height, middle};
+use crate::map::{Land, Terrain};
 use crate::render::{Look, Rays};
 use crate::settings::{LEAST, Settings, Viewpoint};
 use crate::text::about;
@@ -48,7 +49,12 @@ pub(super) fn prepare(show: &Show<'_>) {
 }
 
 /// Shows the settings.
-pub(super) fn show_settings(front: NonSend<Front>, settings: Res<Settings>, pilot: Res<Pilot>) {
+pub(super) fn show_settings(
+    front: NonSend<Front>,
+    settings: Res<Settings>,
+    pilot: Res<Pilot>,
+    land: Res<Land>,
+) {
     let Some(window) = front.window() else {
         return;
     };
@@ -61,6 +67,8 @@ pub(super) fn show_settings(front: NonSend<Front>, settings: Res<Settings>, pilo
     show.set_least(step(settings.least));
     show.set_least_text(about(settings.least).into());
     show.set_is_above(pilot.is_flat);
+    show.set_has_map(settings.has_map);
+    show.set_map_problem(land.problem().into());
     show.set_is_calm(settings.is_calm);
 }
 
@@ -89,6 +97,7 @@ pub(super) fn show_scale(
     built: Option<Res<Built>>,
     settings: Res<Settings>,
     camera: Single<(&Camera, &Transform, &PanOrbitCamera, &Rays), With<View>>,
+    mut terrain: Terrain,
     mut distance: Local<f32>,
 ) {
     let (camera, transform, controller, rays) = *camera;
@@ -105,7 +114,7 @@ pub(super) fn show_scale(
     };
     // While voxels are being written, the last distance is good enough.
     if let Ok(voxels) = built.voxels.try_read() {
-        *distance = middle(&voxels, transform, controller, rays);
+        *distance = middle(&voxels, &mut terrain, transform, controller, rays);
     }
     let height = height(camera, *distance);
     let long = |meters: f32| meters / height * size.y;

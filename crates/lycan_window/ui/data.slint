@@ -48,6 +48,8 @@ export enum Action {
     move-start,
     move-end,
     grow,
+    // Shows or hides the map of the game.
+    map,
     // Draws less often while another window has the focus.
     calm,
     go-back,
@@ -280,6 +282,9 @@ export global Show {
     in property <Span> range;
     in property <string> range-text;
     in-out property <bool> is-growing;
+    in-out property <bool> has-map;
+    // Says why there is no map, or nothing.
+    in property <string> map-problem;
     in-out property <bool> is-calm;
     in property <[string]> speeds;
     in property <int> speed;

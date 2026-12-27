@@ -56,6 +56,8 @@ pub(crate) struct Settings {
     pub(crate) picture: PictureSize,
     /// Is the size of all text and controls, as a factor.
     pub(crate) text: f32,
+    /// Shows the map of the game, if it is on this computer.
+    pub(crate) has_map: bool,
     /// Draws at most 30 pictures in a second while another window has the focus.
     pub(crate) is_calm: bool,
 }
@@ -85,6 +87,7 @@ impl Default for Settings {
             speed: 1.0,
             picture: PictureSize::default(),
             text: 1.0,
+            has_map: true,
             is_calm: true,
         }
     }
