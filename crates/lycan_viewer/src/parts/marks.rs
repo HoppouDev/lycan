@@ -18,6 +18,9 @@ const SIZE: f32 = 24.0;
 const APART: f32 = 8.0;
 /// Is from how many pixels on a figure is large enough to get a name.
 const TALL: f32 = 24.0;
+/// Is how many pixels someone has to move beyond a limit before their mark changes back, because it
+/// would flicker while they sway around the limit.
+const SWAY: f32 = 8.0;
 /// Is the room beside a name, so that it doesn't touch the edge.
 const EDGE: f32 = 8.0;
 /// Is the room for how many more people are at the same place.
@@ -65,13 +68,21 @@ pub(crate) fn find(window: &MainWindow, place: Vec2) -> Option<usize> {
     })
 }
 
+/// Returns whether someone had their own name on these marks.
+fn is_named(marks: &[Mark], player: u16) -> bool {
+    let mark = marks.iter().find(|mark| mark.people[0] == player);
+    mark.is_some_and(|mark| mark.symbol != Symbol::Group && !mark.text.is_empty())
+}
+
 /// Returns marks that don't cover each other. `picked` has whom to always name, the first first.
 ///
-/// `wide` tells how wide a text is in pixels.
+/// `before` has the last marks, which stay as they are where they can. `wide` tells how wide a text
+/// is in pixels.
 fn arrange<'a>(
     size: Vec2,
     seen: &[Seen],
     picked: &[u16],
+    before: &[Mark],
     name: impl Fn(u16) -> &'a str,
     mut wide: impl FnMut(&str) -> f32,
 ) -> Vec<Mark> {
@@ -111,13 +122,22 @@ fn arrange<'a>(
         });
     }
     let others = || seen.iter().filter(|seen| !picked.contains(&seen.player));
-    let mut near: Vec<&Seen> = others().filter(|seen| seen.height >= TALL).collect();
-    near.sort_by(|a, b| b.height.total_cmp(&a.height));
+    // Whoever has a name keeps it, also when someone else becomes a little larger.
+    let near = others().map(|seen| (is_named(before, seen.player), seen));
+    let is_tall = |is_old: bool, seen: &Seen| seen.height >= TALL - if is_old { SWAY } else { 0.0 };
+    let mut near: Vec<(bool, &Seen)> = near
+        .filter(|(is_old, seen)| is_tall(*is_old, seen))
+        .collect();
+    near.sort_by(|(is_old, a), (is_other_old, b)| {
+        let by_height = b.height.total_cmp(&a.height);
+        is_other_old.cmp(is_old).then(by_height)
+    });
     let mut named = Vec::new();
-    for seen in near {
+    for (is_old, seen) in near {
         let long = wide(name(seen.player)) + 2.0 * EDGE + MORE;
         let area = Rect::from_center_size(seen.head - Vec2::Y * SIZE / 2.0, vec2(long, SIZE));
-        if is_free(&marks, area) {
+        let sway = if is_old { 0.0 } else { SWAY };
+        if is_free(&marks, area.inflate(sway)) {
             named.push(seen.player);
             marks.push(Mark {
                 area,
@@ -130,11 +150,18 @@ fn arrange<'a>(
     }
     for seen in others().filter(|seen| !named.contains(&seen.player)) {
         let area = box_at(seen.head);
-        let near = marks
-            .iter_mut()
-            .find(|mark| !mark.area.intersect(area.inflate(APART)).is_empty());
-        match near {
-            Some(mark) => mark.people.push(seen.player),
+        let is_near = |mark: &Mark, room: f32| !mark.area.intersect(area.inflate(room)).is_empty();
+        let old = before
+            .iter()
+            .find(|mark| mark.people.contains(&seen.player));
+        let stays = |mark: &Mark| {
+            old.is_some_and(|old| old.people.contains(&mark.people[0]))
+                && is_near(mark, APART + SWAY)
+        };
+        let at = marks.iter().position(stays);
+        let at = at.or_else(|| marks.iter().position(|mark| is_near(mark, APART)));
+        match at {
+            Some(at) => marks[at].people.push(seen.player),
             None => marks.push(Mark {
                 area,
                 symbol: Symbol::Other,
@@ -161,17 +188,22 @@ fn arrange<'a>(
 fn name_loners<'a>(
     marks: &mut [Mark],
     size: Vec2,
+    before: &[Mark],
     name: impl Fn(u16) -> &'a str,
     mut wide: impl FnMut(&str) -> f32,
 ) {
-    for index in 0..marks.len() {
-        if marks[index].symbol != Symbol::Other {
-            continue;
-        }
+    let alone = (0..marks.len()).filter(|index| marks[*index].symbol == Symbol::Other);
+    let mut alone: Vec<(bool, usize)> = alone
+        .map(|index| (is_named(before, marks[index].people[0]), index))
+        .collect();
+    // Whoever has a name already keeps it.
+    alone.sort_by_key(|(is_old, _)| !is_old);
+    for (is_old, index) in alone {
         let mut named = marks[index].clone();
         named.name(name(named.people[0]), size, &mut wide);
         let mut others = marks.iter().enumerate().filter(|(at, _)| *at != index);
-        if others.all(|(_, other)| other.area.intersect(named.area).is_empty()) {
+        let area = named.area.inflate(if is_old { 0.0 } else { SWAY });
+        if others.all(|(_, other)| other.area.intersect(area).is_empty()) {
             marks[index] = named;
         }
     }
@@ -270,8 +302,8 @@ pub(super) fn place(
             width
         }
     };
-    let mut list = arrange(size, &seen, &picked, name, &mut wide);
-    name_loners(&mut list, size, name, &mut wide);
+    let mut list = arrange(size, &seen, &picked, &marks.0, name, &mut wide);
+    name_loners(&mut list, size, &marks.0, name, &mut wide);
     let below = mouse.0.and_then(|mouse| {
         let at = list.iter().position(|mark| mark.area.contains(mouse))?;
         let mut mark = list.remove(at);
@@ -380,7 +412,7 @@ mod tests {
     fn marks_never_cover_each_other_and_stand_for_everyone_once() {
         let names: Vec<String> = (0..60).map(|player| format!("Player {player}")).collect();
         let name = |player| names[usize::from(player)].as_str();
-        let marks = arrange(VIEW, &crowd(), &[5, 17, 0], name, wide);
+        let marks = arrange(VIEW, &crowd(), &[5, 17, 0], &[], name, wide);
         for (index, mark) in marks.iter().enumerate() {
             for other in &marks[..index] {
                 assert!(
@@ -402,7 +434,7 @@ mod tests {
             height: 5.0,
         };
         let seen: Vec<Seen> = (0..9).map(same).collect();
-        let marks = arrange(VIEW, &seen, &[4, 7, YOU], |_| "someone", wide);
+        let marks = arrange(VIEW, &seen, &[4, 7, YOU], &[], |_| "someone", wide);
         let named = marks.iter().filter(|mark| mark.text.starts_with("someone"));
         let named: Vec<u16> = named.map(|mark| mark.people[0]).collect();
         assert_eq!(named, [4, 7, YOU]);
@@ -420,8 +452,8 @@ mod tests {
             height: 5.0,
         };
         let seen = [at(1, 50.0), at(2, 90.0), at(3, 200.0)];
-        let mut marks = arrange(VIEW, &seen, &[], |_| "Anna", wide);
-        name_loners(&mut marks, VIEW, |_| "Anna", wide);
+        let mut marks = arrange(VIEW, &seen, &[], &[], |_| "Anna", wide);
+        name_loners(&mut marks, VIEW, &[], |_| "Anna", wide);
         let texts: Vec<&str> = marks.iter().map(|mark| &*mark.text).collect();
         assert_eq!(texts, ["", "Anna", "Anna"]);
     }
@@ -434,7 +466,7 @@ mod tests {
             height: 5.0,
         };
         let seen = [at(1, 50.0), at(2, 80.0), at(3, 200.0)];
-        let marks = arrange(VIEW, &seen, &[], |_| "x", wide);
+        let marks = arrange(VIEW, &seen, &[], &[], |_| "x", wide);
         let marks: Vec<_> = marks
             .iter()
             .map(|mark| (mark.symbol, &*mark.text))
@@ -450,7 +482,7 @@ mod tests {
                 head: vec2(x, 100.0),
                 height: 5.0,
             }];
-            let mut marks = arrange(VIEW, &seen, &[], |_| "", wide);
+            let mut marks = arrange(VIEW, &seen, &[], &[], |_| "", wide);
             let dot = marks[0].area;
             marks[0].name("Anna", VIEW, wide);
             let named = marks[0].area;
@@ -462,6 +494,51 @@ mod tests {
             let old = if marks[0].is_left { dot.max } else { dot.min };
             assert_eq!((corner, &*marks[0].text), (old, "Anna"));
             assert!(named.width() > dot.width() && named.max.x <= VIEW.x);
+        }
+    }
+
+    #[test]
+    fn swaying_around_a_limit_changes_no_mark() {
+        let far = |player, x| Seen {
+            player,
+            head: vec2(x, 100.0),
+            height: 5.0,
+        };
+        let tall = |player, height| Seen {
+            player,
+            head: vec2(300.0 + f32::from(player), 300.0),
+            height,
+        };
+        let marks_at = |sway: f32, before: &[Mark]| {
+            let seen = [
+                // These two are a number while they are close to each other.
+                far(1, 50.0),
+                far(2, 81.0 + sway),
+                // The name of the first one ends where the second one starts.
+                far(3, 200.0),
+                far(4, 260.0 + sway),
+                // Whoever is larger gets the name, if they are large enough.
+                tall(5, TALL + 0.5 + sway),
+                tall(6, TALL + 0.5 - sway),
+            ];
+            let mut marks = arrange(VIEW, &seen, &[], before, |_| "Anna", wide);
+            name_loners(&mut marks, VIEW, before, |_| "Anna", wide);
+            marks
+        };
+        let shown = |marks: &[Mark]| {
+            let mut shown: Vec<_> = marks
+                .iter()
+                .map(|mark| (mark.people.clone(), mark.text.clone()))
+                .collect();
+            shown.sort();
+            shown
+        };
+        let first = marks_at(-1.0, &[]);
+        assert_ne!(shown(&first), shown(&marks_at(1.0, &[])));
+        let mut marks = first.clone();
+        for step in 0..10 {
+            marks = marks_at(if step % 2 == 0 { 1.0 } else { -1.0 }, &marks);
+            assert_eq!(shown(&marks), shown(&first), "after step {step}");
         }
     }
 }

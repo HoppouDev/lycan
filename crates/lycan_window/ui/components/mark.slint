@@ -17,7 +17,9 @@ export component PersonMark {
     height: 24px;
     visible: root.mark.is-visible;
 
-    if root.mark.text != "" : Rectangle {
+    // Both parts always exist, because a new one would only show up a frame later.
+    Rectangle {
+        visible: root.mark.text != "";
         y: 2px;
         height: 20px;
         border-radius: 10px;
@@ -38,7 +40,8 @@ export component PersonMark {
         }
     }
 
-    if root.has-dot : Rectangle {
+    Rectangle {
+        visible: root.has-dot;
         x: root.mark.is-left ? parent.width - self.width - 6px : 6px;
         width: 12px;
         height: 12px;
