@@ -12,6 +12,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `resource.rs`, `kv3.rs` | Read the container of all compiled files, and the data in models and materials |
 | `scene.rs` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
 | `model.rs`, `material.rs`, `texture.rs` | Read meshes, how they look, and their colors |
+| `water.rs` | Reads the values of the shader for water |
 | `ground.rs` | Reads the painted ground, and gives it fewer triangles |
 | `pieces.rs` | Takes merged meshes apart, finds copies among their pieces, and splits large shapes |
 | `cut.rs` | Cuts meshes at the edge of the area where one can walk |
@@ -24,5 +25,6 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Nothing in a file may lead to a panic or take all of the memory.
 - The shaders of the game are not run.
   `material.rs` rebuilds each of them with a color, a texture and colors of corners.
+  Only that for water is ported as a whole, to `render/water.wesl` of the viewer, and `water.rs` reads its values.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.

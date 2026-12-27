@@ -2,12 +2,13 @@
 //!
 //! The map stands still, so its picture is kept together with that of the voxels in `render/layer.rs`.
 
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use bevy::asset::RenderAssetUsages;
+use bevy::asset::{AssetEventSystems, RenderAssetUsages};
 use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilitySystems};
 use bevy::camera::{
     CameraProjection, CameraUpdateSystems, Hdr, ImageRenderTarget, RenderTarget, SubCameraView,
@@ -18,11 +19,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
 };
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::light::cluster::ClusterConfig;
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::math::Vec3A;
 use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension, ScreenSpaceTransmission};
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
@@ -39,6 +40,7 @@ use crate::recording::Opened;
 use crate::render::{Halved, Rest};
 use crate::settings::Settings;
 use crate::stage::Wake;
+use crate::water::{self, Water};
 use crate::words::METERS;
 
 /// Keeps the map apart from everything that the other cameras draw.
@@ -106,17 +108,24 @@ pub(crate) struct MapPlugin;
 
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<Painted>::default())
-            .init_resource::<Land>()
-            .add_systems(Startup, prepare)
-            .add_systems(Update, (open, receive).chain())
-            // The camera of a new picture only exists after everything else.
-            .add_systems(
-                PostUpdate,
-                aim.before(CameraUpdateSystems)
-                    .before(camera::rest)
-                    .before(VisibilitySystems::VisibilityPropagate),
-            );
+        app.add_plugins((
+            MaterialPlugin::<Painted>::default(),
+            MaterialPlugin::<Water>::default(),
+        ))
+        .init_resource::<Land>()
+        .add_systems(Startup, prepare)
+        .add_systems(Update, (open, receive).chain())
+        // The camera of a new picture only exists after everything else.
+        .add_systems(
+            PostUpdate,
+            aim.before(CameraUpdateSystems)
+                .before(camera::rest)
+                .before(VisibilitySystems::VisibilityPropagate),
+        )
+        .add_systems(
+            PostUpdate,
+            water::flow.after(camera::rest).before(AssetEventSystems),
+        );
     }
 }
 
@@ -247,6 +256,8 @@ struct Ready {
     images: Vec<Image>,
     /// Has the number of the texture of each material.
     materials: Vec<(StandardMaterial, Option<usize>)>,
+    /// Has the numbers of those materials that are water.
+    waters: HashMap<usize, lycan_map::Water>,
     shapes: Vec<(Mesh, usize)>,
     /// Has the number of the shape of each copy.
     copies: Vec<(usize, Transform, bool)>,
@@ -314,6 +325,8 @@ pub(crate) fn add_camera(
             Projection::custom(Copied(Mat4::IDENTITY)),
             MapView::default(),
             (Hdr, Msaa::Off, DepthPrepass, OcclusionCulling),
+            // Water needs a picture of everything behind it.
+            ScreenSpaceTransmission::default(),
             // The colors have to stay as they are until the voxels are in front of them.
             (Tonemapping::None, DebandDither::Disabled),
             ClusterConfig::Single,
@@ -398,6 +411,7 @@ fn receive(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut painted: ResMut<Assets<Painted>>,
+    mut waters: ResMut<Assets<Water>>,
 ) {
     let land = land.bypass_change_detection();
     if land.fresh > 0 {
@@ -427,32 +441,39 @@ fn receive(
             })
         })
         .collect();
+    let waters: HashMap<usize, _> = ready
+        .waters
+        .iter()
+        .map(|(number, water)| {
+            (
+                *number,
+                MeshMaterial3d(waters.add(Water::new(water, &images_))),
+            )
+        })
+        .collect();
     let shapes: Vec<_> = ready
         .shapes
         .into_iter()
-        .map(|(mesh, material)| {
-            (
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(materials[material].clone()),
-            )
-        })
+        .map(|(mesh, material)| (Mesh3d(meshes.add(mesh)), material))
         .collect();
-    let copies: Vec<_> = ready
-        .copies
-        .into_iter()
-        .map(|(shape, place, is_outside)| {
-            let parent = if is_outside { outside } else { root };
-            (
-                shapes[shape].clone(),
-                place,
-                Part,
-                NoCpuCulling,
-                RenderLayers::layer(MAP_LAYER),
-                ChildOf(parent),
-            )
-        })
-        .collect();
-    commands.spawn_batch(copies);
+    let (mut solid, mut wet) = (Vec::new(), Vec::new());
+    for (shape, place, is_outside) in ready.copies {
+        let (mesh, material) = &shapes[shape];
+        let part = (
+            mesh.clone(),
+            place,
+            Part,
+            NoCpuCulling,
+            RenderLayers::layer(MAP_LAYER),
+            ChildOf(if is_outside { outside } else { root }),
+        );
+        match waters.get(material) {
+            Some(water) => wet.push((part, water.clone(), NotShadowCaster)),
+            None => solid.push((part, MeshMaterial3d(materials[*material].clone()))),
+        }
+    }
+    commands.spawn_batch(solid);
+    commands.spawn_batch(wet);
     if let Some(ground) = ready.ground {
         let layer = |i: usize| images_[ground.layers[i]].clone();
         let material = painted.add(Painted {
@@ -640,6 +661,21 @@ impl Ready {
             };
             (copy.shape, place, copy.is_outside)
         });
+        let waters = map.materials.iter().enumerate();
+        let waters = waters.filter_map(|(number, material)| Some((number, material.water?)));
+        let waters: HashMap<_, _> = waters.collect();
+        // These hold directions, and not colors.
+        let plain: HashSet<usize> = waters
+            .values()
+            .flat_map(|water| {
+                water
+                    .waves
+                    .into_iter()
+                    .chain([water.foam])
+                    .chain(water.flow)
+            })
+            .collect();
+        let images = map.textures.into_iter().enumerate();
         // The lowest place becomes the one farthest to the south.
         let [low, high] = [map.area.low, map.area.high];
         Ready {
@@ -647,7 +683,10 @@ impl Ready {
             copies: copies.collect(),
             low: vec3(low.x, low.z, -high.y) * METERS,
             high: vec3(high.x, high.z, -low.y) * METERS,
-            images: map.textures.into_iter().map(image).collect(),
+            waters,
+            images: images
+                .map(|(number, texture)| image(texture, !plain.contains(&number)))
+                .collect(),
             shapes: map
                 .shapes
                 .into_iter()
@@ -686,13 +725,17 @@ impl Ground {
 }
 
 /// Returns a texture for Bevy, which repeats and stays sharp at flat angles.
-fn image(texture: lycan_map::Texture) -> Image {
+fn image(texture: lycan_map::Texture, has_colors: bool) -> Image {
     let [width, height] = texture.size;
     let format = match texture.format {
         lycan_map::Format::Bc1 => TextureFormat::Bc1RgbaUnormSrgb,
         lycan_map::Format::Bc3 => TextureFormat::Bc3RgbaUnormSrgb,
         lycan_map::Format::Bc7 => TextureFormat::Bc7RgbaUnormSrgb,
         lycan_map::Format::Rgba8 => TextureFormat::Rgba8UnormSrgb,
+    };
+    let format = match has_colors {
+        true => format,
+        false => format.remove_srgb_suffix(),
     };
     let size = Extent3d {
         width,
@@ -771,6 +814,7 @@ pub(crate) mod tests {
             });
             let ready = Ready {
                 images: Vec::new(),
+                waters: HashMap::new(),
                 materials: vec![(rough(), None)],
                 shapes: vec![(Sphere::new(0.5).mesh().uv(48, 24), 0)],
                 copies: copies.collect(),
@@ -784,6 +828,35 @@ pub(crate) mod tests {
                 news: Some(Mutex::new(news)),
                 ..default()
             }
+        }
+
+        /// Returns a round shape in the middle, with green water high above it or without.
+        pub(crate) fn pond(has_water: bool) -> Self {
+            let bed = (Vec3::ZERO, Vec3::splat(4.0), false);
+            let water = (vec3(0.0, 4.0, 0.0), vec3(20.0, 0.1, 20.0), false);
+            let mut land = Land::of(&[bed, water]);
+            let news = land.news.take().unwrap().into_inner().unwrap();
+            let mut ready = news.recv().unwrap().unwrap();
+            if has_water {
+                let image = lycan_map::Texture {
+                    size: [1, 1],
+                    format: lycan_map::Format::Rgba8,
+                    levels: 1,
+                    // This looks straight up.
+                    data: vec![128, 128, 255, 255],
+                };
+                ready.images.push(super::image(image, false));
+                ready.materials.push((rough(), None));
+                ready.waters.insert(1, water::tests::green());
+                ready.shapes.push((ready.shapes[0].0.clone(), 1));
+                ready.copies[1].0 = 1;
+            } else {
+                ready.copies.pop();
+            }
+            let (sender, news) = mpsc::channel();
+            sender.send(Ok(ready)).unwrap();
+            land.news = Some(Mutex::new(news));
+            land
         }
     }
 

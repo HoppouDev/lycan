@@ -34,6 +34,9 @@ Each time, pixels whose neighbors look the same are blended from them, and need 
 Each camera has a second one below it that draws only the map, with exactly the same projection and size.
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
 Rays end where the map is, and people behind it shine through as they do behind the surface.
+`render/water.wesl` is a port of the shader of the game for water, and `water.rs` its material.
+Bevy draws it after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
+Water only flows while the view moves, because a resting one is not drawn again.
 Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk.
 The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
 The mouse and the scale take the nearer of voxels and `Terrain::hit`.
@@ -54,9 +57,9 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 | `camera.rs`, `picture.rs` | Move the camera, and save pictures |
 | `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
 | `parts/` | Fills one part of the window in each file |
-| `map.rs` | Shows the map of the game |
+| `map.rs`, `water.rs` | Show the map of the game and its water |
 | `volume/` | Turns time into voxels |
-| `render/` | Draws voxels and the ground of the map with its own shaders |
+| `render/` | Draws voxels, and the ground and the water of the map, with its own shaders |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs`, `words.rs`, `colors.rs` | Write times and names, and have the colors |
 

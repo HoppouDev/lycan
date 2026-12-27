@@ -15,6 +15,7 @@ mod pieces;
 mod resource;
 mod scene;
 mod texture;
+mod water;
 
 use std::collections::HashMap;
 
@@ -34,6 +35,7 @@ pub use crate::resource::Error;
 use crate::resource::Resource;
 use crate::scene::Scene;
 pub use crate::texture::{Format, Texture};
+pub use crate::water::{Flow, Water};
 
 /// Is a mesh that can stand in many places.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,6 +205,8 @@ impl Map {
         }
         for material in &mut self.materials {
             material.texture = material.texture.and_then(|texture| numbers[texture]);
+            let water = material.water.take();
+            material.water = water.and_then(|water| water.with(|texture| numbers[texture]));
         }
         // The ground names its layers by their order, so it needs all of them.
         self.ground.take_if(|ground| {
@@ -269,11 +273,14 @@ impl Names {
             };
             let paint = paint.map(|paint| {
                 let texture = paint.texture.clone().map(|name| self.texture(name));
+                let water = paint.water.clone();
+                let water = water.and_then(|water| water.with(|name| Some(self.texture(name))));
                 map.materials.push(Material {
                     color: paint.color.to_array(),
                     texture,
                     cutout: paint.cutout,
                     is_two_sided: paint.is_two_sided,
+                    water,
                 });
                 (map.materials.len() - 1, paint)
             });

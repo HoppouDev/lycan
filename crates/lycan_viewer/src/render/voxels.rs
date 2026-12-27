@@ -444,7 +444,7 @@ pub(super) fn draw(
     )>,
     // The camera of a map is only extracted when it draws.
     maps: Query<
-        (&MainEntity, &ViewTarget, &ViewDepthStencilTexture),
+        (&MainEntity, &ViewTarget, &ViewPrepassTextures),
         (With<MapView>, With<ExtractedCamera>),
     >,
     pass: Option<Res<Pass>>,
@@ -466,8 +466,8 @@ pub(super) fn draw(
     let device = context.render_device();
     let map = backdrop.and_then(|backdrop| {
         let (_, target, depth) = maps.iter().find(|(map, ..)| map.id() == backdrop.camera)?;
-        let depth = depth.attachment.depth_stencil_views().depth_only_view()?;
-        Some([target.main_texture_view(), depth])
+        // It has no water, so that whoever is in the water can be seen.
+        Some([target.main_texture_view(), depth.depth_only_view()?])
     });
     let is_drawn = map.is_some() || !layer.has_map();
     let map = map.filter(|_| layer.has_map());

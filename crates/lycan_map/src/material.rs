@@ -8,6 +8,7 @@ use crate::kv3;
 use crate::model::Mesh;
 use crate::resource::{Error, Resource};
 use crate::texture;
+use crate::water::Water;
 
 /// Says how the surface of a mesh looks.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +21,8 @@ pub struct Material {
     pub cutout: Option<f32>,
     /// Says whether it is seen from behind too.
     pub is_two_sided: bool,
+    /// Says how it flows if it is water, for which the color is only a simpler form.
+    pub water: Option<Water>,
 }
 
 /// Is a material as it is in its file.
@@ -29,6 +32,7 @@ pub(crate) struct Paint {
     pub(crate) texture: Option<String>,
     pub(crate) cutout: Option<f32>,
     pub(crate) is_two_sided: bool,
+    pub(crate) water: Option<Water<String>>,
     /// Is how often the texture repeats.
     repeat: Vec2,
     dress: Dress,
@@ -59,6 +63,7 @@ impl Default for Paint {
             texture: None,
             cutout: None,
             is_two_sided: false,
+            water: None,
             repeat: Vec2::ONE,
             dress: Dress::Plain,
         }
@@ -72,12 +77,8 @@ impl Paint {
         let settings = Settings(kv3::read(Resource::open(&path)?.block("DATA")?)?);
         let shader = settings.0["m_shaderName"].as_str().unwrap_or_default();
         let shader = shader.rsplit('/').next().unwrap_or_default();
-        let is_on = |name| {
-            settings
-                .number("m_intParams", "m_nValue", name)
-                .is_some_and(|on| on > 0.0)
-        };
-        let float = |name| settings.number("m_floatParams", "m_flValue", name);
+        let is_on = |name| settings.is_on(name);
+        let float = |name| settings.float(name);
         let color = |name: &str| settings.color(name).unwrap_or(Vec3::ONE);
         let paint = Paint {
             color: color("BaseColor").extend(1.0),
@@ -111,6 +112,7 @@ impl Paint {
                     .midpoint(color("ShallowColor"))
                     .extend(WATER),
                 texture: None,
+                water: Water::read(&settings),
                 ..paint
             },
             "glass" => Paint {
@@ -187,7 +189,7 @@ fn mean(folders: &Folders, name: &str) -> Result<Vec3, Error> {
 }
 
 /// Has the settings of a material, which are lists of names and values.
-struct Settings(Value);
+pub(crate) struct Settings(Value);
 
 impl Settings {
     fn find(&self, list: &str, value: &str, name: &str) -> Option<&Value> {
@@ -201,20 +203,29 @@ impl Settings {
             .map(|number| number as f32)
     }
 
-    fn texture(&self, name: &str) -> Option<String> {
+    pub(crate) fn is_on(&self, name: &str) -> bool {
+        self.number("m_intParams", "m_nValue", name)
+            .is_some_and(|on| on > 0.0)
+    }
+
+    pub(crate) fn float(&self, name: &str) -> Option<f32> {
+        self.number("m_floatParams", "m_flValue", name)
+    }
+
+    pub(crate) fn texture(&self, name: &str) -> Option<String> {
         self.find("m_textureParams", "m_pValue", name)?
             .as_str()
             .map(str::to_owned)
     }
 
-    fn vector(&self, name: &str) -> Option<Vec4> {
+    pub(crate) fn vector(&self, name: &str) -> Option<Vec4> {
         let parts = self.find("m_vectorParams", "m_value", name)?.as_array()?;
         let part = |i: usize| parts.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
         Some(Vec4::new(part(0), part(1), part(2), part(3)))
     }
 
     /// Returns a color, which is not linear in the file.
-    fn color(&self, name: &str) -> Option<Vec3> {
+    pub(crate) fn color(&self, name: &str) -> Option<Vec3> {
         self.vector(name)
             .map(|color| Vec3::from_array(color.xyz().to_array().map(linear)))
     }
@@ -281,6 +292,26 @@ mod tests {
     fn fuzz_is_left_out() {
         let settings = json!({ "m_shaderName": "a/foliage_shell_textured.shader" });
         assert_eq!(read("fuzz", &settings), None);
+    }
+
+    #[test]
+    fn water_without_a_texture_keeps_its_simple_color() {
+        let textures = ["g_tNormalMap", "g_tNormalMap2", "g_tFoamMap"];
+        let [full, less] = [3, 2].map(|count| {
+            let textures = textures[..count]
+                .iter()
+                .map(|name| json!({ "m_name": name, "m_pValue": "a.vtex" }));
+            let settings = json!({
+                "m_shaderName": "shaders/river.shader",
+                "m_floatParams": [{ "m_name": "g_flWaterDepth", "m_flValue": 10.0 }],
+                "m_textureParams": textures.collect::<Vec<_>>(),
+            });
+            read(&format!("water-{count}"), &settings).unwrap()
+        });
+        let water = full.water.unwrap();
+        assert_eq!((water.look.depth, water.flow), (10.0, None));
+        assert_eq!(less.water, None);
+        assert_eq!(less.color, Vec3::ONE.extend(WATER));
     }
 
     #[test]

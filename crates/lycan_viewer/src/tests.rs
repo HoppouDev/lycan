@@ -440,6 +440,27 @@ fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn water_colors_what_is_below_it() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let mut shoot = |has_water| {
+        let world = stage.world();
+        world.insert_resource(Land::pond(has_water));
+        let eye = Transform::from_xyz(0.0, 15.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        // The shape is in the middle, and nothing is below the water beside it.
+        let middle = picture.size() / 2;
+        [middle, uvec2(middle.x, middle.y / 4)].map(|pixel| color_at(&picture, pixel))
+    };
+    let green = |color: Srgba| color.green - color.red.max(color.blue);
+    let ([dry, _], [wet, beside]) = (shoot(false), shoot(true));
+    assert!(green(dry) < 0.05, "the shape is {dry:?} without water");
+    assert!(green(wet) > 0.1, "the shape is {wet:?} below water");
+    assert!(green(beside) < 0.05, "the water itself is {beside:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
     let mut stage = open_with_someone_at(vec3(0.0, 1.0, 20.0));
     // Many small shapes are behind a wall, and some look out beside it.

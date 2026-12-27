@@ -35,6 +35,8 @@ pub(crate) struct Rest {
     missing: Arc<AtomicU32>,
     /// Says whether the picture of the voxels and of the map behind them may have to change.
     pub(crate) needs_map: bool,
+    /// Says whether the view itself changed, and not only people in it.
+    pub(crate) is_moved: bool,
 }
 
 impl Rest {
@@ -44,6 +46,7 @@ impl Rest {
             voxel_frames,
             missing: Arc::new(AtomicU32::new(voxel_frames)),
             needs_map: true,
+            is_moved: false,
         }
     }
 

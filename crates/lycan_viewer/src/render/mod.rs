@@ -53,6 +53,7 @@ impl Plugin for PassesPlugin {
         bevy::asset::embedded_asset!(app, "voxels.wesl");
         bevy::asset::embedded_asset!(app, "average.wesl");
         bevy::asset::embedded_asset!(app, "ground.wesl");
+        bevy::asset::embedded_asset!(app, "water.wesl");
         app.add_plugins((
             ExtractComponentPlugin::<Rays>::default(),
             ExtractComponentPlugin::<Look>::default(),

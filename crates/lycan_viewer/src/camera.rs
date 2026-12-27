@@ -922,6 +922,7 @@ pub(crate) fn rest(
     let left = rest.go_on(is_different || motion.next.is_some());
     let needs_voxels = left + rest.frame > STILL;
     rest.needs_map = is_moved || needs_voxels;
+    rest.is_moved = is_moved;
     let is_active = is_different || needs_voxels || motion.next.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;

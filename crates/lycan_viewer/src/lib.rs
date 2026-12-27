@@ -39,6 +39,7 @@ mod tests;
 mod text;
 mod viewer;
 mod volume;
+mod water;
 mod words;
 
 use std::env;
