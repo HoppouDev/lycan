@@ -73,8 +73,7 @@ impl Default for Paint {
 impl Paint {
     /// Reads a material, or returns nothing for one that can't be shown.
     pub(crate) fn read(folders: &Folders, name: &str) -> Result<Option<Paint>, Error> {
-        let path = folders.path(name).ok_or(Error::Missing("material"))?;
-        let settings = Settings(kv3::read(Resource::open(&path)?.block("DATA")?)?);
+        let settings = Settings::open(folders, name)?;
         let shader = settings.0["m_shaderName"].as_str().unwrap_or_default();
         let shader = shader.rsplit('/').next().unwrap_or_default();
         let is_on = |name| settings.is_on(name);
@@ -182,6 +181,12 @@ impl Paint {
     }
 }
 
+/// Returns the name of the texture of a sky.
+pub(crate) fn sky(folders: &Folders, name: &str) -> Result<String, Error> {
+    let texture = Settings::open(folders, name)?.texture("g_tSkyTexture");
+    texture.ok_or(Error::Missing("texture"))
+}
+
 /// Returns the average color of a texture.
 fn mean(folders: &Folders, name: &str) -> Result<Vec3, Error> {
     let path = folders.path(name).ok_or(Error::Missing("texture"))?;
@@ -192,6 +197,11 @@ fn mean(folders: &Folders, name: &str) -> Result<Vec3, Error> {
 pub(crate) struct Settings(Value);
 
 impl Settings {
+    fn open(folders: &Folders, name: &str) -> Result<Self, Error> {
+        let path = folders.path(name).ok_or(Error::Missing("material"))?;
+        Ok(Settings(kv3::read(Resource::open(&path)?.block("DATA")?)?))
+    }
+
     fn find(&self, list: &str, value: &str, name: &str) -> Option<&Value> {
         let mut settings = self.0[list].as_array()?.iter();
         Some(&settings.find(|setting| setting["m_name"] == name)?[value])

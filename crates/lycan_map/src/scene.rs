@@ -6,6 +6,7 @@ use glam::{Affine3A, Quat, Vec3};
 use serde_json::Value;
 
 use crate::find::Folders;
+use crate::light::Light;
 use crate::resource::{Error, Reader, Resource, blob};
 
 /// Are the components that show a model which never moves.
@@ -37,8 +38,9 @@ pub(crate) struct Scene {
     pub(crate) ground: Option<(String, Affine3A)>,
     /// Are the corners of the area where one can walk.
     pub(crate) bounds: Option<[Vec3; 2]>,
-    /// Points to the sun.
-    pub(crate) sun: Option<Vec3>,
+    pub(crate) light: Light,
+    /// Is the material of the sky.
+    pub(crate) sky: Option<String>,
 }
 
 impl Scene {
@@ -153,10 +155,11 @@ impl Walk<'_> {
             let ground = path(&component["Storage"]).map(|name| (name.to_owned(), place));
             self.scene.ground = ground.or(self.scene.ground.take());
         }
-        if kind == "Sandbox.DirectionalLight" {
-            // Its light goes forward, which is x in the game.
-            self.scene.sun = (-place.transform_vector3(Vec3::X)).try_normalize();
+        if kind == "Sandbox.SkyBox2D" {
+            let sky = path(&component["SkyMaterial"]).map(str::to_owned);
+            self.scene.sky = sky.or(self.scene.sky.take());
         }
+        self.scene.light.read(component, place);
         let Some(model) = path(&component["Model"]).filter(|_| SHOWN.contains(&kind)) else {
             return;
         };
@@ -218,7 +221,7 @@ fn path(value: &Value) -> Option<&str> {
 }
 
 /// Reads numbers with commas in between.
-fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
+pub(crate) fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
     let numbers = value.as_str()?.split(',');
     let numbers: Option<Vec<f32>> = numbers.map(|number| number.trim().parse().ok()).collect();
     numbers?.try_into().ok()
@@ -321,6 +324,8 @@ mod tests {
                 { "Components": [model("e", "models/dev/box.vmdl")] },
                 { "Rotation": "0,0.70710677,0,0.70710677", "Components": [
                     { "__type": "Sandbox.DirectionalLight" },
+                    { "__type": "Sandbox.SkyBox2D", "SkyMaterial": { "Path": "sky.vmat" } },
+                    { "__type": "Sandbox.ColorAdjustments", "__enabled": false, "Brightness": 3 },
                 ]},
             ],
             "SceneProperties": { "NavMesh": {
@@ -350,7 +355,9 @@ mod tests {
         let plant = scene.objects[2].place.transform_point3(Vec3::X);
         assert!(plant.abs_diff_eq(Vec3::new(8.0, 6.0, 7.0), 1e-4), "{plant}");
         // Its light goes straight down.
-        assert!(scene.sun.unwrap().abs_diff_eq(Vec3::Z, 1e-4));
+        assert!(scene.light.sun.unwrap().abs_diff_eq(Vec3::Z, 1e-4));
+        assert_eq!(scene.light.brightness, 1.0);
+        assert_eq!(scene.sky.as_deref(), Some("sky.vmat"));
         assert_eq!(
             scene.bounds,
             Some([Vec3::new(-1.0, -2.0, -3.0), Vec3::new(1.0, 2.0, 3.0)])

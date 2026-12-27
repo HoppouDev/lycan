@@ -1,4 +1,4 @@
-//! Reads the colors of textures, which stay packed as the graphics card wants them.
+//! Reads the pixels of textures, which stay packed as the graphics card wants them.
 
 use std::io::Read;
 
@@ -8,6 +8,8 @@ use crate::resource::{Error, Resource, array_at, f32_at, u16_at, u32_at};
 
 /// Is the most pixels on a side, because the running game needs the memory more.
 const MOST: u32 = 1024;
+/// Is the flag of a texture that surrounds everything.
+const CUBE: u16 = 0x10;
 /// Is the kind of extra data that tells how sizes are packed.
 const PACKED: u32 = 4;
 /// Says that sizes are packed with Zstandard.
@@ -20,6 +22,10 @@ pub enum Format {
     Bc1,
     /// Has 16 bytes for 16 pixels.
     Bc3,
+    /// Has 8 bytes for 16 pixels, which only have a single number each.
+    Bc4,
+    /// Has 16 bytes for 16 pixels, which can be brighter than white.
+    Bc6h,
     /// Has 16 bytes for 16 pixels.
     Bc7,
     /// Has 4 bytes for each pixel.
@@ -31,16 +37,32 @@ impl Format {
     fn length(self, [width, height]: [u32; 2]) -> usize {
         let blocks = width.div_ceil(4) as usize * height.div_ceil(4) as usize;
         match self {
-            Format::Bc1 => blocks * 8,
-            Format::Bc3 | Format::Bc7 => blocks * 16,
+            Format::Bc1 | Format::Bc4 => blocks * 8,
+            Format::Bc3 | Format::Bc6h | Format::Bc7 => blocks * 16,
             Format::Rgba8 => width as usize * height as usize * 4,
         }
     }
 }
 
-/// Is a texture with colors, whose values are not linear.
+/// Says what the pixels of a texture stand for.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Content {
+    /// Are colors, whose values are not linear.
+    #[default]
+    Colors,
+    /// Are numbers, such as directions.
+    Numbers,
+}
+
+/// Is a texture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
+    /// Says what its pixels stand for.
+    pub content: Content,
+    /// Says whether it surrounds everything.
+    ///
+    /// Each size then has six squares, to the sides +x, -x, +y, -y, +z and -z.
+    pub is_cube: bool,
     /// Is how many pixels it has in each direction.
     pub size: [u32; 2],
     /// Says how its pixels are packed.
@@ -57,15 +79,19 @@ pub(crate) fn average(file: &Resource) -> Result<[f32; 3], Error> {
     Ok([f32_at(head, 4)?, f32_at(head, 8)?, f32_at(head, 12)?])
 }
 
-pub(crate) fn read(file: &Resource) -> Result<Texture, Error> {
+pub(crate) fn read(file: &Resource, content: Content) -> Result<Texture, Error> {
     let head = file.block("DATA")?;
+    let is_cube = u16_at(head, 2)? & CUBE != 0;
+    let squares = if is_cube { 6 } else { 1 };
     let size = [u32::from(u16_at(head, 20)?), u32::from(u16_at(head, 22)?)];
     let [format, levels] = array_at(head, 26)?;
     let format = match format {
         1 => Format::Bc1,
         2 => Format::Bc3,
         4 => Format::Rgba8,
+        19 => Format::Bc6h,
         20 => Format::Bc7,
+        27 => Format::Bc4,
         _ => return Err(Error::Unknown("texture")),
     };
     let most = size[0].max(size[1]);
@@ -84,7 +110,7 @@ pub(crate) fn read(file: &Resource) -> Result<Texture, Error> {
     let mut rest = file.rest()?;
     let mut pictures = Vec::with_capacity(sizes.len());
     for (level, size) in sizes.iter().enumerate().rev() {
-        let length = format.length(*size);
+        let length = format.length(*size) * squares;
         let packed = lengths.as_ref().map_or(length, |lengths| lengths[level]);
         let (picture, larger) = rest.split_at_checked(packed).ok_or(Error::Short)?;
         rest = larger;
@@ -102,7 +128,7 @@ pub(crate) fn read(file: &Resource) -> Result<Texture, Error> {
     let mut levels = 0;
     for (picture, length) in pictures.iter().rev() {
         // This only ends early for sides that are no power of 2.
-        if format.length(size.map(|side| (side >> levels).max(1))) != *length {
+        if format.length(size.map(|side| (side >> levels).max(1))) * squares != *length {
             break;
         }
         // A size that would not get smaller is not packed.
@@ -113,6 +139,8 @@ pub(crate) fn read(file: &Resource) -> Result<Texture, Error> {
         levels += 1;
     }
     Ok(Texture {
+        content,
+        is_cube,
         size,
         format,
         levels,
@@ -202,7 +230,7 @@ pub(crate) mod tests {
     fn has_the_largest_size_first() {
         for is_packed in [false, true] {
             let file = Resource::new(write(8, 3, is_packed)).unwrap();
-            let texture = read(&file).unwrap();
+            let texture = read(&file, Content::Colors).unwrap();
             assert_eq!((texture.size, texture.levels), ([8, 8], 3));
             let lengths = [(0, 256), (1, 64), (2, 16)];
             let data = lengths.map(|(level, length)| vec![level; length]).concat();
@@ -212,8 +240,25 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_texture_around_everything_has_six_squares() {
+        let mut bytes = write(2, 1, false);
+        bytes[16 + 12 + 2] = CUBE as u8;
+        // The length of the packed size, which is the last number of the head, is that of all squares.
+        let picture = bytes.len() - 2 * 2 * 4;
+        bytes[picture - 4..picture].copy_from_slice(&96_u32.to_le_bytes());
+        bytes.extend([7; 80]);
+        let texture = read(&Resource::new(bytes).unwrap(), Content::Colors).unwrap();
+        assert!(texture.is_cube);
+        assert_eq!(texture.data.len(), 96);
+    }
+
+    #[test]
     fn leaves_out_sizes_that_need_too_much_memory() {
-        let texture = read(&Resource::new(write(4096, 5, true)).unwrap()).unwrap();
+        let texture = read(
+            &Resource::new(write(4096, 5, true)).unwrap(),
+            Content::Colors,
+        )
+        .unwrap();
         assert_eq!((texture.size, texture.levels), ([1024, 1024], 3));
         assert_eq!(texture.data[0], 2);
     }
@@ -232,7 +277,7 @@ pub(crate) mod tests {
         }
         bytes.extend([1; 8]);
         bytes.extend([0; 32]);
-        let texture = read(&Resource::new(bytes).unwrap()).unwrap();
+        let texture = read(&Resource::new(bytes).unwrap(), Content::Colors).unwrap();
         assert_eq!((texture.size, texture.levels), ([8, 8], 2));
         assert_eq!(texture.data, [vec![0; 32], vec![1; 8]].concat());
     }
@@ -241,6 +286,6 @@ pub(crate) mod tests {
     fn rejects_a_texture_that_ends_too_early() {
         let bytes = write(8, 2, false);
         let file = Resource::new(bytes[..bytes.len() - 1].to_vec()).unwrap();
-        assert!(matches!(read(&file), Err(Error::Short)));
+        assert!(matches!(read(&file, Content::Colors), Err(Error::Short)));
     }
 }

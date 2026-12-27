@@ -9,6 +9,7 @@ mod cut;
 mod find;
 mod ground;
 mod kv3;
+mod light;
 mod material;
 mod model;
 mod pieces;
@@ -26,6 +27,7 @@ pub use crate::cut::Area;
 use crate::find::Folders;
 use crate::ground::Heights;
 pub use crate::ground::{Ground, Layer};
+pub use crate::light::Light;
 pub use crate::material::Material;
 use crate::material::Paint;
 pub use crate::model::Mesh;
@@ -34,7 +36,7 @@ use crate::pieces::{Group, arrange};
 pub use crate::resource::Error;
 use crate::resource::Resource;
 use crate::scene::Scene;
-pub use crate::texture::{Format, Texture};
+pub use crate::texture::{Content, Format, Texture};
 pub use crate::water::{Flow, Water};
 
 /// Is a mesh that can stand in many places.
@@ -73,7 +75,7 @@ pub struct Map {
     pub copies: Vec<Copy>,
     /// Are the materials of the shapes.
     pub materials: Vec<Material>,
-    /// Are the textures of materials and of the ground.
+    /// Are the textures of materials, of the ground and of the sky.
     pub textures: Vec<Texture>,
     /// Is the painted ground, if there is one.
     pub ground: Option<Ground>,
@@ -81,8 +83,10 @@ pub struct Map {
     ///
     /// Shapes are cut at its sides, so that each copy is either inside or outside.
     pub area: Area,
-    /// Points to the sun, if the map has one.
-    pub sun: Option<Vec3>,
+    /// Is the light of the map, and what happens to its colors.
+    pub light: Light,
+    /// Is the number of the texture of the sky, which surrounds everything.
+    pub sky: Option<usize>,
     /// Says what is left out because it is broken or missing.
     pub problems: Vec<String>,
 }
@@ -116,13 +120,17 @@ impl Map {
                     .layers
                     .into_iter()
                     .map(|(texture, repeats)| Layer {
-                        texture: names.texture(texture),
+                        texture: names.texture(texture, Content::Colors),
                         repeats,
                     })
                     .collect(),
             });
         }
-        map.sun = scene.sun;
+        map.light = scene.light;
+        if let Some(name) = &scene.sky {
+            let sky = map.check(name, material::sky(folders, name));
+            map.sky = sky.map(|sky| names.texture(sky, Content::Colors));
+        }
         map.area = area(scene.bounds, map.ground.as_ref());
         let mut models = HashMap::new();
         for object in &scene.objects {
@@ -190,22 +198,24 @@ impl Map {
     }
 
     /// Reads all textures, and removes those that are broken from their materials.
-    fn read_textures(&mut self, folders: &Folders, names: &[String]) {
+    fn read_textures(&mut self, folders: &Folders, names: &[(String, Content)]) {
         let read: Vec<_> = names
             .par_iter()
-            .map(|name| {
+            .map(|(name, content)| {
                 let path = folders.path(name).ok_or(Error::Missing("texture"))?;
-                texture::read(&Resource::open(&path)?)
+                texture::read(&Resource::open(&path)?, *content)
             })
             .collect();
         let mut numbers = Vec::with_capacity(names.len());
-        for (name, texture) in names.iter().zip(read) {
+        for ((name, _), texture) in names.iter().zip(read) {
             let texture = self.check(name, texture);
             numbers.push(texture.map(|texture| {
                 self.textures.push(texture);
                 self.textures.len() - 1
             }));
         }
+        let sky = self.sky.and_then(|sky| numbers[sky]);
+        self.sky = sky.filter(|sky| self.textures[*sky].is_cube);
         for material in &mut self.materials {
             material.texture = material.texture.and_then(|texture| numbers[texture]);
             let water = material.water.take();
@@ -247,14 +257,16 @@ fn area(bounds: Option<[Vec3; 2]>, ground: Option<&Ground>) -> Area {
 struct Names {
     /// Has nothing for materials that are left out.
     materials: HashMap<String, Option<(usize, Paint)>>,
-    textures: Vec<String>,
+    /// Are the names of textures, and what their pixels stand for.
+    textures: Vec<(String, Content)>,
 }
 
 impl Names {
-    fn texture(&mut self, name: String) -> usize {
-        let known = self.textures.iter().position(|known| *known == name);
+    fn texture(&mut self, name: String, content: Content) -> usize {
+        let texture = (name, content);
+        let known = self.textures.iter().position(|known| *known == texture);
         known.unwrap_or_else(|| {
-            self.textures.push(name);
+            self.textures.push(texture);
             self.textures.len() - 1
         })
     }
@@ -275,9 +287,11 @@ impl Names {
                 Ok(paint) => paint,
             };
             let paint = paint.map(|paint| {
-                let texture = paint.texture.clone().map(|name| self.texture(name));
+                let texture = paint.texture.clone();
+                let texture = texture.map(|name| self.texture(name, Content::Colors));
                 let water = paint.water.clone();
-                let water = water.and_then(|water| water.with(|name| Some(self.texture(name))));
+                let mut number = |name| Some(self.texture(name, Content::Numbers));
+                let water = water.and_then(|water| water.with(&mut number));
                 map.materials.push(Material {
                     color: paint.color.to_array(),
                     texture,

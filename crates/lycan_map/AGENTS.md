@@ -11,7 +11,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `find.rs` | Finds the workshop item with a map in Steam's folders |
 | `resource.rs`, `kv3.rs` | Read the container of all compiled files, and the data in models and materials |
 | `scene.rs` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
-| `model.rs`, `material.rs`, `texture.rs` | Read meshes, how they look, and their colors |
+| `model.rs`, `material.rs`, `texture.rs` | Read meshes, how they look, and their textures |
+| `light.rs` | Reads the light of a map, and what the game does with colors at the end |
 | `water.rs` | Reads the values of the shader for water |
 | `ground.rs` | Reads the painted ground, and gives it fewer triangles |
 | `pieces.rs` | Takes merged meshes apart, finds copies among their pieces, and splits large shapes |

@@ -2,7 +2,7 @@
 //!
 //! The map stands still, so its picture is kept together with that of the voxels in `render/layer.rs`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
@@ -31,7 +31,8 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::extract_component::ExtractComponent;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{
-    AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureUsages,
+    AsBindGroup, Extent3d, ShaderType, TextureDataOrder, TextureDimension, TextureFormat,
+    TextureUsages, TextureViewDescriptor, TextureViewDimension,
 };
 use bevy::shader::ShaderRef;
 
@@ -686,19 +687,6 @@ impl Ready {
         });
         let waters = map.materials.iter().enumerate();
         let waters = waters.filter_map(|(number, material)| Some((number, material.water?)));
-        let waters: HashMap<_, _> = waters.collect();
-        // These hold directions, and not colors.
-        let plain: HashSet<usize> = waters
-            .values()
-            .flat_map(|water| {
-                water
-                    .waves
-                    .into_iter()
-                    .chain([water.foam])
-                    .chain(water.flow)
-            })
-            .collect();
-        let images = map.textures.into_iter().enumerate();
         // The lowest place becomes the one farthest to the south.
         let [low, high] = [map.area.low, map.area.high];
         Ready {
@@ -706,11 +694,9 @@ impl Ready {
             copies: copies.collect(),
             low: vec3(low.x, low.z, -high.y) * METERS,
             high: vec3(high.x, high.z, -low.y) * METERS,
-            sun: map.sun.map(|sun| vec3(sun.x, sun.z, -sun.y)),
-            waters,
-            images: images
-                .map(|(number, texture)| image(texture, !plain.contains(&number)))
-                .collect(),
+            sun: map.light.sun.map(|sun| vec3(sun.x, sun.z, -sun.y)),
+            waters: waters.collect(),
+            images: map.textures.into_iter().map(image).collect(),
             shapes: map
                 .shapes
                 .into_iter()
@@ -749,22 +735,24 @@ impl Ground {
 }
 
 /// Returns a texture for Bevy, which repeats and stays sharp at flat angles.
-fn image(texture: lycan_map::Texture, has_colors: bool) -> Image {
+fn image(texture: lycan_map::Texture) -> Image {
     let [width, height] = texture.size;
     let format = match texture.format {
         lycan_map::Format::Bc1 => TextureFormat::Bc1RgbaUnormSrgb,
         lycan_map::Format::Bc3 => TextureFormat::Bc3RgbaUnormSrgb,
+        lycan_map::Format::Bc4 => TextureFormat::Bc4RUnorm,
+        lycan_map::Format::Bc6h => TextureFormat::Bc6hRgbUfloat,
         lycan_map::Format::Bc7 => TextureFormat::Bc7RgbaUnormSrgb,
         lycan_map::Format::Rgba8 => TextureFormat::Rgba8UnormSrgb,
     };
-    let format = match has_colors {
-        true => format,
-        false => format.remove_srgb_suffix(),
+    let format = match texture.content {
+        lycan_map::Content::Colors => format,
+        lycan_map::Content::Numbers => format.remove_srgb_suffix(),
     };
     let size = Extent3d {
         width,
         height,
-        depth_or_array_layers: 1,
+        depth_or_array_layers: if texture.is_cube { 6 } else { 1 },
     };
     let mut image = Image::new_uninit(
         size,
@@ -773,7 +761,14 @@ fn image(texture: lycan_map::Texture, has_colors: bool) -> Image {
         RenderAssetUsages::RENDER_WORLD,
     );
     image.data = Some(texture.data);
+    image.data_order = TextureDataOrder::MipMajor;
     image.texture_descriptor.mip_level_count = texture.levels;
+    if texture.is_cube {
+        image.texture_view_descriptor = Some(TextureViewDescriptor {
+            dimension: Some(TextureViewDimension::Cube),
+            ..default()
+        });
+    }
     let repeat = ImageAddressMode::Repeat;
     let linear = ImageFilterMode::Linear;
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
@@ -864,13 +859,15 @@ pub(crate) mod tests {
             let mut ready = news.recv().unwrap().unwrap();
             if has_water {
                 let image = lycan_map::Texture {
+                    content: lycan_map::Content::Numbers,
+                    is_cube: false,
                     size: [1, 1],
                     format: lycan_map::Format::Rgba8,
                     levels: 1,
                     // This looks straight up.
                     data: vec![128, 128, 255, 255],
                 };
-                ready.images.push(super::image(image, false));
+                ready.images.push(super::image(image));
                 ready.materials.push((rough(), None));
                 ready.waters.insert(1, water::tests::green());
                 ready.shapes.push((ready.shapes[0].0.clone(), 1));
