@@ -6,6 +6,7 @@ use crate::colors::Rgb;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::camera_controller::pan_orbit_camera::controller::MinimalPanOrbitCameraPlugin;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
+use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
@@ -118,6 +119,8 @@ impl Plugin for ViewerPlugin {
                 (picture::go_on, camera::rest, map::rest)
                     .chain()
                     .after(TransformSystems::Propagate)
+                    // Only cameras that are on by then get shadows.
+                    .before(SimulationLightSystems::UpdateDirectionalLightCascades)
                     .before(VisibilitySystems::CheckVisibility),
             );
         match &self.source {
@@ -299,6 +302,7 @@ fn show_voxels(
             blocks: UVec3::ZERO,
             least: f32::MAX,
             sun: land.sun(),
+            film: land.film(),
             fog: FOG,
             ..shape
         };
@@ -307,6 +311,7 @@ fn show_voxels(
     *rays = Rays {
         least: level(settings.least),
         sun: land.sun(),
+        film: land.film(),
         fog: FOG,
         deep: settings.reach as f32 * shape.voxel,
         ..shape

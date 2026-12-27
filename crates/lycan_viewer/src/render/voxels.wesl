@@ -4,6 +4,7 @@
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_render::view::View;
+import lycan_viewer::render::grade::graded;
 
 struct Rays {
     /// Is the lowest corner of the volume in meters.
@@ -34,6 +35,8 @@ struct Rays {
     scale: vec2<f32>,
     /// Is how far the fog goes on in the ground in meters, because time is counted at the feet.
     deep: f32,
+    /// Is the exposure, the brightness and the saturation of the map.
+    film: vec3<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -398,10 +401,6 @@ fn sight_aside(pixel: vec2<f32>) -> Sight {
     return sight((pixel + rays.aside) / view.main_pass_viewport.zw);
 }
 
-/// Is how bright and colorful the map is, so that everything else stands out.
-const MAP_LIGHT: f32 = 0.4;
-const MAP_COLOR: f32 = 0.5;
-
 /// Returns the nearest pixel that the map has.
 fn on_map(pixel: vec2<i32>) -> vec2<i32> {
     return clamp(pixel, vec2<i32>(0), vec2<i32>(textureDimensions(map_depth)) - 1);
@@ -420,9 +419,7 @@ fn distance_of(depth: f32) -> f32 {
 /// Puts light in front of the map.
 fn over_map(light: vec4<f32>, pixel: vec2<f32>) -> vec4<f32> {
     let color = textureLoad(map, on_map(vec2<i32>(pixel)), 0);
-    let gray = dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let calm = mix(vec3<f32>(gray), color.rgb, MAP_COLOR) * MAP_LIGHT;
-    return light + (1.0 - light.a) * vec4<f32>(calm, color.a);
+    return light + (1.0 - light.a) * vec4<f32>(graded(color.rgb, rays.film) * color.a, color.a);
 }
 
 struct Surface {

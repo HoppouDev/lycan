@@ -1,0 +1,100 @@
+//! Lights surfaces of the map like the game does.
+//!
+//! This is `lighting.slangh` of the game for a sun and a sky, whose light is the same from all sides.
+//! The light of the game falls off more softly than that of Bevy, and has no π in it.
+
+import bevy_pbr::render::{
+    mesh_view_bindings::{lights, view},
+    pbr_functions::calculate_view,
+    pbr_lighting::{EnvBRDFApprox, F_AB},
+    shadows::fetch_directional_shadow,
+};
+
+/// Is a place on a surface that light falls on.
+struct Surface {
+    place: vec4<f32>,
+    /// Is where it is in the picture.
+    pixel: vec2<f32>,
+    /// Points away from the mesh, without any bumps.
+    level: vec3<f32>,
+    /// Points away from the surface.
+    normal: vec3<f32>,
+    color: vec3<f32>,
+    roughness: f32,
+    /// Is how much it reflects like metal.
+    metalness: f32,
+    /// Is how much light of the sky arrives in dark corners.
+    shade: f32,
+    /// Is the same for the light of the sun.
+    sun_shade: f32,
+    /// Is 1 for a surface that reflects light, and 0 for one that only has its color.
+    shine: f32,
+    /// Is the brightest light that falls on it, and the brightest it can look.
+    brightest: f32,
+}
+
+/// Is how much a surface that is no metal reflects from straight ahead.
+const REFLECTED: f32 = 0.04;
+/// Is the average color of the sky of the game.
+const SKY: vec3<f32> = vec3<f32>(0.101, 0.319, 0.698);
+/// Is brighter than anything that the picture can show.
+const ANY_BRIGHTNESS: f32 = 1e4;
+
+/// Returns a rough surface in the light, whose other values can be changed afterwards.
+fn rough(place: vec4<f32>, pixel: vec2<f32>, normal: vec3<f32>, color: vec3<f32>) -> Surface {
+    return Surface(place, pixel, normal, normal, color, 1.0, 0.0, 1.0, 1.0, 1.0, ANY_BRIGHTNESS);
+}
+
+/// Returns the direction to the camera.
+fn to_camera(place: vec4<f32>) -> vec3<f32> {
+    return calculate_view(place, view.clip_from_view[3].w == 1.0);
+}
+
+/// Returns how rough a surface looks, because bumps that are smaller than a pixel blur what it reflects.
+fn blurred(roughness: f32, normal: vec3<f32>) -> f32 {
+    let right = dpdx(normal);
+    let down = dpdy(normal);
+    let bend = saturate(max(dot(right, right), dot(down, down)));
+    return max(roughness, pow(bend, 0.333));
+}
+
+/// Returns how much light of the sun a surface reflects to the camera (`ComputeGGXBRDF`).
+fn glint(normal: vec3<f32>, to_sun: vec3<f32>, to_eye: vec3<f32>, roughness: f32) -> f32 {
+    let toward_sun = max(dot(normal, to_sun), 0.0);
+    let toward_eye = max(dot(normal, to_eye), 0.0);
+    let toward_half = dot(normal, normalize(to_sun + to_eye));
+    let sharp = pow(roughness, 4.0);
+    let spread = toward_half * toward_half * (sharp - 1.0) + 1.0;
+    let k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    let hidden = 4.0 * mix(k, 1.0, toward_sun) * mix(k, 1.0, toward_eye);
+    return toward_sun * sharp / (max(spread * spread, 1e-30) * hidden);
+}
+
+/// Returns the light that comes from a surface to the camera.
+fn lit(surface: Surface) -> vec3<f32> {
+    let to_eye = to_camera(surface.place);
+    let roughness = blurred(surface.roughness, surface.level);
+    let toward_eye = max(dot(surface.normal, to_eye), 0.0);
+    let reflected = mix(vec3<f32>(REFLECTED), surface.color, surface.metalness);
+    let own = surface.color * (1.0 - surface.metalness);
+
+    var light = lights.ambient_color.rgb * surface.shade;
+    // shortcut: the sky is one color, read a cubemap to reflect trees and clouds.
+    var shine = EnvBRDFApprox(reflected, F_AB(roughness, toward_eye)) * SKY * surface.shade;
+    if lights.n_directional_lights > 0u {
+        let to_sun = lights.directional_lights[0].direction_to_light;
+        let toward_sun = max(dot(surface.normal, to_sun), 0.0);
+        if toward_sun > 0.0 {
+            let ahead = (view.view_from_world * surface.place).z;
+            let sun = lights.directional_lights[0].color.rgb
+                * fetch_directional_shadow(0u, surface.place, surface.level, ahead, surface.pixel);
+            let power = (1.0 - surface.roughness) * 0.8 + 0.6;
+            light += sun * pow(toward_sun, power) * (power + 1.0) * 0.5 * surface.sun_shade;
+            let edge = pow(1.0 - max(dot(to_sun, normalize(to_sun + to_eye)), 0.0), 5.0);
+            shine += sun * mix(reflected, vec3<f32>(1.0), edge)
+                * glint(surface.normal, to_sun, to_eye, roughness);
+        }
+    }
+    let most = vec3<f32>(surface.brightest);
+    return min(min(light, most) * own + shine * surface.shine, most);
+}

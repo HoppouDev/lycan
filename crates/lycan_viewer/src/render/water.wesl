@@ -8,11 +8,9 @@ import bevy_pbr::render::{
     mesh_view_bindings::{
         depth_prepass_texture, view, view_transmission_sampler, view_transmission_texture,
     },
-    pbr_functions::{apply_pbr_lighting, calculate_view, main_pass_post_lighting_processing},
-    pbr_lighting::{EnvBRDFApprox, F_AB},
-    pbr_types::pbr_input_new,
     view_transformations::{depth_ndc_to_view_z, position_ndc_to_world, uv_to_ndc},
 };
+import lycan_viewer::render::light::{lit, rough, to_camera};
 
 /// Has the same fields as `Look` in `water.rs`, and `Flow` in `lycan_map` explains them.
 struct Look {
@@ -63,14 +61,10 @@ struct Look {
 const INCH: f32 = 0.0254;
 /// Is how much nearer than the ground something may be to be seen bent, in inches.
 const BENT: f32 = 10.0;
-/// Is the brightest light, which the viewer shows as white (`FinalColorClamp`).
+/// Is the brightest light, which already looks white (`FinalColorClamp`).
 ///
 /// The game allows far more and has bloom, but here it would only make edges of sparkles jagged.
-const BRIGHTEST: f32 = 2.5;
-/// Is how much a surface that is no metal reflects from straight ahead.
-const REFLECTED: f32 = 0.04;
-/// Is the average color of the sky of the game.
-const SKY: vec3<f32> = vec3<f32>(0.101, 0.319, 0.698);
+const BRIGHTEST: f32 = 12.5;
 /// Is less than any depth, so that nothing at all counts as very far away.
 const FARTHEST: f32 = 1e-7;
 
@@ -113,17 +107,6 @@ fn depth_behind(pixel: vec2<f32>) -> f32 {
 /// Returns how far away something with this depth is straight ahead, in inches.
 fn ahead(depth: f32) -> f32 {
     return -depth_ndc_to_view_z(depth) / INCH;
-}
-
-/// Returns the reflection of the sky, which is nearly all the light on the water of the game.
-///
-/// Bevy has almost none on such a surface, because it takes dark materials for shaded ones.
-// shortcut: the sky is one color, read the baked cubemap of the map to reflect trees and clouds.
-fn reflect_sky(normal: vec3<f32>, to_camera: vec3<f32>) -> vec3<f32> {
-    let color = vec3<f32>(REFLECTED * (1.0 - look.metallic));
-    // The surface is seen from below too.
-    let facing = abs(dot(normal, to_camera));
-    return EnvBRDFApprox(color, F_AB(look.roughness, facing)) * SKY;
 }
 
 @fragment
@@ -182,26 +165,18 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     var foam = pow(1.0 - saturate(column / max(0.001, look.foam_depth)), look.foam_power);
     foam *= smoothstep(look.foam_up, 1.0, normalize(in.world_normal).y);
     foam = saturate(foam * foam_share * look.foam_strength);
-    let lit = mix(color * (1.0 - look.clearness), look.foam_color, foam);
+    let matte = mix(color * (1.0 - look.clearness), look.foam_color, foam);
 
-    var surface = pbr_input_new();
-    surface.frag_coord = in.position;
-    surface.world_position = in.world_position;
-    surface.world_normal = normalize(in.world_normal);
-    // On a map, y goes to the north and z up.
-    surface.N = normalize(vec3<f32>(waves.x, waves.z, -waves.y));
-    surface.is_orthographic = view.clip_from_view[3].w == 1.0;
-    surface.V = calculate_view(in.world_position, surface.is_orthographic);
-    surface.material.base_color = vec4<f32>(lit * (1.0 - look.glow) + sparkle, 1.0);
-    surface.material.perceptual_roughness = look.roughness;
-    surface.material.metallic = look.metallic;
-
-    var out: FragmentOutput;
-    out.color = apply_pbr_lighting(surface);
+    // On a map, y goes to the north and z up. The surface is seen from below too.
+    let up = normalize(vec3<f32>(waves.x, waves.z, -waves.y));
+    let side = select(-1.0, 1.0, dot(in.world_normal, to_camera(in.world_position)) >= 0.0);
+    let own = matte * (1.0 - look.glow) + sparkle;
+    var surface = rough(in.world_position, in.position.xy, up * side, own);
+    surface.level = normalize(in.world_normal) * side;
+    surface.roughness = look.roughness;
+    surface.metalness = look.metallic;
     // This light was in the picture before, so it is not lit once more (`Emission`).
-    let shining = seen * look.clearness * (1.0 - foam) + lit * look.glow
-        + reflect_sky(surface.N, surface.V);
-    out.color = vec4<f32>(min(out.color.rgb + shining, vec3<f32>(BRIGHTEST)), 1.0);
-    out.color = main_pass_post_lighting_processing(surface, out.color);
-    return out;
+    let shining = seen * look.clearness * (1.0 - foam) + matte * look.glow;
+    let shown = min(lit(surface) + shining, vec3<f32>(BRIGHTEST));
+    return FragmentOutput(vec4<f32>(shown, 1.0));
 }

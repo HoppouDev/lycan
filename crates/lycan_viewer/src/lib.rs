@@ -34,6 +34,7 @@ mod settings;
 mod stage;
 mod status;
 mod steps;
+mod surface;
 #[cfg(test)]
 mod tests;
 mod text;

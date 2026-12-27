@@ -2,9 +2,8 @@
 
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, VertexOutput},
-    pbr_fragment::pbr_input_from_standard_material,
-    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import lycan_viewer::render::light::{lit, rough};
 
 /// Is how often each texture repeats from one side of the ground to the other.
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> repeats: array<vec4<f32>, 2>;
@@ -69,11 +68,8 @@ fn painted(uv: vec2<f32>) -> vec3<f32> {
 }
 
 @fragment
-fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
-    var surface = pbr_input_from_standard_material(in, is_front);
-    surface.material.base_color = vec4<f32>(painted(in.uv), 1.0);
-    var out: FragmentOutput;
-    out.color = apply_pbr_lighting(surface);
-    out.color = main_pass_post_lighting_processing(surface, out.color);
-    return out;
+fn fragment(in: VertexOutput) -> FragmentOutput {
+    let normal = normalize(in.world_normal);
+    let surface = rough(in.world_position, in.position.xy, normal, painted(in.uv));
+    return FragmentOutput(vec4<f32>(lit(surface), 1.0));
 }

@@ -2,7 +2,6 @@
 //!
 //! The map stands still, so its picture is kept together with that of the voxels in `render/layer.rs`.
 
-use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
@@ -35,12 +34,14 @@ use bevy::render::render_resource::{
     TextureUsages, TextureViewDescriptor, TextureViewDimension,
 };
 use bevy::shader::ShaderRef;
+use lycan_map::Light;
 
 use crate::camera::{self, SUN};
 use crate::recording::Opened;
 use crate::render::{Halved, Rest};
 use crate::settings::Settings;
 use crate::stage::Wake;
+use crate::surface::Surface;
 use crate::water::{self, Water};
 use crate::words::METERS;
 
@@ -112,6 +113,7 @@ impl Plugin for MapPlugin {
         app.add_plugins((
             MaterialPlugin::<Painted>::default(),
             MaterialPlugin::<Water>::default(),
+            MaterialPlugin::<Surface>::default(),
         ))
         .init_resource::<Land>()
         .add_systems(Startup, prepare)
@@ -151,14 +153,23 @@ pub(crate) struct Land {
     version: u32,
     /// Is how many more frames it counts up, because not everything arrives at once.
     fresh: u32,
-    /// Points to the sun of the map.
-    sun: Option<Vec3>,
+    light: Light,
 }
 
 impl Land {
     /// Returns where the sun is, which lights people and voxels as well.
     pub(crate) fn sun(&self) -> Vec3 {
-        self.sun.unwrap_or(SUN).normalize()
+        let sun = self.light.sun.map(|sun| vec3(sun.x, sun.z, -sun.y));
+        sun.unwrap_or(SUN).normalize()
+    }
+
+    /// Returns the exposure, the brightness and the saturation, which are no part of the light.
+    pub(crate) fn film(&self) -> Vec3 {
+        vec3(
+            self.light.exposure,
+            self.light.brightness,
+            self.light.saturation,
+        )
     }
 
     /// Returns whether the map is not there yet.
@@ -209,6 +220,10 @@ impl Terrain<'_, '_> {
         Some(hit.distance)
     }
 }
+
+/// Marks the sun that only lights the map.
+#[derive(Clone, Component, Copy, Debug)]
+struct MapSun;
 
 /// Is the camera that draws the map for its parent.
 #[derive(Clone, Component, Copy, Debug, Default, ExtractComponent)]
@@ -263,17 +278,14 @@ impl CameraProjection for Copied {
 #[derive(Debug)]
 struct Ready {
     images: Vec<Image>,
-    /// Has the number of the texture of each material.
-    materials: Vec<(StandardMaterial, Option<usize>)>,
-    /// Has the numbers of those materials that are water.
-    waters: HashMap<usize, lycan_map::Water>,
+    materials: Vec<lycan_map::Material>,
     shapes: Vec<(Mesh, usize)>,
     /// Has the number of the shape of each copy.
     copies: Vec<(usize, Transform, bool)>,
     ground: Option<Ground>,
     low: Vec3,
     high: Vec3,
-    sun: Option<Vec3>,
+    light: Light,
 }
 
 #[derive(Debug)]
@@ -288,8 +300,8 @@ struct Ground {
 /// Creates the light for the map, which no figure gets.
 fn prepare(mut commands: Commands) {
     commands.spawn((
+        MapSun,
         DirectionalLight {
-            illuminance: 5000.0,
             shadow_maps_enabled: true,
             ..default()
         },
@@ -341,10 +353,7 @@ pub(crate) fn add_camera(
             (Tonemapping::None, DebandDither::Disabled),
             ClusterConfig::Single,
             TemporalJitter::default(),
-            AmbientLight {
-                brightness: 900.0,
-                ..default()
-            },
+            AmbientLight::default(),
             RenderLayers::layer(MAP_LAYER),
             ChildOf(view),
         ))
@@ -419,7 +428,7 @@ fn receive(
     mut land: ResMut<Land>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut surfaces: ResMut<Assets<Surface>>,
     mut painted: ResMut<Assets<Painted>>,
     mut waters: ResMut<Assets<Water>>,
 ) {
@@ -443,22 +452,15 @@ fn receive(
         .collect();
     let materials: Vec<_> = ready
         .materials
-        .into_iter()
-        .map(|(material, texture)| {
-            materials.add(StandardMaterial {
-                base_color_texture: texture.map(|texture| images_[texture].clone()),
-                ..material
-            })
-        })
-        .collect();
-    let waters: HashMap<usize, _> = ready
-        .waters
         .iter()
-        .map(|(number, water)| {
-            (
-                *number,
-                MeshMaterial3d(waters.add(Water::new(water, &images_))),
-            )
+        .map(|material| surfaces.add(Surface::new(material, &images_)))
+        .collect();
+    let waters: Vec<_> = ready
+        .materials
+        .iter()
+        .map(|material| {
+            let water = Water::new(material.water.as_ref()?, &images_);
+            Some(MeshMaterial3d(waters.add(water)))
         })
         .collect();
     let shapes: Vec<_> = ready
@@ -477,7 +479,7 @@ fn receive(
             RenderLayers::layer(MAP_LAYER),
             ChildOf(if is_outside { outside } else { root }),
         );
-        match waters.get(material) {
+        match &waters[*material] {
             Some(water) => wet.push((part, water.clone(), NotShadowCaster)),
             None => solid.push((part, MeshMaterial3d(materials[*material].clone()))),
         }
@@ -487,7 +489,7 @@ fn receive(
     if let Some(ground) = ready.ground {
         let layer = |i: usize| images_[ground.layers[i]].clone();
         let material = painted.add(Painted {
-            base: rough(),
+            base: StandardMaterial::default(),
             extension: Layers {
                 repeats: ground.repeats,
                 cover: images.add(ground.cover),
@@ -518,16 +520,34 @@ fn receive(
         commands.spawn_batch(tiles);
     }
     (land.low, land.high) = (ready.low, ready.high);
-    land.sun = ready.sun;
+    land.light = ready.light;
     (land.root, land.outside) = (Some(root), Some(outside));
     (land.version, land.fresh) = (1, FRESH);
 }
 
-/// Turns all lights to where the sun of the map is.
-fn shine(land: Res<Land>, mut lights: Query<&mut Transform, With<DirectionalLight>>) {
+/// Turns all lights to where the sun of the map is, and gives the map the colors of its light.
+fn shine(
+    land: Res<Land>,
+    mut lights: Query<&mut Transform, With<DirectionalLight>>,
+    mut suns: Query<&mut DirectionalLight, With<MapSun>>,
+    mut skies: Query<&mut AmbientLight, With<MapView>>,
+) {
     let place = Transform::from_translation(land.sun()).looking_at(Vec3::ZERO, Vec3::Y);
     for mut light in &mut lights {
         light.set_if_neq(place);
+    }
+    // The shaders of the map take these colors as they are, and not as an amount of light.
+    let [sun, sky] = [land.light.sun_color, land.light.sky_color]
+        .map(|color| Color::LinearRgba(LinearRgba::from_f32_array_no_alpha(color)));
+    for mut light in &mut suns {
+        if light.color != sun {
+            (light.color, light.illuminance) = (sun, 1.0);
+        }
+    }
+    for mut light in &mut skies {
+        if light.color != sky {
+            (light.color, light.brightness) = (sky, 1.0);
+        }
     }
 }
 
@@ -647,36 +667,8 @@ pub(crate) fn rest(
     }
 }
 
-/// Returns a material that does not shine, like almost everything outdoors.
-fn rough() -> StandardMaterial {
-    StandardMaterial {
-        perceptual_roughness: 1.0,
-        reflectance: 0.1,
-        ..default()
-    }
-}
-
 impl Ready {
     fn new(map: lycan_map::Map) -> Self {
-        let materials = map.materials.iter().map(|material| {
-            let [red, green, blue, cover] = material.color;
-            let alpha_mode = match material.cutout {
-                Some(least) => AlphaMode::Mask(least),
-                None if cover < 1.0 => AlphaMode::Blend,
-                None => AlphaMode::Opaque,
-            };
-            let looks = StandardMaterial {
-                base_color: Color::linear_rgba(red, green, blue, cover),
-                alpha_mode,
-                double_sided: material.is_two_sided,
-                cull_mode: match material.is_two_sided {
-                    true => None,
-                    false => rough().cull_mode,
-                },
-                ..rough()
-            };
-            (looks, material.texture)
-        });
         let copies = map.copies.iter().map(|copy| {
             let place = Transform {
                 translation: Vec3::from_array(copy.place.to_array()),
@@ -685,17 +677,14 @@ impl Ready {
             };
             (copy.shape, place, copy.is_outside)
         });
-        let waters = map.materials.iter().enumerate();
-        let waters = waters.filter_map(|(number, material)| Some((number, material.water?)));
         // The lowest place becomes the one farthest to the south.
         let [low, high] = [map.area.low, map.area.high];
         Ready {
-            materials: materials.collect(),
+            materials: map.materials,
             copies: copies.collect(),
             low: vec3(low.x, low.z, -high.y) * METERS,
             high: vec3(high.x, high.z, -low.y) * METERS,
-            sun: map.light.sun.map(|sun| vec3(sun.x, sun.z, -sun.y)),
-            waters: waters.collect(),
+            light: map.light,
             images: map.textures.into_iter().map(image).collect(),
             shapes: map
                 .shapes
@@ -819,6 +808,18 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
 pub(crate) mod tests {
     use super::*;
 
+    /// Returns something white without a texture.
+    fn surface() -> lycan_map::Material {
+        lycan_map::Material {
+            color: [1.0; 4],
+            texture: None,
+            cutout: None,
+            is_two_sided: false,
+            is_shiny: false,
+            water: None,
+        }
+    }
+
     impl Land {
         /// Returns a map of round shapes, each with its middle and its size in meters.
         ///
@@ -833,14 +834,13 @@ pub(crate) mod tests {
             });
             let ready = Ready {
                 images: Vec::new(),
-                waters: HashMap::new(),
-                materials: vec![(rough(), None)],
+                materials: vec![surface()],
                 shapes: vec![(Sphere::new(0.5).mesh().uv(48, 24), 0)],
                 copies: copies.collect(),
                 ground: None,
                 low: Vec3::splat(-10.0),
                 high: Vec3::splat(10.0),
-                sun: None,
+                light: Light::default(),
             };
             let (sender, news) = mpsc::channel();
             sender.send(Ok(Box::new(ready))).unwrap();
@@ -854,10 +854,11 @@ pub(crate) mod tests {
         pub(crate) fn pond(has_water: bool) -> Self {
             let bed = (Vec3::ZERO, Vec3::splat(4.0), false);
             let water = (vec3(0.0, 4.0, 0.0), vec3(20.0, 0.1, 20.0), false);
-            let mut land = Land::of(&[bed, water]);
-            let news = land.news.take().unwrap().into_inner().unwrap();
-            let mut ready = news.recv().unwrap().unwrap();
-            if has_water {
+            Land::of(&[bed, water]).with(|ready| {
+                if !has_water {
+                    ready.copies.pop();
+                    return;
+                }
                 let image = lycan_map::Texture {
                     content: lycan_map::Content::Numbers,
                     is_cube: false,
@@ -868,17 +869,32 @@ pub(crate) mod tests {
                     data: vec![128, 128, 255, 255],
                 };
                 ready.images.push(super::image(image));
-                ready.materials.push((rough(), None));
-                ready.waters.insert(1, water::tests::green());
+                ready.materials.push(lycan_map::Material {
+                    water: Some(water::tests::green()),
+                    ..surface()
+                });
                 ready.shapes.push((ready.shapes[0].0.clone(), 1));
                 ready.copies[1].0 = 1;
-            } else {
-                ready.copies.pop();
-            }
+            })
+        }
+
+        /// Returns the same map with another light and with shapes of another color.
+        pub(crate) fn lit(self, light: Light, color: [f32; 3]) -> Self {
+            self.with(|ready| {
+                ready.light = light;
+                ready.materials[0].color = Vec3::from_array(color).extend(1.0).to_array();
+            })
+        }
+
+        /// Changes a map that nobody took yet.
+        fn with(mut self, change: impl FnOnce(&mut Ready)) -> Self {
+            let news = self.news.take().unwrap().into_inner().unwrap();
+            let mut ready = news.recv().unwrap().unwrap();
+            change(&mut ready);
             let (sender, news) = mpsc::channel();
             sender.send(Ok(ready)).unwrap();
-            land.news = Some(Mutex::new(news));
-            land
+            self.news = Some(Mutex::new(news));
+            self
         }
     }
 

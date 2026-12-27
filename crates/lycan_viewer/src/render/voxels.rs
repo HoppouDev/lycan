@@ -82,6 +82,7 @@ pub(crate) struct Rays {
     pub(crate) step: f32,
     pub(crate) scale: Vec2,
     pub(crate) deep: f32,
+    pub(crate) film: Vec3,
 }
 
 /// Has what both looks need for each frame.

@@ -15,6 +15,7 @@ use bevy::render::extract_component::{
 use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::sync_component::SyncComponent;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
+use bevy::shader::load_shader_library;
 
 pub(crate) use self::layer::Rest;
 pub use self::voxels::Look;
@@ -54,6 +55,9 @@ impl Plugin for PassesPlugin {
         bevy::asset::embedded_asset!(app, "average.wesl");
         bevy::asset::embedded_asset!(app, "ground.wesl");
         bevy::asset::embedded_asset!(app, "water.wesl");
+        bevy::asset::embedded_asset!(app, "surface.wesl");
+        load_shader_library!(app, "light.wesl");
+        load_shader_library!(app, "grade.wesl");
         app.add_plugins((
             ExtractComponentPlugin::<Rays>::default(),
             ExtractComponentPlugin::<Look>::default(),

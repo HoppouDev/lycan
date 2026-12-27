@@ -297,6 +297,7 @@ impl Names {
                     texture,
                     cutout: paint.cutout,
                     is_two_sided: paint.is_two_sided,
+                    is_shiny: paint.is_shiny,
                     water,
                 });
                 (map.materials.len() - 1, paint)

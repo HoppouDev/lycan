@@ -492,6 +492,41 @@ fn cut_trees_come_and_go_while_the_camera_rests() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn the_map_has_the_colors_of_the_game() {
+    // These are the light of the pond in the game and its dirt, and what its shaders make of them.
+    let light = lycan_map::Light {
+        // North is the other way than in the view, and z is up.
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        sun_color: [1.5, 1.49, 1.42],
+        sky_color: [0.741_62, 0.656_79, 0.855_81],
+        exposure: 1.319_508,
+        brightness: 1.185,
+        saturation: 1.04,
+    };
+    let dirt = [0.217_09, 0.109_49, 0.033_42];
+    let [sunny, shady] = [[183, 123, 53], [131, 72, 19]];
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is beside the camera, and between the ground and the sun.
+    let cloud = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), false);
+
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    for (shapes, expected) in [(&[ground][..], sunny), (&[ground, cloud], shady)] {
+        let world = stage.world();
+        world.insert_resource(Land::of(shapes).lit(light, dirt));
+        let eye = Transform::from_xyz(0.0, 6.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        let color = color_at(&picture, picture.size() / 2).to_u8_array_no_alpha();
+        let is_same = color
+            .iter()
+            .zip(expected)
+            .all(|(one, other)| one.abs_diff(other) <= 2);
+        assert!(is_same, "{color:?} is not {expected:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn water_colors_what_is_below_it() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let mut shoot = |has_water| {

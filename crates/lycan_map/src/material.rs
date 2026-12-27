@@ -21,6 +21,8 @@ pub struct Material {
     pub cutout: Option<f32>,
     /// Says whether it is seen from behind too.
     pub is_two_sided: bool,
+    /// Says whether it reflects light, and does not only have a color.
+    pub is_shiny: bool,
     /// Says how it flows if it is water, for which the color is only a simpler form.
     pub water: Option<Water>,
 }
@@ -32,6 +34,7 @@ pub(crate) struct Paint {
     pub(crate) texture: Option<String>,
     pub(crate) cutout: Option<f32>,
     pub(crate) is_two_sided: bool,
+    pub(crate) is_shiny: bool,
     pub(crate) water: Option<Water<String>>,
     /// Is how often the texture repeats.
     repeat: Vec2,
@@ -63,6 +66,7 @@ impl Default for Paint {
             texture: None,
             cutout: None,
             is_two_sided: false,
+            is_shiny: true,
             water: None,
             repeat: Vec2::ONE,
             dress: Dress::Plain,
@@ -143,6 +147,7 @@ impl Paint {
             _ => Paint {
                 color: color("g_vColorTint").extend(1.0),
                 texture: settings.texture("g_tColor"),
+                is_shiny: is_on("F_SPECULAR"),
                 cutout: is_on("F_ALPHA_TEST")
                     .then(|| float("g_flAlphaTestReference").unwrap_or(0.5)),
                 repeat: settings
