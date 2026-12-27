@@ -64,6 +64,7 @@ impl Control {
 
     /// Looks at the recorder again, and returns whether it ended by itself.
     pub fn update(&mut self) -> bool {
+        self.collect();
         if self.recorder.is_none() {
             self.recorder = Recorder::find();
         }
@@ -76,9 +77,9 @@ impl Control {
             return false;
         }
         self.recorder = None;
-        self.collect();
         let saved = match mem::take(&mut self.state) {
             State::Running(progress) => Some(progress),
+            State::Failed { saved, .. } => saved,
             _ => None,
         };
         // A viewer that was opened later only knows when the recording began.
@@ -125,6 +126,14 @@ impl Control {
             }
             sleep(LOOK);
         }
+        if recorder.is_running() {
+            // It stops as soon as it can, and until then `update` keeps looking at it.
+            self.state = State::Failed {
+                reason: "the recorder does not answer yet".to_owned(),
+                saved: recorder.progress(),
+            };
+            return;
+        }
         if let State::Running(last) = &self.state {
             // The folder is known by now, so this works without the process.
             self.state = State::Saved(recorder.progress().unwrap_or_else(|| last.clone()));
@@ -133,14 +142,15 @@ impl Control {
         }
         self.recorder = None;
         self.started = None;
-        self.collect();
     }
 
-    /// Collects the recorder that ended, if it was started here.
+    /// Frees the number of the recorder that was started here once it ended.
     fn collect(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            // This only frees its number, so nothing depends on the result.
-            let _ = child.wait();
+        // Waiting for it could take forever, so this is tried with each update instead.
+        if let Some(child) = &mut self.child
+            && !matches!(child.try_wait(), Ok(None))
+        {
+            self.child = None;
         }
     }
 }
