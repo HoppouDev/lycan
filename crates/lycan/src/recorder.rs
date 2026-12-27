@@ -7,10 +7,11 @@ use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::thread::sleep;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use lycan_recording::format::{CAPTURES, MAPS, NAMES, RECORDINGS};
 
+use crate::clock::unix_time;
 use crate::session::{Moment, SEARCH_INTERVAL, Session};
 use crate::tape::Tape;
 
@@ -48,7 +49,7 @@ fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<()
                 continue;
             }
         };
-        let time = SystemTime::now().duration_since(UNIX_EPOCH)?;
+        let time = unix_time();
         let recording = match recording {
             Some(recording) => recording,
             None => recording.insert(create(time)?),

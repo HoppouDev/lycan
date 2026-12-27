@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod background;
+pub mod clock;
 pub mod control;
 pub mod players;
 pub mod recorder;

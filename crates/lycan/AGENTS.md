@@ -14,6 +14,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `game.rs` | Finds things by their names in the game's code |
 | `types/` | Mirrors the game's classes as they lie in memory |
 | `tape.rs` | Turns players into captures, in a file or in memory |
+| `clock.rs` | Tells the time for captures, which never goes back |
 | `recorder.rs` | Records until the program is stopped |
 | `background.rs` | Starts, finds and stops recorders, which are processes of their own |
 | `control.rs` | Keeps track of the recorder for the viewer |
@@ -25,6 +26,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - The game goes on while it is read, so every read can fail or return garbage.
   Limit lengths, and try again instead of giving up.
 - The player at this computer always gets id 0, so a recording can only start with them.
+- Captures are in the order of time, so date them with `clock::unix_time` and not with `SystemTime`.
 - A capture is written in one piece, so that a recorder can be stopped at any time.
 - A recorder locks its captures, and nothing may delete a recording while they are locked.
 - A recorder is found by the name of its program and its first argument, so `PROGRAM` in `background.rs` has to match the name of the viewer.

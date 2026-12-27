@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::{self, sleep};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use bevy::platform::collections::HashMap;
+use lycan::clock::unix_time;
 use lycan::players::Sample;
 use lycan::server::Server;
 use lycan::session::{Moment, SEARCH_INTERVAL, Session};
@@ -76,12 +77,6 @@ pub(crate) struct Guest {
     pub(crate) ping: i32,
     /// Is the unix time in milliseconds at which they joined.
     pub(crate) joined: u64,
-}
-
-/// Returns the time since the Unix epoch.
-pub(crate) fn unix_time() -> Duration {
-    let time = SystemTime::now().duration_since(UNIX_EPOCH);
-    time.unwrap_or_default()
 }
 
 /// Follows the game until `tell` returns that nobody listens any more.
