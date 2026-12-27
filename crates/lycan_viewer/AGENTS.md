@@ -47,6 +47,8 @@ That pass also puts the sky where nothing else is, but not behind a map that is 
 `render/shadows.rs` keeps the shadows until the camera, the sun or the map changes, so nothing that throws one may ever move.
 `render/surface.wesl` has ports of all shaders for things and plants, and `render/ground.wesl` that for the ground.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
+Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
 The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
 What differs from copy to copy, such as the wind or the color of a flower, is calculated from its place in the shader, so that copies stay copies.
 Plants that sway need a larger `Aabb`, or they vanish at the edge of the view.

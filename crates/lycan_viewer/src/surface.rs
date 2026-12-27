@@ -21,8 +21,9 @@ const HOLES: f32 = 1e-3;
 /// Textures that are missing are white.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 #[bind_group_data(Style)]
+#[data(0, Look, binding_array(10))]
+#[bindless]
 pub(crate) struct Surface {
-    #[uniform(0)]
     look: Look,
     #[sampler(1)]
     #[texture(2)]
@@ -105,6 +106,12 @@ pub(crate) struct Style {
     sways: bool,
     /// Is the name of a special kind in the shader.
     kind: Option<&'static str>,
+}
+
+impl From<&Surface> for Look {
+    fn from(surface: &Surface) -> Self {
+        surface.look
+    }
 }
 
 impl From<&Surface> for Style {

@@ -2,7 +2,10 @@
 //!
 //! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR` and `BANK`, or none.
 
+@if(BINDLESS)
+import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d};
 import bevy_pbr::render::{
+    mesh_bindings::mesh,
     mesh_functions::{
         get_world_from_local, mesh_normal_local_to_world, mesh_position_local_to_world,
     },
@@ -47,6 +50,32 @@ struct Look {
     layers_roughness: vec4<f32>,
 }
 
+/// Has the numbers of everything that belongs to a material, in the order of their bindings.
+struct Numbers {
+    look: u32,
+    repeating: u32,
+    colors: u32,
+    bumps: u32,
+    shade: u32,
+    noise: u32,
+    extra: u32,
+    colors_1: u32,
+    colors_2: u32,
+    colors_3: u32,
+    bumps_1: u32,
+    bumps_2: u32,
+    bumps_3: u32,
+}
+
+/// Bevy binds the materials of all copies together if the graphics card can do that.
+@if(BINDLESS) {
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<storage> numbers: array<Numbers>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(10) var<storage> looks: array<Look>;
+/// Are the values of the material that `choose` has found.
+var<private> look: Look;
+var<private> own: Numbers;
+}
+@else {
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var repeating: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var colors: texture_2d<f32>;
@@ -60,6 +89,61 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var bumps_1: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var bumps_2: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var bumps_3: texture_2d<f32>;
+const own: Numbers = Numbers(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u);
+}
+
+/// Finds the material of a copy, which has to happen before anything else.
+fn choose(instance: u32) {
+    @if(BINDLESS) {
+        own = numbers[mesh[instance].material_and_lightmap_bind_group_slot & 0xffffu];
+        look = looks[own.look];
+    }
+}
+
+/// Returns the color of a texture with this number.
+fn read(number: u32, uv: vec2<f32>) -> vec4<f32> {
+    @if(BINDLESS)
+    return textureSample(bindless_textures_2d[number], bindless_samplers_filtering[own.repeating], uv);
+    @else {
+        switch number {
+            case 3u: { return textureSample(bumps, repeating, uv); }
+            case 4u: { return textureSample(shade, repeating, uv); }
+            case 5u: { return textureSample(noise, repeating, uv); }
+            case 6u: { return textureSample(extra, repeating, uv); }
+            case 7u: { return textureSample(colors_1, repeating, uv); }
+            case 8u: { return textureSample(colors_2, repeating, uv); }
+            case 9u: { return textureSample(colors_3, repeating, uv); }
+            case 10u: { return textureSample(bumps_1, repeating, uv); }
+            case 11u: { return textureSample(bumps_2, repeating, uv); }
+            case 12u: { return textureSample(bumps_3, repeating, uv); }
+            default: { return textureSample(colors, repeating, uv); }
+        }
+    }
+}
+
+/// Returns the finest color of `noise` or `extra`.
+fn read_finest(number: u32, uv: vec2<f32>) -> vec4<f32> {
+    @if(BINDLESS)
+    return textureSampleLevel(bindless_textures_2d[number], bindless_samplers_filtering[own.repeating], uv, 0.0);
+    @else {
+        if number == own.noise {
+            return textureSampleLevel(noise, repeating, uv, 0.0);
+        }
+        return textureSampleLevel(extra, repeating, uv, 0.0);
+    }
+}
+
+/// Returns how many pixels `colors` or `extra` has.
+fn size_of(number: u32) -> vec2<f32> {
+    @if(BINDLESS)
+    return vec2<f32>(textureDimensions(bindless_textures_2d[number]));
+    @else {
+        if number == own.colors {
+            return vec2<f32>(textureDimensions(colors));
+        }
+        return vec2<f32>(textureDimensions(extra));
+    }
+}
 
 /// Has the time in seconds, for which the depth pass has another place.
 @if(PREPASS_PIPELINE)
@@ -78,23 +162,24 @@ fn gust(place: vec2<f32>, delay: f32) -> f32 {
     let speed = look.wind.x;
     let size = look.wind.y;
     let at = place / size + look.direction * globals.time * speed / size + delay * look.wind.w;
-    return textureSampleLevel(noise, repeating, at, 0.0).r;
+    return read_finest(own.noise, at).r;
 }
 
 /// Returns how far the wind moves a plant in inches (`MainVs` of `foliage_grass.shader`).
 fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
     let on_mask = (place - look.mask.xy) / look.mask.z + 0.5;
-    let turn = (textureSampleLevel(extra, repeating, on_mask, 0.0).xy - 0.5) * look.mask.w;
+    let turn = (read_finest(own.extra, on_mask).xy - 0.5) * look.mask.w;
     let weight = saturate(abs(turn.x) + abs(turn.y));
     let wind = gust(place, delay);
     let at = (place + look.direction * globals.time * look.flutter.x) / look.flutter.y;
-    let small = textureSampleLevel(noise, repeating, at, 0.0).r;
+    let small = read_finest(own.noise, at).r;
     let strength = wind + small * look.flutter.z * mix(wind * wind, 1.0, weight);
     return -(look.direction + turn) * look.wind.z * strength * (1.0 - uv.y);
 }
 
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
+    choose(packed.instance_index);
     let corner = decompress_vertex(packed, packed.instance_index);
     let world = get_world_from_local(packed.instance_index);
     var out: VertexOutput;
@@ -152,15 +237,15 @@ fn painted(in: VertexOutput) -> vec4<f32> {
     uv *= look.strands.x;
     @if(PLANT) {
         // These textures don't repeat in the game.
-        let edge = 0.5 / vec2<f32>(textureDimensions(colors));
+        let edge = 0.5 / size_of(own.colors);
         uv = clamp(uv, edge, 1.0 - edge);
     }
-    var color = textureSample(colors, repeating, uv);
+    var color = read(own.colors, uv);
     let far = outside(in);
     @if(FUZZ) {
         let strand = in.uv * look.strands.y;
         let length = random(floor(strand), vec3<f32>(0.1031));
-        let height = length * textureSample(extra, repeating, uv).r;
+        let height = length * read(own.extra, uv).r;
         let is_beside = distance(fract(strand) * 2.0, vec2<f32>(1.0)) + far * look.strands.w > look.strands.z;
         if is_beside || height < look.ends.x + far * look.ends.y {
             leave_out();
@@ -168,7 +253,7 @@ fn painted(in: VertexOutput) -> vec4<f32> {
         color = vec4<f32>(color.rgb * sqrt(far + 0.3), 1.0);
     }
     @if(FUR) {
-        let hair = textureSample(noise, repeating, in.uv * look.strands.x).r;
+        let hair = read(own.noise, in.uv * look.strands.x).r;
         let share = select(far, pow(far, 2.2), look.strands.w > 0.5);
         if mix(hair, 1.0, look.strands.z) < share {
             leave_out();
@@ -185,6 +270,7 @@ fn painted(in: VertexOutput) -> vec4<f32> {
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
+    choose(in.instance_index);
     painted(in);
     var out: FragmentOutput;
     @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
@@ -195,6 +281,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
 @if(PREPASS_PIPELINE && !PREPASS_FRAGMENT)
 @fragment
 fn fragment(in: VertexOutput) {
+    choose(in.instance_index);
     painted(in);
 }
 
@@ -238,9 +325,9 @@ fn picked(instance: u32) -> vec3<f32> {
     let place = on_map(get_world_from_local(instance)[3].xyz);
     let at = (place + look.offset) * look.wind.x / 1000.0;
     let chance = random(place, vec3<f32>(0.1031, 0.1030, 0.0973)) * 2.0 - 1.0;
-    let share = fract(textureSampleLevel(noise, repeating, at, 0.0).r + chance * look.wind.y);
-    let edge = 0.5 / f32(textureDimensions(extra).x);
-    return textureSampleLevel(extra, repeating, vec2<f32>(clamp(share, edge, 1.0 - edge), 0.5), 0.0).rgb;
+    let share = fract(read_finest(own.noise, at).r + chance * look.wind.y);
+    let edge = 0.5 / size_of(own.extra).x;
+    return read_finest(own.extra, vec2<f32>(clamp(share, edge, 1.0 - edge), 0.5)).rgb;
 }
 
 /// Is the mixed bank of a river.
@@ -261,20 +348,21 @@ fn mixed(in: VertexOutput) -> Mixed {
     let others = pow(corner.rgb, vec3<f32>(look.sharpness));
     let shares = vec4<f32>(others / max(others.x + others.y + others.z, 1e-4) * (1.0 - last), last);
     let layers = look.layers;
-    let color = textureSample(colors, repeating, in.uv * layers[0].w).rgb * layers[0].rgb * shares.x
-        + textureSample(colors_1, repeating, in.uv * layers[1].w).rgb * layers[1].rgb * shares.y
-        + textureSample(colors_2, repeating, in.uv * layers[2].w).rgb * layers[2].rgb * shares.z
-        + textureSample(colors_3, repeating, in.uv * layers[3].w).rgb * layers[3].rgb * shares.w;
-    let bump = textureSample(bumps, repeating, in.uv * layers[0].w).rgb * shares.x
-        + textureSample(bumps_1, repeating, in.uv * layers[1].w).rgb * shares.y
-        + textureSample(bumps_2, repeating, in.uv * layers[2].w).rgb * shares.z
-        + textureSample(bumps_3, repeating, in.uv * layers[3].w).rgb * shares.w;
+    let color = read(own.colors, in.uv * layers[0].w).rgb * layers[0].rgb * shares.x
+        + read(own.colors_1, in.uv * layers[1].w).rgb * layers[1].rgb * shares.y
+        + read(own.colors_2, in.uv * layers[2].w).rgb * layers[2].rgb * shares.z
+        + read(own.colors_3, in.uv * layers[3].w).rgb * layers[3].rgb * shares.w;
+    let bump = read(own.bumps, in.uv * layers[0].w).rgb * shares.x
+        + read(own.bumps_1, in.uv * layers[1].w).rgb * shares.y
+        + read(own.bumps_2, in.uv * layers[2].w).rgb * shares.z
+        + read(own.bumps_3, in.uv * layers[3].w).rgb * shares.w;
     return Mixed(color, dot(look.layers_roughness, shares), bump * 2.0 - 1.0);
 }
 
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    choose(in.instance_index);
     let paint = painted(in);
     let normal = normalize(in.world_normal) * select(-1.0, 1.0, is_front);
     var surface = rough(in.world_position, in.position.xy, normal, paint.rgb * look.color.rgb);
@@ -301,12 +389,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         surface.normal = bent(bank.bump, normal, in.world_position.xyz, in.uv);
     }
     @if(BUMPS) {
-        let bump = textureSample(bumps, repeating, in.uv).rgb;
+        let bump = read(own.bumps, in.uv).rgb;
         surface.roughness = pow(bump.b, look.roughness_power);
         surface.normal = bent(unfolded(bump.rg), normal, in.world_position.xyz, in.uv);
     }
     @if(!BANK && !PLANT && !FUR) {
-        surface.shade = textureSample(shade, repeating, in.uv).r;
+        surface.shade = read(own.shade, in.uv).r;
         surface.sun_shade = mix(1.0, surface.shade, look.sun_shade);
     }
     return FragmentOutput(vec4<f32>(lit(surface), look.color.a));
