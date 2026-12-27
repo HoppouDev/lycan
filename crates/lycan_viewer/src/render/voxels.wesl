@@ -30,6 +30,8 @@ struct Rays {
     aside: vec2<f32>,
     /// Is the length of a step through fog.
     step: f32,
+    /// Is the time for a cubic meter at the level 0, and how often it doubles until the level 1.
+    scale: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -152,16 +154,21 @@ fn level_near(brick: Brick, place: vec3<f32>) -> f32 {
     return level(place);
 }
 
+/// Returns the color for a level.
+fn color_of(level: f32) -> vec3<f32> {
+    let heat = saturate((level - rays.cold) / max(rays.hot - rays.cold, 1e-4));
+    // The first and the last color are in the middle of their texels.
+    let count = f32(textureDimensions(viridis).x);
+    let at = vec2<f32>((heat * (count - 1.0) + 0.5) / count, 0.5);
+    return textureSampleLevel(viridis, smooth_sampler, at, 0.0).rgb;
+}
+
 /// Returns the color for the time that people spent around a place in a brick.
 fn color(brick: Brick, place: vec3<f32>) -> vec3<f32> {
     // Each corner is the middle of a texel, so nothing of other bricks is blended in.
     let texel = brick.at * 2.0 + 0.5 + saturate((place - brick.low) / SIDE);
     let around = textureSampleLevel(corners, smooth_sampler, texel / (vec3<f32>(rays.bricks) * 2.0), 0.0).r;
-    let heat = saturate((around - rays.cold) / max(rays.hot - rays.cold, 1e-4));
-    // The first and the last color are in the middle of their texels.
-    let count = f32(textureDimensions(viridis).x);
-    let at = vec2<f32>((heat * (count - 1.0) + 0.5) / count, 0.5);
-    return textureSampleLevel(viridis, smooth_sampler, at, 0.0).rgb;
+    return color_of(around);
 }
 
 /// Returns where a ray leaves a box.
@@ -200,8 +207,8 @@ struct Stop {
 /// Goes on to the next brick from `start` on.
 ///
 /// Around each empty place, the nodes tell how large the box is in which there is nothing, so that the
-/// ray can leave all of it at once.
-fn next(ray: Ray, start: f32, end: f32) -> Stop {
+/// ray can leave all of it at once. Bricks in which everything is below `least` are left out.
+fn next(ray: Ray, start: f32, end: f32, least: f32) -> Stop {
     let blocks = vec3<i32>(rays.blocks);
     var at = start;
     for (var i = 0u; i < MOST_STEPS && at < end; i++) {
@@ -217,7 +224,7 @@ fn next(ray: Ray, start: f32, end: f32) -> Stop {
             let entry = nodes[node + index(place & vec3<i32>(7), vec3<i32>(8))];
             middle = vec3<f32>(place);
             let brick = unpack(entry, middle * SIDE);
-            if brick.highest > rays.least {
+            if brick.highest > least {
                 let out = leave(ray, brick.low, brick.low + SIDE);
                 return Stop(brick, at, min(max(out, at), end));
             }
@@ -244,7 +251,7 @@ struct Hit {
 fn march(ray: Ray, start: f32, end: f32, length: f32) -> Hit {
     var at = start;
     for (var i = 0u; i < MOST_STEPS; i++) {
-        let stop = next(ray, at, end);
+        let stop = next(ray, at, end, rays.least);
         if stop.brick.highest == 0.0 {
             return Hit(stop.brick, NOTHING);
         }
@@ -367,10 +374,15 @@ struct Sight {
 /// Returns the ray for a place on the screen, which goes from 0 to 1.
 fn sight(uv: vec2<f32>) -> Sight {
     let screen = vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 1.0, 1.0);
-    let near = view.view_from_clip * screen;
-    let direction = normalize(near.xyz / near.w);
+    let clipped = view.view_from_clip * screen;
+    let near = clipped.xyz / clipped.w;
+    // Without perspective, all rays are parallel and start at the picture instead of the eye.
+    let is_flat = view.clip_from_view[3][3] == 1.0;
+    let direction = select(normalize(near), vec3<f32>(0.0, 0.0, -1.0), is_flat);
+    let start = select(vec3<f32>(0.0), near, is_flat);
+    let origin = (view.world_from_view * vec4<f32>(start, 1.0)).xyz;
     let world = (view.world_from_view * vec4<f32>(direction, 0.0)).xyz;
-    let ray = ray((view.world_position - rays.low) / rays.voxel, world);
+    let ray = ray((origin - rays.low) / rays.voxel, world);
     let away = -direction.z * rays.voxel;
     let inside = range(ray);
     return Sight(ray, away, inside.x, inside.y);
@@ -469,10 +481,15 @@ fn blend_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return blend(in, SAME_OF_2);
 }
 
+/// Returns after which share of a step the rays of this frame look first.
+fn first_share() -> f32 {
+    // The golden ratio spreads the starts of all frames evenly over a step.
+    return fract(0.5 + f32(rays.frame) * 0.618034);
+}
+
 /// Returns the fog behind a pixel in this frame of the layer.
 fn glow_aside(pixel: vec2<f32>) -> vec4<f32> {
-    // The golden ratio spreads the starts of all frames evenly over a step.
-    return glow(sight_aside(pixel), fract(0.5 + f32(rays.frame) * 0.618034), NOTHING);
+    return glow(sight_aside(pixel), first_share(), NOTHING);
 }
 
 /// Draws the fog for every fourth pixel in both directions.
@@ -518,7 +535,7 @@ fn glow(sight: Sight, share: f32, distance: f32) -> vec4<f32> {
     var step = 0.0;
     var at = first;
     for (var i = 0u; i < MOST_STEPS && clear > 0.01; i++) {
-        let stop = next(ray, at, last);
+        let stop = next(ray, at, last, rays.least);
         if stop.brick.highest == 0.0 {
             break;
         }
@@ -538,4 +555,52 @@ fn glow(sight: Sight, share: f32, distance: f32) -> vec4<f32> {
         at = max(at, stop.end + PAST);
     }
     return vec4<f32>(glow, 1.0 - clear);
+}
+
+/// Is how much more than the least level a column needs to hide what is behind it.
+const EDGE: f32 = 0.05;
+
+/// Returns the seconds for a square meter in the whole column that a ray goes through.
+fn column(sight: Sight) -> f32 {
+    let ray = sight.ray;
+    let first = sight.start + rays.step * first_share();
+    var seconds = 0.0;
+    var step = 0.0;
+    var at = first;
+    for (var i = 0u; i < MOST_STEPS; i++) {
+        let stop = next(ray, at, sight.end, 0.0);
+        if stop.brick.highest == 0.0 {
+            break;
+        }
+        step = max(step, ceil((stop.start - first) / rays.step - 0.001));
+        for (at = first + step * rays.step; at < stop.end; at = first + step * rays.step) {
+            let level = level_in(stop.brick, ray.origin + ray.direction * at);
+            if level > 0.0 {
+                seconds += rays.scale.x * exp2(level * rays.scale.y);
+            }
+            step += 1.0;
+        }
+        at = max(at, stop.end + PAST);
+    }
+    return seconds * rays.step * rays.voxel;
+}
+
+/// Draws the time of whole columns into the layer, for a view from above.
+@fragment
+fn flat(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let seconds = column(sight_aside(in.position.xy));
+    // Nothing is left of a column without any time, whose logarithm would be infinite.
+    let level = log2(max(seconds, 1e-9) / rays.scale.x) / rays.scale.y;
+    let cover = saturate((level - rays.least) / EDGE);
+    return vec4<f32>(color_of(level), 1.0) * cover;
+}
+
+/// Shows the columns behind figures, who stand on them like on a map.
+@fragment
+fn show_flat(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let pixel = vec2<i32>(in.position.xy);
+    if textureLoad(figures, pixel, 0) > 0.0 {
+        discard;
+    }
+    return textureLoad(layer, pixel, 0);
 }

@@ -1,6 +1,6 @@
 //! Moves the camera, and lets a view that rests become smooth.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_8};
 use std::time::Duration;
 
 use crate::colors;
@@ -49,6 +49,8 @@ const FILLED: f32 = 0.94;
 pub(crate) const SIDE: Vec3 = Vec3::new(-0.35, 0.75, 0.9);
 /// Is how much faster the wheel zooms than Slint scrolls, which is right for a list.
 const WHEEL: f32 = 2.5;
+/// Is how high a camera in 2D is above what it looks at in meters, so that nothing is behind it.
+const HIGH: f32 = 2000.0;
 
 /// Is the part of the view that no card covers, in pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Resource)]
@@ -109,7 +111,7 @@ pub(crate) enum Move {
     Everything,
     /// Changes the distance by a factor.
     Zoom(f32),
-    /// Looks from above with north up, or from the side again.
+    /// Changes to 2D, which looks from above with north up, or back to 3D.
     Above,
     /// Turns around what is in the middle, by an angle in degrees.
     Turn(f32),
@@ -127,11 +129,38 @@ struct Pose {
     /// Is the place in the middle of the view.
     center: Vec3,
     turn: Quat,
-    /// Is how far away the center is.
+    /// Is how far away the center is. In 2D, it is from where a camera in 3D would see as much.
     distance: f32,
 }
 
 impl Pose {
+    /// Returns the pose of a camera whose middle is this far away, in a view with this height.
+    fn new(transform: &Transform, projection: &Projection, away: f32, height: f32) -> Pose {
+        let distance = match projection {
+            Projection::Orthographic(flat) => flat.scale * height / span(1.0),
+            _ => away,
+        };
+        Pose {
+            center: transform.translation + *transform.forward() * away,
+            turn: transform.rotation,
+            distance: distance.max(NEAREST),
+        }
+    }
+
+    /// Returns whether the pose looks straight down with north up.
+    fn is_above(self) -> bool {
+        self.turn.dot(from_above()).abs() > 1.0 - 1e-6
+    }
+
+    /// Returns a projection without perspective, for a view with this height.
+    fn flat(self, height: f32) -> Projection {
+        Projection::Orthographic(OrthographicProjection {
+            scale: span(self.distance) / height,
+            far: 2.0 * HIGH,
+            ..OrthographicProjection::default_3d()
+        })
+    }
+
     fn transform(self) -> Transform {
         let eye = self.center + self.turn * Vec3::Z * self.distance;
         Transform::from_translation(eye).with_rotation(self.turn)
@@ -179,6 +208,8 @@ struct Way {
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Pilot {
     way: Option<Way>,
+    /// Shows a map in 2D, which always looks straight down with north up.
+    pub(crate) is_flat: bool,
     /// Is false after the camera went somewhere else.
     pub(crate) shows_everything: bool,
     /// Is who was followed in the last frame, and where they were.
@@ -193,13 +224,18 @@ impl Pilot {
         (self.way, self.shows_everything) = (None, false);
     }
 
-    /// Returns whether the camera looks straight down, or is about to.
-    pub(crate) fn is_above(&self, camera: &Transform) -> bool {
-        let turn = self.way.map_or(camera.rotation, |way| way.to.turn);
-        (turn * Vec3::NEG_Z).y < -0.99
+    /// Returns the pilot of a new recording, which stays in 2D or 3D.
+    pub(crate) fn start_over(&self) -> Pilot {
+        Pilot {
+            is_flat: self.is_flat,
+            ..default()
+        }
     }
 
-    fn go(&mut self, from: Pose, to: Pose) {
+    fn go(&mut self, from: Pose, mut to: Pose) {
+        if self.is_flat {
+            to.turn = from_above();
+        }
         self.way = Some(Way {
             from,
             to,
@@ -215,20 +251,36 @@ fn from_above() -> Quat {
         .rotation
 }
 
+/// Returns how many meters a camera in 3D sees from top to bottom at a distance.
+fn span(distance: f32) -> f32 {
+    // The angle of a camera is a quarter of a half turn, and each half of it is one side of this.
+    2.0 * distance * FRAC_PI_8.tan()
+}
+
+/// Returns whether a camera has no perspective.
+pub(crate) fn is_flat(camera: &Camera) -> bool {
+    camera.clip_from_view().w_axis.w == 1.0
+}
+
+/// Returns how many meters the view shows from top to bottom, for what is this far away.
+pub(crate) fn height(camera: &Camera, distance: f32) -> f32 {
+    let far = if is_flat(camera) { 1.0 } else { distance };
+    2.0 * far / camera.clip_from_view().y_axis.y
+}
+
 /// Returns how far the free part of a view reaches at a distance of 1, to the side and up.
-fn slope(clip: Mat4, room: Rect, size: Vec2) -> Vec2 {
+fn slope(room: Rect, size: Vec2) -> Vec2 {
     let share = if room.is_empty() {
         Vec2::ONE
     } else {
         room.size() / size
     };
-    // The projection scales by the inverse of the tangent of half of the angle.
-    share / vec2(clip.x_axis.x, clip.y_axis.y)
+    share * size / size.y * span(1.0) / 2.0
 }
 
 /// Returns where a camera is as near as it can be to see all places.
-fn everything(places: impl Iterator<Item = Vec3>, is_above: bool, slope: Vec2) -> Pose {
-    let turn = match is_above {
+fn everything(places: impl Iterator<Item = Vec3>, is_flat: bool, slope: Vec2) -> Pose {
+    let turn = match is_flat {
         true => from_above(),
         false => {
             Transform::from_translation(SIDE)
@@ -242,7 +294,8 @@ fn everything(places: impl Iterator<Item = Vec3>, is_above: bool, slope: Vec2) -
     let mut out = [Vec2::MIN; 2];
     let mut depth = [f32::MAX, f32::MIN];
     for place in places.map(|place| to_view * place) {
-        let near = slope * place.z;
+        // In 2D, places don't get larger when they are nearer.
+        let near = slope * if is_flat { 0.0 } else { place.z };
         out = [out[0].max(near - place.xy()), out[1].max(near + place.xy())];
         depth = [depth[0].min(place.z), depth[1].max(place.z)];
     }
@@ -253,7 +306,7 @@ fn everything(places: impl Iterator<Item = Vec3>, is_above: bool, slope: Vec2) -
     Pose {
         center: turn * middle.extend(center),
         turn,
-        distance: (eye - center).max(NEAREST),
+        distance: (eye - if is_flat { 0.0 } else { center }).max(NEAREST),
     }
 }
 
@@ -272,7 +325,7 @@ pub(crate) fn middle(
 /// Plans the ways that were asked for.
 pub(crate) fn plan(
     mut asked: MessageReader<Move>,
-    camera: Single<(&Camera, &Transform, &PanOrbitCamera, &Rays), With<View>>,
+    camera: Single<(&Camera, &Transform, &Projection, &PanOrbitCamera, &Rays), With<View>>,
     room: Res<Room>,
     built: Option<Res<Built>>,
     crowd: Res<Crowd>,
@@ -280,13 +333,17 @@ pub(crate) fn plan(
     mut settings: ResMut<Settings>,
     mut pilot: ResMut<Pilot>,
 ) {
-    let (camera, transform, controller, rays) = *camera;
+    let (camera, transform, projection, controller, rays) = *camera;
     for ask in asked.read() {
         let (Some(built), Some(size)) = (&built, camera.logical_viewport_size()) else {
             continue;
         };
-        let slope = slope(camera.clip_from_view(), room.0, size);
-        let everything = |is_above| everything(built.places(), is_above, slope);
+        // A map can't be turned.
+        if pilot.is_flat && matches!(ask, Move::Turn(_) | Move::Tilt(_)) {
+            continue;
+        }
+        let slope = slope(room.0, size);
+        let everything = |is_flat| everything(built.places(), is_flat, slope);
         let person = crowd.find(chosen.last().unwrap_or(YOU));
         let person = person.map(|person| (person, person.place + Vec3::Y * EYES));
         let distance = match (settings.viewpoint, person) {
@@ -295,11 +352,7 @@ pub(crate) fn plan(
                 middle(&voxels, transform, controller, rays)
             }),
         };
-        let now = Pose {
-            center: transform.translation + *transform.forward() * distance,
-            turn: transform.rotation,
-            distance: distance.max(NEAREST),
-        };
+        let now = Pose::new(transform, projection, distance, size.y);
         // Another key press adds to a way that is not finished.
         let mut goal = pilot.way.map_or(now, |way| way.to);
         if settings.viewpoint == Viewpoint::Eyes
@@ -314,17 +367,14 @@ pub(crate) fn plan(
                 ..now
             };
         }
-        let is_above = pilot.is_above(transform);
+        pilot.is_flat ^= *ask == Move::Above;
+        let is_flat = pilot.is_flat;
         let showed_everything = std::mem::take(&mut pilot.shows_everything);
         let goal = match *ask {
-            Move::Start => everything(false),
-            Move::Everything => everything(is_above),
-            Move::Above if showed_everything => everything(!is_above),
+            Move::Start | Move::Everything => everything(is_flat),
+            Move::Above if showed_everything => everything(is_flat),
             Move::Above => Pose {
-                turn: match is_above {
-                    true => everything(false).turn,
-                    false => from_above(),
-                },
+                turn: everything(is_flat).turn,
                 ..goal
             },
             Move::Zoom(factor) => Pose {
@@ -343,7 +393,10 @@ pub(crate) fn plan(
             }
             Move::Closer(place) => {
                 settings.viewpoint = Viewpoint::Free;
-                let away = transform.translation.distance(place);
+                let away = match is_flat {
+                    true => now.distance,
+                    false => transform.translation.distance(place),
+                };
                 Pose {
                     center: place,
                     distance: (away * CLOSER).max(NEAREST),
@@ -403,22 +456,39 @@ fn shift(room: Rect, size: Vec2) -> Vec2 {
 
 /// Moves the camera along its way.
 pub(crate) fn glide(
-    camera: Single<(&mut Transform, &mut PanOrbitCamera), With<View>>,
+    camera: Single<
+        (
+            &Camera,
+            &mut Transform,
+            &mut Projection,
+            &mut PanOrbitCamera,
+        ),
+        With<View>,
+    >,
     time: Res<Time<Real>>,
     mut pilot: ResMut<Pilot>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
+    let is_flat = pilot.is_flat;
     let Some(way) = &mut pilot.bypass_change_detection().way else {
         return;
     };
-    let (mut transform, mut controller) = camera.into_inner();
+    let (camera, mut transform, mut projection, mut controller) = camera.into_inner();
+    let Some(size) = camera.logical_viewport_size() else {
+        return;
+    };
     let share = (way.passed.as_secs_f32() / GLIDE.as_secs_f32()).min(1.0);
-    *transform = way
-        .from
-        .toward(way.to, share * share * (3.0 - 2.0 * share))
-        .transform();
+    let mut pose = way.from.toward(way.to, share * share * (3.0 - 2.0 * share));
+    // Without perspective, nobody could see how the camera turns, so it only loses it afterwards.
+    if is_flat && pose.is_above() {
+        *projection = pose.flat(size.y);
+        pose.distance = HIGH;
+    } else if matches!(*projection, Projection::Orthographic(_)) {
+        *projection = Projection::default();
+    }
+    *transform = pose.transform();
     controller.current_motion = motion::CurrentMotion::Stationary;
-    controller.last_anchor_depth = f64::from(-way.to.distance);
+    controller.last_anchor_depth = f64::from(-pose.distance);
     // The first frame after a pause took as long as the pause.
     way.passed += time.delta().min(GLIDE / 8);
     if share >= 1.0 {
@@ -467,6 +537,10 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
             near_clip_limits: 0.05..1.0,
             ..default()
         },
+        orthographic: projections::OrthographicSettings {
+            near_clip_limits: HIGH..HIGH,
+            ..default()
+        },
         zoom_limits: zoom::ZoomLimits {
             min_size_per_pixel: 0.001,
             max_size_per_pixel: 5.0,
@@ -499,11 +573,13 @@ fn anchor(
     let voxels = built.and_then(|built| built.voxels.try_read().ok());
     let hit = voxels.and_then(|voxels| voxels.hit(ray.origin, *ray.direction, rays.least));
     let to_view = transform.affine().inverse();
+    let origin = to_view.transform_point3(ray.origin).as_dvec3();
     let direction = to_view.transform_vector3(*ray.direction).as_dvec3();
-    Some(match hit {
-        Some(distance) => direction * f64::from(distance),
-        None => direction / direction.z * controller.last_anchor_depth(),
-    })
+    let distance = match hit {
+        Some(distance) => f64::from(distance),
+        None => (controller.last_anchor_depth() - origin.z) / direction.z,
+    };
+    Some(origin + direction * distance)
 }
 
 /// Lets the mouse turn, move and zoom the camera.
@@ -528,6 +604,8 @@ pub(crate) fn steer(
         )
     };
     let has_eyes = followed.eyes().is_some();
+    // Stopping on the way to 2D would leave the camera at any angle.
+    let is_turning = pilot.is_flat && !is_flat(camera);
     for touch in touches.read() {
         match *touch {
             Touch::Press { place, pans } => {
@@ -541,6 +619,9 @@ pub(crate) fn steer(
                 let Some((start, pans)) = hand.pressed else {
                     continue;
                 };
+                if is_turning {
+                    continue;
+                }
                 if !hand.is_dragging && place.distance(start) > SLIP {
                     hand.is_dragging = true;
                     if has_eyes {
@@ -554,7 +635,7 @@ pub(crate) fn steer(
                         let to_view = transform.affine().inverse();
                         to_view.transform_point3(place + Vec3::Y * EYES).as_dvec3()
                     });
-                    match pans {
+                    match pans || pilot.is_flat {
                         true => controller.start_pan(below),
                         false => controller.start_orbit(person.or(below)),
                     }
@@ -577,6 +658,7 @@ pub(crate) fn steer(
                 *hand = Hand::default();
             }
             Touch::Scroll { .. } if has_eyes => drop(moves.write(Move::Zoom(1.0))),
+            Touch::Scroll { .. } if is_turning => {}
             Touch::Scroll { place, by } => {
                 pilot.let_go();
                 scrolled += by * WHEEL;
@@ -640,10 +722,10 @@ impl Followed<'_> {
 /// Moves the camera along with a person, or into their eyes.
 pub(crate) fn follow(
     followed: Followed,
-    camera: Single<(&mut Transform, &mut PanOrbitCamera), With<View>>,
+    camera: Single<(&Camera, &mut Transform, &Projection, &mut PanOrbitCamera), With<View>>,
     mut pilot: ResMut<Pilot>,
 ) {
-    let (mut transform, mut controller) = camera.into_inner();
+    let (camera, mut transform, projection, mut controller) = camera.into_inner();
     let pilot = pilot.bypass_change_detection();
     let viewpoint = followed.settings.viewpoint;
     let is_free = viewpoint != Viewpoint::Eyes;
@@ -689,11 +771,9 @@ pub(crate) fn follow(
             let old = last.map(|(_, place)| transform.translation.distance(place + Vec3::Y * EYES));
             let center = someone.place + Vec3::Y * EYES;
             let away = transform.translation.distance(center).max(NEAREST);
-            let now = Pose {
-                center: transform.translation + *transform.forward() * away,
-                turn: transform.rotation,
-                distance: away,
-            };
+            let height = camera.logical_viewport_size().map_or(1.0, |size| size.y);
+            let now = Pose::new(&transform, projection, away, height);
+            let old = old.map(|old| if is_flat(camera) { now.distance } else { old });
             let distance = old.unwrap_or(FOLLOW_DISTANCE).max(NEAREST);
             pilot.shows_everything = false;
             pilot.go(
@@ -800,9 +880,19 @@ pub(crate) fn rest(
         edges.enabled = is_single;
     }
     if is_active {
-        jitter.offset = spread(rest.frame);
+        jitter.offset = shake(rest.frame, camera.clip_from_view());
         redraw.write(RequestRedraw);
     }
+}
+
+/// Returns the offset that makes Bevy look at a place in a pixel for a frame of people.
+pub(crate) fn shake(frame: u32, clip: Mat4) -> Vec2 {
+    let offset = spread(frame);
+    if clip.w_axis.w == 0.0 {
+        return offset;
+    }
+    // Without perspective, Bevy scales it by the projection and by how far away something is.
+    offset * 2.0 / (vec2(clip.x_axis.x, clip.y_axis.y) * HIGH)
 }
 
 /// Returns where in a pixel a frame looks, which fills it evenly over time.
@@ -825,8 +915,6 @@ pub(crate) fn spread(frame: u32) -> Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use bevy::camera::CameraProjection;
-
     use super::*;
 
     #[test]
@@ -888,9 +976,7 @@ mod tests {
             vec3(180.0, 0.0, -40.0),
             vec3(190.0, 30.0, 10.0),
         ];
-        let mut projection = PerspectiveProjection::default();
-        projection.update(size.x, size.y);
-        for (room, is_above) in [
+        for (room, is_flat) in [
             (Rect::default(), false),
             (Rect::new(376.0, 0.0, 1600.0, 796.0), false),
             (Rect::new(376.0, 0.0, 1600.0, 796.0), true),
@@ -901,8 +987,14 @@ mod tests {
                 offset: shift(room, size),
                 size: size.as_uvec2(),
             };
+            let mut pose = everything(places.into_iter(), is_flat, slope(room, size));
+            let mut projection = Projection::default();
+            if is_flat {
+                projection = pose.flat(size.y);
+                pose.distance = HIGH;
+            }
+            projection.update(size.x, size.y);
             let clip = projection.get_clip_from_view_for_sub(&view);
-            let pose = everything(places.into_iter(), is_above, slope(clip, room, size));
             let to_view = pose.transform().to_matrix().inverse();
             let seen = places.map(|place| {
                 let place = clip.project_point3(to_view.transform_point3(place));

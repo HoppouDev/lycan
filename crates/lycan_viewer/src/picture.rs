@@ -15,7 +15,7 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::RequestRedraw;
 
-use crate::camera::{STILL, View, camera, spread};
+use crate::camera::{STILL, View, camera, shake};
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::render::{Look, Rays, Rest};
@@ -98,6 +98,12 @@ pub(crate) fn start(
         offset: view.offset * size.x as f32 / pixels.x.max(1) as f32,
         size,
     });
+    let mut projection = projection.clone();
+    if let Projection::Orthographic(flat) = &mut projection {
+        // Its scale is for a pixel, of which the picture may have more.
+        let height = seen.logical_viewport_size().unwrap_or_default().y;
+        flat.scale *= height / size.y as f32;
+    }
     let shown = opened.begin + playback.moment as u64;
     let name = date(shown, "lycan %Y-%m-%d %H-%M-%S");
     let path = match free_path(Path::new(PICTURES), &name) {
@@ -117,7 +123,7 @@ pub(crate) fn start(
     commands.spawn((
         camera(image.clone(), -2, view),
         *transform,
-        projection.clone(),
+        projection,
         *rays,
         *look,
         Rest::new(look.frames()),
@@ -165,20 +171,20 @@ pub(crate) fn cancel(
 /// Averages frames for a picture, and takes it when there are enough.
 pub(crate) fn go_on(
     mut commands: Commands,
-    painter: Option<Single<(Entity, &Painter, &mut Rest, &mut TemporalJitter)>>,
+    painter: Option<Single<(Entity, &Painter, &Camera, &mut Rest, &mut TemporalJitter)>>,
     mut status: ResMut<Status>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let Some(painter) = painter else {
         return;
     };
-    let (entity, painter, mut rest, mut jitter) = painter.into_inner();
+    let (entity, painter, camera, mut rest, mut jitter) = painter.into_inner();
     redraw.write(RequestRedraw);
     if rest.frame == STILL {
         return;
     }
     let left = rest.go_on(false);
-    jitter.offset = spread(rest.frame);
+    jitter.offset = shake(rest.frame, camera.clip_from_view());
     *status = Status::Painting(rest.share(left));
     if left == 0 {
         let path = painter.path.clone();

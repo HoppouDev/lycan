@@ -221,7 +221,7 @@ fn receive(
             News::Failed(why) => *status = Status::Problem(why),
             News::Built(built) => {
                 if !std::mem::replace(&mut *is_framed, true) {
-                    *pilot = Pilot::default();
+                    *pilot = pilot.start_over();
                     moves.write(Move::Start);
                 } else if playback.is_live
                     && pilot.shows_everything
@@ -277,19 +277,16 @@ fn show_voxels(
     built: Option<Res<Built>>,
     opened: Option<Res<recording::Opened>>,
     playback: Res<Playback>,
-    view: Single<(&mut Rays, &mut Look, &mut Rest), With<View>>,
+    view: Single<(&Camera, &mut Rays, &mut Look, &mut Rest), With<View>>,
 ) {
-    let (mut rays, mut look, mut rest) = view.into_inner();
+    let (camera, mut rays, mut look, mut rest) = view.into_inner();
+    let is_flat = camera::is_flat(camera);
+    look.set_if_neq(if is_flat { Look::Flat } else { settings.look });
     // While new voxels arrive all the time, the light would change with each of them.
     let is_growing =
         settings.grows && playback.is_playing || opened.is_some_and(|opened| opened.live.is_some());
-    rest.voxel_frames = if is_growing {
-        0
-    } else {
-        settings.look.frames()
-    };
-    look.set_if_neq(settings.look);
-    let shape = built.map_or_else(Rays::default, |built| built.rays());
+    rest.voxel_frames = if is_growing { 0 } else { look.frames() };
+    let shape = built.map_or_else(Rays::default, |built| built.rays(is_flat));
     *rays = Rays {
         least: level(settings.least),
         sun: SUN.normalize(),

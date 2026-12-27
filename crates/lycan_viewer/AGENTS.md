@@ -27,6 +27,8 @@ While voxels grow, as in the running game, they are not averaged, because their 
 Rays jump over everything that is empty or below the least level, by what `volume/jumps.rs` packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
+In 2D, `Pilot::is_flat` keeps the camera straight above with north up, and it has no perspective.
+There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
 Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
 
 ## Files

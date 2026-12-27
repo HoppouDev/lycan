@@ -16,7 +16,7 @@ use super::area::Area;
 use super::stays::{Choice, Grid};
 use super::textures::Textures;
 use super::tree::{SIDE, Tree};
-use super::voxels::{Build, Voxels};
+use super::voxels::{Build, SCALE, Voxels};
 use crate::live::{self, Ticket};
 use crate::recording::Opened;
 use crate::render::Rays;
@@ -81,14 +81,18 @@ pub(crate) struct Built {
 
 impl Built {
     /// Returns what a camera needs to know about the voxels.
-    pub(crate) fn rays(&self) -> Rays {
+    ///
+    /// In 2D, colors stand for the time in whole columns.
+    pub(crate) fn rays(&self, is_flat: bool) -> Rays {
+        let [cold, hot] = self.build.ends(is_flat);
         Rays {
             low: self.grid.low,
             voxel: self.grid.voxel,
             blocks: self.grid.blocks,
             bricks: self.bricks,
-            cold: self.build.cold,
-            hot: self.build.hot,
+            cold,
+            hot,
+            scale: SCALE,
             step: self.build.step,
             ..default()
         }

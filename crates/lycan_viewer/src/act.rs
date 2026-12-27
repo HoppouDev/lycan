@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use lycan_window::Action;
 
-use crate::camera::Move;
+use crate::camera::{Move, Pilot};
 use crate::keys::Wish;
 use crate::parts::Front;
 use crate::parts::people::{List, SORTS};
@@ -32,6 +32,7 @@ pub(crate) const PICTURES: [PictureSize; 3] =
 pub(crate) struct Controls<'w, 's> {
     front: NonSend<'w, Front>,
     settings: ResMut<'w, Settings>,
+    pilot: Res<'w, Pilot>,
     playback: ResMut<'w, Playback>,
     chosen: ResMut<'w, Chosen>,
     list: ResMut<'w, List>,
@@ -180,7 +181,7 @@ impl Controls<'_, '_> {
             Action::NextLook => {
                 settings.look = match settings.look {
                     Look::Surface => Look::Fog,
-                    Look::Fog => Look::Surface,
+                    Look::Fog | Look::Flat => Look::Surface,
                 }
             }
             Action::Look => settings.look = LOOKS[value as usize % LOOKS.len()],
@@ -196,7 +197,8 @@ impl Controls<'_, '_> {
     /// With a `value`, it never stops.
     fn look(&mut self, action: Action, value: i32) {
         let viewpoint = match action {
-            Action::Eyes => Viewpoint::Eyes,
+            // A map never looks to the side, so it only follows them.
+            Action::Eyes if !self.pilot.is_flat => Viewpoint::Eyes,
             _ => Viewpoint::Follow,
         };
         if self.settings.viewpoint == viewpoint && value == 0 {

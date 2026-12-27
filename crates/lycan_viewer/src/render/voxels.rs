@@ -45,6 +45,8 @@ pub enum Look {
     Surface,
     /// Shows a glow that can be seen through.
     Fog,
+    /// Shows how much time each column has in all, for a view from above without perspective.
+    Flat,
 }
 
 impl Look {
@@ -53,7 +55,7 @@ impl Look {
         match self {
             // Light comes from many directions, and each frame only follows two of them.
             Look::Surface => 64,
-            Look::Fog => 16,
+            Look::Fog | Look::Flat => 16,
         }
     }
 }
@@ -75,6 +77,7 @@ pub(crate) struct Rays {
     pub(crate) frame: u32,
     pub(crate) aside: Vec2,
     pub(crate) step: f32,
+    pub(crate) scale: Vec2,
 }
 
 /// Has what both looks need for each frame.
@@ -94,6 +97,8 @@ pub(super) struct Pass {
     fog: [CachedRenderPipelineId; 2],
     show_surface: CachedRenderPipelineId,
     show_fog: CachedRenderPipelineId,
+    /// Draws columns, and shows them.
+    flat: [CachedRenderPipelineId; 2],
     sampler: Sampler,
     viridis: TextureView,
 }
@@ -192,6 +197,10 @@ pub(super) fn prepare(
         ],
         show_surface: pipeline("show_surface", after(&solid_layout), over, nearest),
         show_fog: pipeline("show_fog", after(&before_layout), over, None),
+        flat: [
+            pipeline("flat", alone(), average, None),
+            pipeline("show_flat", after(&before_layout), over, None),
+        ],
         layout,
         before_layout,
         solid_layout,
@@ -360,19 +369,22 @@ pub(super) fn draw(
     let is_solid = *look == Look::Surface;
     let find = |pipeline| cache.get_render_pipeline(pipeline);
     let found = || {
-        let surface = [find(pass.surface)?, find(pass.show_surface)?];
         let [blend_of_4, fog_of_2] = pass.fog_of_2;
         let of_2 = [find(blend_of_4)?, find(fog_of_2)?];
         let fog = [find(pass.fog[0])?, find(pass.fog[1])?];
-        Some((
-            surface,
-            find(pass.fog_of_4)?,
-            of_2,
-            fog,
-            find(pass.show_fog)?,
-        ))
+        let alone = match look {
+            Look::Surface => pass.surface,
+            Look::Fog => pass.fog_of_4,
+            Look::Flat => pass.flat[0],
+        };
+        let show = match look {
+            Look::Surface => pass.show_surface,
+            Look::Fog => pass.show_fog,
+            Look::Flat => pass.flat[1],
+        };
+        Some((find(alone)?, of_2, fog, find(show)?))
     };
-    let Some(([surface, show_surface], of_4, of_2, fog, show_fog)) = found() else {
+    let Some((alone, of_2, fog, show)) = found() else {
         rest.tell(0);
         return;
     };
@@ -418,18 +430,18 @@ pub(super) fn draw(
     if layer.frames <= rest.voxel_frames {
         let last = Stroke {
             name: "layer",
-            pipelines: &[surface],
+            pipelines: &[alone],
             before: None,
             onto: onto(&layer.color, layer.frames == 0),
-            depth: Some(cleared(&layer.depth, 0.0)),
+            depth: is_solid.then(|| cleared(&layer.depth, 0.0)),
             size,
             // The first frame only shows the voxels at once, so the second one replaces it.
             share: 1.0 / layer.frames.max(1) as f32,
         };
-        if is_solid {
+        if *look != Look::Fog {
             paint(&mut context, group, last);
         } else {
-            draw_coarse(&mut context, group, &layer, of_4, (&of_2, &from_4));
+            draw_coarse(&mut context, group, &layer, alone, (&of_2, &from_4));
             let last = Stroke {
                 pipelines: &fog,
                 before: Some(&from_2),
@@ -444,7 +456,7 @@ pub(super) fn draw(
 
     let stroke = Stroke {
         name: "voxels",
-        pipelines: &[if is_solid { show_surface } else { show_fog }],
+        pipelines: &[show],
         before: Some(&finished),
         onto: target.get_color_attachment(),
         depth: is_solid.then(|| depth.get_attachment(StoreOp::Store)),

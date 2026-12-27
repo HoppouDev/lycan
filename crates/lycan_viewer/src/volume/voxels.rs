@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bevy::math::{IVec3, UVec3, Vec3};
+use bevy::math::{IVec3, UVec3, Vec2, Vec3};
 use half::f16;
 use half::slice::HalfFloatSliceExt;
 use lycan_recording::Recording;
@@ -18,6 +18,8 @@ use super::tree::{CUBE, SIDE, Tree, neighbors, place};
 const LEAST: f32 = 1.0 / 128.0;
 /// Is how often that can double, which reaches 24 days.
 const DOUBLINGS: f32 = 28.0;
+/// Has both of them for the shader.
+pub(crate) const SCALE: Vec2 = Vec2::new(LEAST, DOUBLINGS);
 
 /// Is the share of bricks that all get the first color, because some are barely touched.
 const COLD: f32 = 0.05;
@@ -68,12 +70,22 @@ pub(crate) struct Voxels {
 pub(crate) struct Build {
     /// Has the numbers of the bricks whose levels changed, in order.
     pub(crate) changed: Vec<usize>,
-    /// Is the level that gets the first color.
-    pub(crate) cold: f32,
-    /// Is the level that gets the last color.
-    pub(crate) hot: f32,
+    /// Are the levels that get the first and the last color.
+    voxels: [f32; 2],
+    /// Are the same for the time in a column, in seconds for a square meter.
+    columns: [f32; 2],
     /// Is how many voxels apart a ray through fog has to look.
     pub(crate) step: f32,
+}
+
+impl Build {
+    /// Returns the levels that get the first and the last color, in 2D or 3D.
+    pub(crate) fn ends(&self, is_flat: bool) -> [f32; 2] {
+        match is_flat {
+            true => self.columns,
+            false => self.voxels,
+        }
+    }
 }
 
 /// Is what a build knows about a brick.
@@ -134,11 +146,13 @@ impl Voxels {
         let changed = self.smooth(&sums, &Weights::new(reach));
         self.nodes = pack(&self.tree, self.bricks, &self.highest);
         self.color(&sums);
-        let [cold, hot] = self.ends(&sums);
+        let side = self.grid.voxel * SIDE as f32;
+        let bricks = sums.iter().map(|sum| sum.seconds / side.powi(3));
+        let columns = self.columns(&sums).into_iter();
         Build {
             changed,
-            cold,
-            hot,
+            voxels: ends(bricks),
+            columns: ends(columns.map(|seconds| seconds / side.powi(2))),
             step: step(reach),
         }
     }
@@ -224,20 +238,14 @@ impl Voxels {
         }
     }
 
-    /// Returns the levels that get the first and the last color.
-    fn ends(&self, sums: &[Sum]) -> [f32; 2] {
-        let volume = (self.grid.voxel * SIDE as f32).powi(3);
-        let visited = sums.iter().filter(|sum| sum.seconds > 0.0);
-        let mut levels: Vec<f32> = visited.map(|sum| level(sum.seconds / volume)).collect();
-        if levels.is_empty() {
-            return [0.0, 1.0];
+    /// Returns how many seconds each column of bricks has.
+    fn columns(&self, sums: &[Sum]) -> Vec<f32> {
+        let size = self.tree.blocks * SIDE as u32;
+        let mut columns = vec![0.0; (size.x * size.z) as usize];
+        for (place, sum) in self.tree.places.iter().zip(sums) {
+            columns[place.x as usize + size.x as usize * place.z as usize] += sum.seconds;
         }
-        let last = (levels.len() - 1) as f32;
-        // With few bricks, the very last one gets the last color.
-        [last * COLD, (last * (1.0 - HOT)).ceil()].map(|index| {
-            let (_, level, _) = levels.select_nth_unstable_by(index as usize, f32::total_cmp);
-            *level
-        })
+        columns
     }
 
     /// Returns how far away a ray first meets a level, in meters.
@@ -267,6 +275,21 @@ impl Voxels {
         let size = self.bricks.as_ivec3() * BORDERED as i32;
         self.levels[(at.x + size.x * (at.y + size.y * at.z)) as usize].to_f32()
     }
+}
+
+/// Returns the levels that get the first and the last color, for the time in each place.
+fn ends(densities: impl Iterator<Item = f32>) -> [f32; 2] {
+    let visited = densities.filter(|density| *density > 0.0);
+    let mut levels: Vec<f32> = visited.map(level).collect();
+    if levels.is_empty() {
+        return [0.0, 1.0];
+    }
+    let last = (levels.len() - 1) as f32;
+    // With few places, the very last one gets the last color.
+    [last * COLD, (last * (1.0 - HOT)).ceil()].map(|index| {
+        let (_, level, _) = levels.select_nth_unstable_by(index as usize, f32::total_cmp);
+        *level
+    })
 }
 
 /// Writes a brick with its border to its place in a layer of the texture, and returns whether
@@ -362,7 +385,8 @@ mod tests {
         let area = Area::find(&recording, 0).unwrap();
         let mut fresh = Voxels::new(&recording, 0, &area, 0.125);
         let build = fresh.build(&everything(), 3);
-        assert_eq!((updated.cold, updated.hot), (build.cold, build.hot));
+        assert_eq!(updated.voxels, build.voxels);
+        assert_eq!(updated.columns, build.columns);
         assert!(fresh.levels == voxels.levels && fresh.corners == voxels.corners);
         // A different reach changes bricks even though the time is the same.
         assert!(!voxels.build(&everything(), 1).changed.is_empty());
@@ -372,18 +396,16 @@ mod tests {
     fn colors_span_from_the_least_to_the_most_time() {
         let (_, mut voxels) = build_all();
         let build = voxels.build(&everything(), 3);
-        assert!(
-            0.0 < build.cold && build.cold < build.hot && build.hot < 1.0,
-            "{build:?}"
-        );
+        let [cold, hot] = build.voxels;
+        assert!(0.0 < cold && cold < hot && hot < 1.0, "{build:?}");
         let highest = voxels.corners.iter().copied().fold(f16::ZERO, f16::max);
-        assert!(highest.to_f32() >= build.hot - 0.01);
+        assert!(highest.to_f32() >= hot - 0.01);
         let nobody = Choice {
             time: 0..0,
             players: None,
         };
         let build = voxels.build(&nobody, 3);
-        assert_eq!((build.cold, build.hot), (0.0, 1.0));
+        assert_eq!(build.voxels, [0.0, 1.0]);
         assert!(voxels.levels.iter().all(|level| *level == f16::ZERO));
     }
 

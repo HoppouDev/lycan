@@ -80,9 +80,9 @@ export component ViewButtons inherits Card {
                 border-radius: 20px;
                 focus-offset: -2px;
                 color: Theme.text;
-                tooltip: Do.tip(Show.is-above ? "From the side" : "From above", Action.above, 0);
+                tooltip: Do.tip(Show.is-above ? "Back to 3D" : "Map from above, which adds up all time", Action.above, 0);
                 accessible-role: AccessibleRole.button;
-                accessible-label: Show.is-above ? "From the side" : "From above";
+                accessible-label: Show.is-above ? "Back to 3D" : "Map from above";
                 accessible-action-default => {
                     self.clicked();
                 }

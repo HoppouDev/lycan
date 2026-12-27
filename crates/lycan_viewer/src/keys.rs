@@ -137,7 +137,7 @@ const GROUPS: [Group; 5] = [
             },
             Entry {
                 keys: &[("T", Action::Above, 0)],
-                help: "From above",
+                help: "2D or 3D",
             },
             Entry {
                 keys: &[
@@ -175,7 +175,7 @@ const GROUPS: [Group; 5] = [
             },
         ],
         mouse: &[
-            ("Drag", "Turn"),
+            ("Drag", "Turn, or move in 2D"),
             ("Right drag", "Move"),
             ("Wheel", "Zoom"),
             ("Double-click", "Go closer, or follow someone"),

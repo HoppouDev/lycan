@@ -8,7 +8,7 @@ use lycan_window::Show;
 use slint::{Color, ComponentHandle};
 
 use super::{Front, model};
-use crate::camera::{Pilot, View, middle};
+use crate::camera::{Pilot, View, height, middle};
 use crate::render::{Look, Rays};
 use crate::settings::{LEAST, Settings, Viewpoint};
 use crate::text::about;
@@ -48,12 +48,7 @@ pub(super) fn prepare(show: &Show<'_>) {
 }
 
 /// Shows the settings.
-pub(super) fn show_settings(
-    front: NonSend<Front>,
-    settings: Res<Settings>,
-    pilot: Res<Pilot>,
-    camera: Single<&Transform, With<View>>,
-) {
+pub(super) fn show_settings(front: NonSend<Front>, settings: Res<Settings>, pilot: Res<Pilot>) {
     let Some(window) = front.window() else {
         return;
     };
@@ -65,24 +60,26 @@ pub(super) fn show_settings(
     show.set_reach(settings.reach as f32);
     show.set_least(step(settings.least));
     show.set_least_text(about(settings.least).into());
-    show.set_is_above(pilot.is_above(&camera));
+    show.set_is_above(pilot.is_flat);
 }
 
 /// Writes the times next to the colors.
-pub(super) fn show_legend(front: NonSend<Front>, built: Option<Res<Built>>) {
+pub(super) fn show_legend(front: NonSend<Front>, built: Option<Res<Built>>, pilot: Res<Pilot>) {
     let (Some(window), Some(built)) = (front.window(), built) else {
         return;
     };
     let show = window.global::<Show>();
+    let [cold, hot] = built.build.ends(pilot.is_flat);
     // Without any voxels, the colors stand for nothing.
-    if built.build.cold <= 0.0 {
+    if cold <= 0.0 {
         show.set_coldest("No voxels for this choice".into());
         show.set_hottest("".into());
         return;
     }
-    let [cold, hot] = [built.build.cold, built.build.hot].map(|level| about(density(level)));
+    let [cold, hot] = [cold, hot].map(|level| about(density(level)));
     show.set_coldest(cold.into());
-    show.set_hottest(format!("{hot} per m\u{b3}").into());
+    let unit = if pilot.is_flat { "m\u{b2}" } else { "m\u{b3}" };
+    show.set_hottest(format!("{hot} per {unit}").into());
 }
 
 /// Finds a round length that fits, as in the middle of the view.
@@ -109,7 +106,7 @@ pub(super) fn show_scale(
     if let Ok(voxels) = built.voxels.try_read() {
         *distance = middle(&voxels, transform, controller, rays);
     }
-    let height = 2.0 * *distance / camera.clip_from_view().y_axis.y;
+    let height = height(camera, *distance);
     let long = |meters: f32| meters / height * size.y;
     let (shortest, longest) = (SCALE.0, SCALE.1 * size.x);
     let meters = SCALES

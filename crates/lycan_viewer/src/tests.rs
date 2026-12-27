@@ -8,7 +8,7 @@ use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::camera::{STILL, View};
+use crate::camera::{Move, STILL, View, is_flat};
 use crate::playback::Playback;
 use crate::render::{Rays, Rest};
 use crate::stage::Stage;
@@ -40,6 +40,28 @@ fn run_until(stage: &mut Stage, is_done: impl Fn(&mut World) -> bool) {
 fn is_at_rest(world: &mut World) -> bool {
     let mut view = world.query_filtered::<&Rest, With<View>>();
     view.single(world).unwrap().frame >= STILL / 2
+}
+
+/// Takes a picture of the view.
+fn take_picture(stage: &mut Stage) -> Image {
+    let world = stage.world();
+    let mut view = world.query_filtered::<&RenderTarget, With<View>>();
+    let RenderTarget::Image(image) = view.single(world).unwrap().clone() else {
+        panic!("the view is not an image");
+    };
+    world.spawn(Screenshot::image(image.handle)).observe(
+        |shot: On<ScreenshotCaptured>, mut commands: Commands| {
+            commands.insert_resource(Picture(shot.image.clone()));
+        },
+    );
+    run_until(stage, |world| world.contains_resource::<Picture>());
+    stage.world().remove_resource::<Picture>().unwrap().0
+}
+
+/// Returns a color of a picture as the screen needs it, which its format doesn't tell.
+fn color_at(picture: &Image, pixel: UVec2) -> Srgba {
+    let bytes = picture.pixel_bytes(pixel.extend(0)).unwrap();
+    Srgba::rgb_u8(bytes[0], bytes[1], bytes[2])
 }
 
 /// Opens a recording that is not in a file.
@@ -131,35 +153,19 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     stage.world().resource_mut::<Playback>().moment = 20_000.0;
     let eye = Transform::from_translation(place + vec3(1.0, 1.0, 3.0)).looking_at(place, Vec3::Y);
     let world = stage.world();
-    let mut view = world.query_filtered::<(&mut Transform, &RenderTarget), With<View>>();
-    let (mut transform, target) = view.single_mut(world).unwrap();
-    *transform = eye;
-    let RenderTarget::Image(image) = target.clone() else {
-        panic!("the view is not an image");
-    };
+    let mut view = world.query_filtered::<&mut Transform, With<View>>();
+    *view.single_mut(world).unwrap() = eye;
     stage.update();
     run_until(&mut stage, is_at_rest);
-    stage
-        .world()
-        .spawn(Screenshot::image(image.handle))
-        .observe(|shot: On<ScreenshotCaptured>, mut commands: Commands| {
-            commands.insert_resource(Picture(shot.image.clone()));
-        });
-    run_until(&mut stage, |world| world.contains_resource::<Picture>());
+    let picture = take_picture(&mut stage);
 
     let world = stage.world();
     let mut view = world.query_filtered::<(&Camera, &GlobalTransform, &Rays), With<View>>();
     let (camera, transform, rays) = view.single(world).unwrap();
-    let picture = &world.resource::<Picture>().0;
     let voxels = world.resource::<Built>().voxels.read().unwrap();
     let back = color(crate::colors::NIGHT).to_srgba();
-    // The picture has colors as the screen needs them, which its format doesn't tell.
-    let color_at = |pixel: UVec2| {
-        let bytes = picture.pixel_bytes(pixel.extend(0)).unwrap();
-        Srgba::rgb_u8(bytes[0], bytes[1], bytes[2])
-    };
     let is_drawn = |pixel: UVec2| {
-        let color = color_at(pixel);
+        let color = color_at(&picture, pixel);
         (color.to_vec3() - back.to_vec3()).length() > 0.05
     };
     let is_hit = |pixel: UVec2| {
@@ -184,9 +190,76 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     // The place with the most time has the last color of Viridis, which is yellow.
     let middle = camera.world_to_viewport(transform, place).unwrap();
     let middle = middle.as_uvec2();
-    let color = color_at(middle);
+    let color = color_at(&picture, middle);
     assert!(
         color.red > 2.0 * color.blue && color.green > 2.0 * color.blue,
         "{color:?} is not yellow"
     );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
+    // One person has two others 5 and 10 m above, and another one is alone.
+    // A crowd and someone who runs past get the last and the first color.
+    let (alone, below) = (vec3(4.0, 1.0, 0.0), vec3(-4.0, 1.0, 0.0));
+    let up = |meters: f32| below + Vec3::Y * meters;
+    let people: Vec<_> = (0..=200)
+        .map(|i| {
+            let runner = vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0);
+            let crowd = (5..60).map(|player| (player, vec3(0.0, 1.0, 9.0)));
+            let others = [
+                (0, alone),
+                (1, below),
+                (2, up(5.0)),
+                (3, up(10.0)),
+                (4, runner),
+            ];
+            others.into_iter().chain(crowd).collect::<Vec<_>>()
+        })
+        .collect();
+    let captures: Vec<(u64, u32, &[(i32, Vec3)])> = (0..)
+        .zip(&people)
+        .map(|(i, people)| (i * 50, 0, &people[..]))
+        .chain([(20_000, 0, &[][..])])
+        .collect();
+    let mut stage = open(crate::steps::tests::recording(&captures));
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    run_until(&mut stage, |world| !is_drawing(world));
+    stage.world().resource_mut::<Playback>().moment = 20_000.0;
+    let moves = [
+        Move::Above,
+        Move::Turn(45.0),
+        Move::Tilt(30.0),
+        Move::Zoom(0.9),
+    ];
+    for ask in moves {
+        stage.world().write_message(ask);
+        stage.update();
+    }
+    run_until(&mut stage, is_at_rest);
+    let picture = take_picture(&mut stage);
+
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(world).unwrap();
+    assert!(is_flat(camera));
+    assert!(transform.forward().dot(Vec3::NEG_Y) > 0.9999);
+    assert!(transform.up().dot(Vec3::NEG_Z) > 0.9999);
+    let on_view = |place| camera.world_to_viewport(transform, place).unwrap();
+    // Without perspective, the height of a place doesn't matter.
+    assert!(on_view(below).distance(on_view(up(10.0))) < 0.1);
+    let [more, less] = [below, alone].map(|place| {
+        let color = color_at(&picture, on_view(place).as_uvec2());
+        color.red + color.green
+    });
+    assert!(more > less + 0.05, "{more} is not brighter than {less}");
+
+    // Going back to 3D brings the perspective back.
+    stage.world().write_message(Move::Above);
+    stage.update();
+    run_until(&mut stage, |world| !is_drawing(world));
+    let (camera, transform) = view.single(stage.world()).unwrap();
+    assert!(!is_flat(camera));
+    assert!(transform.forward().dot(Vec3::NEG_Y) < 0.9);
 }
