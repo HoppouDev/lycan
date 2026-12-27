@@ -13,11 +13,12 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::camera::{Motion, Move, Pilot, STILL, Stir, View, is_flat};
+use crate::camera::{Drive, EYES, Motion, Move, Pilot, STILL, Stir, View, is_flat};
 use crate::map::{Land, MapView};
+use crate::people::Chosen;
 use crate::playback::Playback;
 use crate::render::{Look, Rays, Rest};
-use crate::settings::Settings;
+use crate::settings::{Settings, Viewpoint};
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::viewer::{Open, color};
@@ -315,6 +316,41 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
     let (camera, transform) = view.single(stage.world()).unwrap();
     assert!(!is_flat(camera));
     assert!(transform.forward().dot(Vec3::NEG_Y) < 0.9);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn held_keys_move_the_camera_out_of_eyes_until_they_are_released() {
+    let place = vec3(3.0, 1.0, -2.0);
+    let mut stage = open_with_someone_at(place);
+    run_until(&mut stage, is_at_rest);
+    stage.world().resource_mut::<Playback>().moment = 5_000.0;
+    stage.world().resource_mut::<Chosen>().pick(0);
+    stage.world().resource_mut::<Settings>().viewpoint = Viewpoint::Eyes;
+    stage.update();
+    stage.update();
+    let mut view = stage.world().query_filtered::<&Transform, With<View>>();
+    let eyes = *view.single(stage.world()).unwrap();
+    assert!(eyes.translation.distance(place + Vec3::Y * EYES) < 0.01);
+
+    stage.world().insert_resource(Drive(Vec2::Y));
+    for _ in 0..20 {
+        stage.pass(Duration::from_millis(5));
+    }
+    let moved = *view.single(stage.world()).unwrap();
+    let way = moved.translation - eyes.translation;
+    assert!(way.dot(*eyes.forward()) > 0.1, "it moved by {way}");
+    assert!(
+        way.length() < 5.0 && way.y.abs() < 0.01,
+        "it moved by {way}"
+    );
+    assert_eq!(moved.rotation, eyes.rotation);
+    let settings = stage.world().resource::<Settings>();
+    assert_eq!(settings.viewpoint, Viewpoint::Free);
+
+    stage.world().insert_resource(Drive::default());
+    stage.pass(Duration::from_millis(5));
+    assert_eq!(*view.single(stage.world()).unwrap(), moved);
 }
 
 #[test]

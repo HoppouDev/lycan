@@ -11,15 +11,17 @@ use bevy::prelude::Message;
 use lycan::control::{Control, State};
 use lycan_window::{Action, Do, MainWindow, Note, Offer as Shown, Show};
 use slint::platform::WindowEvent;
-use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use slint::winit_030::winit::event::{ElementState, WindowEvent as WinitEvent};
+use slint::winit_030::winit::keyboard::PhysicalKey;
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{
     CloseRequestResponse, ComponentHandle, LogicalSize, RenderingState, SharedString, Timer,
     TimerMode, Weak,
 };
 
 use crate::act::{PICTURES, next};
-use crate::camera::{Motion, Room, SLIP, Touch};
-use crate::keys::{self, Held, Wish};
+use crate::camera::{Drive, Motion, Room, SLIP, Touch};
+use crate::keys::{self, Driving, Held, Wish};
 use crate::parts::marks::{self, Mouse};
 use crate::parts::people::Search;
 use crate::parts::{attach, model};
@@ -60,6 +62,9 @@ struct Desk {
     mouse: Cell<Option<Vec2>>,
     /// Is where a button was pressed on the view, while it is held.
     pressed: Cell<Option<Vec2>>,
+    /// Is the key that was pressed last, while it is held.
+    key: Cell<Option<PhysicalKey>>,
+    driving: RefCell<Driving>,
     /// Is the number of the mark below the mouse.
     mark: Cell<Option<usize>>,
     /// Has the recordings in the order of their list.
@@ -81,6 +86,36 @@ impl Desk {
         self.is_stale.set(true);
         if let Some(window) = self.window.upgrade() {
             window.window().request_redraw();
+        }
+    }
+
+    /// Notes which keys are held, before Slint tells what they write.
+    ///
+    /// Slint only tells about released keys where the focus is, which may have moved meanwhile.
+    fn listen(&self, event: &WinitEvent) {
+        let mut driving = self.driving.borrow_mut();
+        match event {
+            WinitEvent::KeyboardInput { event, .. } => {
+                let key = event.physical_key;
+                if event.state == ElementState::Pressed {
+                    self.key.set(Some(key));
+                    return;
+                }
+                if self.key.get() == Some(key) {
+                    self.key.set(None);
+                }
+                if driving.release(key) {
+                    self.stir();
+                }
+            }
+            // Nobody tells when a key is released in another window.
+            WinitEvent::Focused(false) => {
+                self.key.set(None);
+                driving.release_all();
+            }
+            // The map only goes on with the focus.
+            WinitEvent::Focused(true) => self.stir(),
+            _ => {}
         }
     }
 
@@ -397,13 +432,22 @@ impl Desk {
         }
         let begin = Instant::now();
         let mut stage = self.stage.borrow_mut();
-        note_focus(window.window(), stage.world());
+        self.note(window.window(), stage.world());
         if stage.update() || stage.has_drawn() {
             self.is_ahead.set(true);
             window.window().request_redraw();
         } else {
             self.plan(&window, &mut stage, begin);
         }
+    }
+
+    /// Tells the world whether the window has the focus, and where held keys move the view.
+    fn note(&self, window: &slint::Window, world: &mut bevy::prelude::World) {
+        let has_focus = window.with_winit_window(|window| window.has_focus());
+        let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
+        let mut motion = world.resource_mut::<Motion>();
+        (motion.is_calm, motion.has_focus) = (is_calm, has_focus == Some(true));
+        world.insert_resource(Drive(self.driving.borrow().way()));
     }
 
     /// Asks for the next frame as soon as it may look different. `begin` is when this one began.
@@ -457,7 +501,7 @@ impl Desk {
             return;
         }
         let begin = Instant::now();
-        note_focus(window.window(), stage.world());
+        self.note(window.window(), stage.world());
         let drags = |start: Vec2| self.mouse.get().is_none_or(|at| at.distance(start) > SLIP);
         let is_dragging = self.pressed.get().is_some_and(drags);
         if is_new || !is_ahead {
@@ -471,24 +515,15 @@ impl Desk {
     }
 }
 
-/// Draws again once the window gets the focus, because the map only goes on then.
-fn listen_to_focus(window: &MainWindow, desk: &Rc<Desk>) {
+/// Lets the desk know about the focus and held keys.
+fn listen_to_window(window: &MainWindow, desk: &Rc<Desk>) {
     let desk = Rc::downgrade(desk);
-    window.window().on_winit_window_event(move |window, event| {
-        if let (winit::event::WindowEvent::Focused(true), Some(desk)) = (event, desk.upgrade()) {
-            desk.is_stale.set(true);
-            window.request_redraw();
+    window.window().on_winit_window_event(move |_, event| {
+        if let Some(desk) = desk.upgrade() {
+            desk.listen(event);
         }
         EventResult::Propagate
     });
-}
-
-/// Tells the world whether the window has the focus.
-fn note_focus(window: &slint::Window, world: &mut bevy::prelude::World) {
-    let has_focus = window.with_winit_window(|window| window.has_focus());
-    let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
-    let mut motion = world.resource_mut::<Motion>();
-    (motion.is_calm, motion.has_focus) = (is_calm, has_focus == Some(true));
 }
 
 impl Interface {
@@ -507,6 +542,8 @@ impl Interface {
             is_stale: Cell::new(true),
             mouse: Cell::default(),
             pressed: Cell::default(),
+            key: Cell::default(),
+            driving: RefCell::default(),
             mark: Cell::default(),
             offers: RefCell::default(),
             recorder: RefCell::default(),
@@ -516,7 +553,7 @@ impl Interface {
             scale: Cell::default(),
         });
         listen_to_mouse(&window, &desk);
-        listen_to_focus(&window, &desk);
+        listen_to_window(&window, &desk);
         listen_to_actions(&window, &desk);
         let shared = Rc::clone(&desk);
         window
@@ -638,11 +675,22 @@ fn listen_to_actions(window: &MainWindow, desk: &Rc<Desk>) {
     window.on_typed(move |text, control, shift, alt, is_repeated| {
         let held = Held { control, shift };
         let wish = keys::find(&text, held, has_single_keys(&shared.window));
-        let Some(Wish(action, value)) = wish.filter(|_| !alt) else {
+        let Some(wish) = wish.filter(|_| !alt) else {
             return false;
         };
-        if !is_repeated || keys::repeats(action) {
-            shared.act(action, value);
+        let Wish(action, value) = wish;
+        let key = shared.key.get();
+        // A held arrow would do something else once `Ctrl` is released.
+        let drives = key.is_some_and(|key| shared.driving.borrow().has(key));
+        match (keys::way(wish), key) {
+            _ if is_repeated && drives => {}
+            (Some(way), Some(key)) if !is_repeated => {
+                shared.driving.borrow_mut().press(key, way);
+                shared.stir();
+            }
+            (Some(_), _) => {}
+            _ if !is_repeated || keys::repeats(action) => shared.act(action, value),
+            _ => {}
         }
         true
     });

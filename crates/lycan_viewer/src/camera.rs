@@ -36,8 +36,8 @@ pub(crate) const EYES: f32 = 52.0 * METERS;
 pub(crate) const FOLLOW_DISTANCE: f32 = 14.0;
 /// Is how much closer the camera comes to a place that was clicked.
 const CLOSER: f32 = 0.4;
-/// Is how far a key moves the view, as a part of how far away its middle is.
-const STEP: f32 = 0.15;
+/// Is how far a held key moves the view in a second, as a part of how far away everything is.
+const SPEED: f32 = 1.0;
 /// Is as near as the camera goes by itself, in meters.
 const NEAREST: f32 = 5.0;
 /// Is how long the camera takes for a way, which is enough to see where it goes.
@@ -117,6 +117,10 @@ pub(crate) struct Hand {
     is_dragging: bool,
 }
 
+/// Is where held keys move the view, to the right and ahead.
+#[derive(Debug, Default, Resource)]
+pub(crate) struct Drive(pub(crate) Vec2);
+
 /// Asks the camera to go somewhere.
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
 pub(crate) enum Move {
@@ -131,8 +135,6 @@ pub(crate) enum Move {
     Turn(f32),
     /// Looks further up, by an angle in degrees.
     Tilt(f32),
-    /// Moves the view by steps to the right and up.
-    Pan(Vec2),
     /// Comes closer to a place.
     Closer(Vec3),
 }
@@ -190,15 +192,6 @@ impl Pose {
         }
     }
 
-    /// Moves by steps to the right and up, which are longer from far away.
-    fn panned(self, steps: Vec2) -> Pose {
-        let by = self.turn * steps.extend(0.0) * self.distance * STEP;
-        Pose {
-            center: self.center + by,
-            ..self
-        }
-    }
-
     /// Returns the pose on the way to another one, where 1 is the end.
     fn toward(self, other: Pose, share: f32) -> Pose {
         Pose {
@@ -243,6 +236,14 @@ impl Pilot {
         Pilot {
             is_flat: self.is_flat,
             ..default()
+        }
+    }
+
+    /// Moves the way of the camera along with it.
+    fn carry(&mut self, by: Vec3) {
+        if let Some(way) = &mut self.way {
+            way.from.center += by;
+            way.to.center += by;
         }
     }
 
@@ -411,11 +412,6 @@ pub(crate) fn plan(
                 ..goal
             },
             Move::Tilt(angle) => goal.tilted(angle.to_radians()),
-            Move::Pan(steps) => {
-                // Someone who is followed would stay in the middle.
-                settings.viewpoint = Viewpoint::Free;
-                goal.panned(steps)
-            }
             Move::Closer(place) => {
                 settings.viewpoint = Viewpoint::Free;
                 let away = match is_flat {
@@ -433,6 +429,63 @@ pub(crate) fn plan(
         pilot.shows_everything = is_everything || (showed_everything && *ask == Move::Above);
         pilot.go(if *ask == Move::Start { goal } else { now }, goal);
     }
+}
+
+/// Returns the direction to the right and ahead for a camera, which stays at its height.
+fn over_ground(turn: Quat, way: Vec2) -> Vec3 {
+    let right = turn * Vec3::X;
+    // Two keys together must not be faster than one.
+    let way = way.clamp_length_max(1.0);
+    // This also points ahead for a camera that looks straight down.
+    right * way.x + Vec3::Y.cross(right) * way.y
+}
+
+/// Moves the camera over the ground while keys for it are held.
+pub(crate) fn drive(
+    asked: Res<Drive>,
+    camera: Single<(&Camera, &mut Transform, &Projection, &PanOrbitCamera, &Rays), With<View>>,
+    built: Option<Res<Built>>,
+    mut terrain: Terrain,
+    time: Res<Time<Real>>,
+    mut speed: Local<Option<f32>>,
+    mut settings: ResMut<Settings>,
+    mut pilot: ResMut<Pilot>,
+    mut redraw: MessageWriter<RequestRedraw>,
+) {
+    let (camera, mut transform, projection, controller, rays) = camera.into_inner();
+    let (Some(built), Some(size)) = (built, camera.logical_viewport_size()) else {
+        return;
+    };
+    if asked.0 == Vec2::ZERO {
+        *speed = None;
+        return;
+    }
+    // What is below changes all the time, and an even speed must not.
+    // shortcut: zooming only changes it for the next press, measure again if that feels wrong.
+    let speed = *speed.get_or_insert_with(|| {
+        let below = transform.with_rotation(from_above());
+        // Looking at the horizon, only the ground tells how large everything looks.
+        let away = built.voxels.try_read().map_or(FOLLOW_DISTANCE, |voxels| {
+            [*transform, below]
+                .map(|eye| middle(&voxels, &mut terrain, &eye, controller, rays))
+                .into_iter()
+                .fold(f32::MAX, f32::min)
+        });
+        Pose::new(&transform, projection, away, size.y).distance * SPEED
+    });
+    // Someone who is followed would stay in the middle.
+    if settings.viewpoint != Viewpoint::Free {
+        settings.viewpoint = Viewpoint::Free;
+    }
+    // Whoever leaves someone's eyes goes on from there.
+    pilot.before = None;
+    pilot.shows_everything = false;
+    // The first frame after a pause took as long as the pause.
+    let seconds = time.delta().min(GLIDE / 8).as_secs_f32();
+    let by = over_ground(transform.rotation, asked.0) * speed * seconds;
+    transform.translation += by;
+    pilot.carry(by);
+    redraw.write(RequestRedraw);
 }
 
 /// Keeps the middle of the view in the middle of the part that no card covers.
@@ -797,10 +850,7 @@ pub(crate) fn follow(
             let way = someone.place - place;
             if way != Vec3::ZERO {
                 transform.translation += way;
-                if let Some(glide) = &mut pilot.way {
-                    glide.from.center += way;
-                    glide.to.center += way;
-                }
+                pilot.carry(way);
             }
         }
         _ => {
@@ -1017,16 +1067,22 @@ mod tests {
     }
 
     #[test]
-    fn moving_goes_along_the_view() {
-        let pose = Pose {
-            center: Vec3::ZERO,
-            turn: from_above(),
-            distance: 10.0,
-        };
-        let moved = pose.panned(vec2(1.0, 2.0)).center;
-        // From above, up on the view is north.
-        let there = vec3(1.0, 0.0, -2.0) * 10.0 * STEP;
-        assert!(moved.distance(there) < 0.001, "{moved}");
+    fn keys_move_the_camera_at_its_height_wherever_it_looks() {
+        let level = Transform::default().looking_to(Vec3::X, Vec3::Y).rotation;
+        let up = level * Quat::from_rotation_x(1.0);
+        let down = level * Quat::from_rotation_x(-1.0);
+        for (turn, way, there) in [
+            (level, Vec2::Y, Vec3::X),
+            (up, Vec2::Y, Vec3::X),
+            (down, Vec2::Y, Vec3::X),
+            (down, Vec2::X, Vec3::Z),
+            // From above, ahead is north.
+            (from_above(), Vec2::Y, Vec3::NEG_Z),
+            (from_above(), Vec2::ONE, vec3(1.0, 0.0, -1.0).normalize()),
+        ] {
+            let moved = over_ground(turn, way);
+            assert!(moved.distance(there) < 0.001, "{moved} is not {there}");
+        }
     }
 
     #[test]

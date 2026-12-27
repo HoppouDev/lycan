@@ -114,8 +114,6 @@ impl Controls<'_, '_> {
             Action::Above => drop(self.moves.write(Move::Above)),
             Action::Turn => drop(self.moves.write(Move::Turn(value as f32))),
             Action::Tilt => drop(self.moves.write(Move::Tilt(value as f32))),
-            Action::PanSide => drop(self.moves.write(Move::Pan(Vec2::X * value as f32))),
-            Action::PanUp => drop(self.moves.write(Move::Pan(Vec2::Y * value as f32))),
             Action::ZoomIn => drop(self.moves.write(Move::Zoom(1.0 / ZOOM))),
             Action::ZoomOut => drop(self.moves.write(Move::Zoom(ZOOM))),
             Action::Save => {

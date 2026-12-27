@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 use lycan_window::{Action, KeyEntry, KeyGroup};
 use slint::platform::Key;
+use slint::winit_030::winit::keyboard::PhysicalKey;
 use slint::{ModelRc, SharedString};
 
 use crate::parts::model;
@@ -145,21 +146,25 @@ const GROUPS: [Group; 5] = [
             },
             Entry {
                 keys: &[
-                    ("A", Action::Turn, -45),
-                    ("D", Action::Turn, 45),
-                    ("W", Action::Tilt, 15),
-                    ("S", Action::Tilt, -15),
+                    ("W", Action::PanAhead, 1),
+                    ("A", Action::PanSide, -1),
+                    ("S", Action::PanAhead, -1),
+                    ("D", Action::PanSide, 1),
+                    ("Ctrl+\u{2190}", Action::PanSide, -1),
+                    ("Ctrl+\u{2192}", Action::PanSide, 1),
+                    ("Ctrl+\u{2191}", Action::PanAhead, 1),
+                    ("Ctrl+\u{2193}", Action::PanAhead, -1),
                 ],
-                help: "Turn, or look up and down",
+                help: "Move",
             },
             Entry {
                 keys: &[
-                    ("Ctrl+\u{2190}", Action::PanSide, -1),
-                    ("Ctrl+\u{2192}", Action::PanSide, 1),
-                    ("Ctrl+\u{2191}", Action::PanUp, 1),
-                    ("Ctrl+\u{2193}", Action::PanUp, -1),
+                    ("Ctrl+Shift+\u{2190}", Action::Turn, -45),
+                    ("Ctrl+Shift+\u{2192}", Action::Turn, 45),
+                    ("Ctrl+Shift+\u{2191}", Action::Tilt, 15),
+                    ("Ctrl+Shift+\u{2193}", Action::Tilt, -15),
                 ],
-                help: "Move",
+                help: "Turn, or look up and down",
             },
             Entry {
                 keys: &[
@@ -254,13 +259,17 @@ const GROUPS: [Group; 5] = [
 /// Are the keys that the help shows in another way, or not at all.
 ///
 /// `=` is typed with the same key as `+`, and four arrows have no room in a line.
-const SHOWN: [(&str, Option<&str>); 6] = [
+const SHOWN: [(&str, Option<&str>); 10] = [
     ("=", None),
     ("Ctrl+=", None),
     ("Ctrl+\u{2190}", Some("Ctrl+arrows")),
     ("Ctrl+\u{2192}", None),
     ("Ctrl+\u{2191}", None),
     ("Ctrl+\u{2193}", None),
+    ("Ctrl+Shift+\u{2190}", Some("Ctrl+Shift+arrows")),
+    ("Ctrl+Shift+\u{2192}", None),
+    ("Ctrl+Shift+\u{2191}", None),
+    ("Ctrl+Shift+\u{2193}", None),
 ];
 
 /// Are the keys that don't write anything, with their names in the list.
@@ -311,7 +320,8 @@ fn called(text: &str, held: Held) -> Option<String> {
         None => text.to_uppercase(),
     };
     Some(match (held.control, held.shift && special.is_some()) {
-        (true, _) => format!("Ctrl+{name}"),
+        (true, true) => format!("Ctrl+Shift+{name}"),
+        (true, false) => format!("Ctrl+{name}"),
         (false, true) => format!("Shift+{name}"),
         (false, false) => name,
     })
@@ -336,11 +346,49 @@ pub(crate) fn repeats(action: Action) -> bool {
             | Action::ZoomOut
             | Action::Turn
             | Action::Tilt
-            | Action::PanSide
-            | Action::PanUp
             | Action::LargerText
             | Action::SmallerText
     )
+}
+
+/// Returns where a key moves the view while it is held, to the right and ahead.
+pub(crate) fn way(Wish(action, value): Wish) -> Option<Vec2> {
+    match action {
+        Action::PanSide => Some(Vec2::X * value as f32),
+        Action::PanAhead => Some(Vec2::Y * value as f32),
+        _ => None,
+    }
+}
+
+/// Has the held keys that move the view, with where each of them goes.
+#[derive(Debug, Default)]
+pub(crate) struct Driving(Vec<(PhysicalKey, Vec2)>);
+
+impl Driving {
+    pub(crate) fn press(&mut self, key: PhysicalKey, way: Vec2) {
+        self.release(key);
+        self.0.push((key, way));
+    }
+
+    /// Lets go of a key, and returns whether it moved the view.
+    pub(crate) fn release(&mut self, key: PhysicalKey) -> bool {
+        let count = self.0.len();
+        self.0.retain(|(other, _)| *other != key);
+        self.0.len() < count
+    }
+
+    pub(crate) fn release_all(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn has(&self, key: PhysicalKey) -> bool {
+        self.0.iter().any(|(other, _)| *other == key)
+    }
+
+    /// Returns where all keys together go, which is nowhere for opposite ones.
+    pub(crate) fn way(&self) -> Vec2 {
+        self.0.iter().map(|(_, way)| way).sum()
+    }
 }
 
 /// Returns everything for the help.
@@ -370,6 +418,8 @@ pub(crate) fn help() -> ModelRc<KeyGroup> {
 
 #[cfg(test)]
 mod tests {
+    use slint::winit_030::winit::keyboard::KeyCode;
+
     use super::*;
 
     const NONE: Held = Held {
@@ -395,6 +445,10 @@ mod tests {
             control: true,
             ..NONE
         };
+        let both = Held {
+            control: true,
+            shift: true,
+        };
         let up = char::from(Key::UpArrow).to_string();
         for (text, held, wish) in [
             ("f", NONE, Some(Wish(Action::Follow, 0))),
@@ -404,11 +458,32 @@ mod tests {
             ("+", control, Some(Wish(Action::LargerText, 0))),
             (&up, NONE, Some(Wish(Action::Walk, -1))),
             (&up, shift, Some(Wish(Action::WalkAdding, -1))),
-            (&up, control, Some(Wish(Action::PanUp, 1))),
+            ("w", NONE, Some(Wish(Action::PanAhead, 1))),
+            (&up, control, Some(Wish(Action::PanAhead, 1))),
+            (&up, both, Some(Wish(Action::Tilt, 15))),
             ("z", NONE, None),
         ] {
             assert_eq!(find(text, held, true), wish, "{text:?} with {held:?}");
         }
+    }
+
+    #[test]
+    fn the_view_moves_until_all_keys_are_released() {
+        let [ahead, right, back] =
+            [KeyCode::KeyW, KeyCode::KeyD, KeyCode::KeyS].map(PhysicalKey::Code);
+        let mut driving = Driving::default();
+        driving.press(ahead, Vec2::Y);
+        driving.press(right, Vec2::X);
+        // Pressing a key again doesn't make it faster.
+        driving.press(ahead, Vec2::Y);
+        assert_eq!(driving.way(), Vec2::ONE);
+        assert!(driving.release(right));
+        assert!(!driving.release(right));
+        assert_eq!(driving.way(), Vec2::Y);
+        driving.press(back, Vec2::NEG_Y);
+        assert_eq!(driving.way(), Vec2::ZERO);
+        driving.release_all();
+        assert!(!driving.has(ahead));
     }
 
     #[test]

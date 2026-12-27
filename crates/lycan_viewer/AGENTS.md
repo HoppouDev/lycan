@@ -14,6 +14,9 @@ Both run in one thread, and Bevy only goes on when something changed or the map 
 2. `act.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
 3. The systems in `viewer.rs` update the view, and those in `parts` write the result into the window.
 
+`W`, `A`, `S` and `D` move the camera for as long as they are held, so they don't become an `Action` for `act.rs`.
+`Desk::listen` notes in `Driving` which keys are held, and `camera::drive` moves the camera over the ground.
+
 `volume/workshop.rs` reads recordings and builds voxels in the background, and `live.rs` does the same for the running game.
 The running game is a recording in memory that is replaced about twice a second, so everything that works with a recording also works live.
 Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
