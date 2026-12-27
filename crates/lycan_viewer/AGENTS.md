@@ -48,7 +48,10 @@ What differs from copy to copy, such as the wind or the color of a flower, is ca
 Plants that sway need a larger `Aabb`, or they vanish at the edge of the view.
 `render/water.wesl` is a port of the shader of the game for water, and `water.rs` its material.
 Bevy draws it after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
-`water::flow` moves the time of water and wind, but not while a picture is saved, which averages many frames.
+Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
+Never change materials to move something, because Bevy then prepares all of their copies again.
+`water::flow` stops this clock without the focus, and while a picture is saved, which averages many frames.
+Everything else needs `Time<Real>`.
 Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk, or without `Settings::cuts_trees`.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.

@@ -11,10 +11,6 @@ use bevy::shader::ShaderRef;
 use crate::camera::View;
 use crate::picture::Painter;
 use crate::render::Rest;
-use crate::surface::Surface;
-
-/// Is after how many seconds the water starts over, before the time gets too large to be exact.
-const LONGEST: f32 = 3600.0;
 
 /// Is the water of a map.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
@@ -67,7 +63,6 @@ struct Look {
     foam_flow: f32,
     foam_strength: f32,
     has_flow: u32,
-    time: f32,
 }
 
 impl Water {
@@ -109,7 +104,6 @@ impl Water {
                 foam_flow: look.foam_flow,
                 foam_strength: look.foam_strength,
                 has_flow: u32::from(water.flow.is_some()),
-                time: 0.0,
             },
             waves_0: texture(water.waves[0]),
             waves_1: texture(water.waves[1]),
@@ -143,29 +137,17 @@ impl Material for Water {
 
 /// Lets water flow and wind blow while the window has the focus.
 ///
+/// Both follow the clock that Bevy sends to all shaders, because changing materials would make
+/// Bevy prepare all of their copies again.
 /// Nothing may move while a picture is painted, because it is an average of many frames.
 pub(crate) fn flow(
-    time: Res<Time>,
+    mut time: ResMut<Time<Virtual>>,
     view: Single<&Rest, With<View>>,
     painters: Query<(), With<Painter>>,
-    mut waters: ResMut<Assets<Water>>,
-    mut surfaces: ResMut<Assets<Surface>>,
-    mut moment: Local<f32>,
 ) {
-    if !view.is_live || !painters.is_empty() {
-        return;
-    }
-    *moment = (*moment + time.delta_secs()) % LONGEST;
-    for (_, water) in waters.iter_mut() {
-        water.look.time = *moment;
-    }
-    let moving = surfaces.iter().filter(|(_, surface)| surface.is_moving());
-    let moving: Vec<_> = moving.map(|(id, _)| id).collect();
-    for id in moving {
-        // Changing any other one would only copy it to the graphics card again.
-        if let Some(mut surface) = surfaces.get_mut(id) {
-            surface.set_time(*moment);
-        }
+    match view.is_live && painters.is_empty() {
+        true => time.unpause(),
+        false => time.pause(),
     }
 }
 
@@ -173,7 +155,7 @@ pub(crate) fn flow(
 pub(crate) mod tests {
     use std::time::Duration;
 
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy::time::{TimePlugin, TimeUpdateStrategy};
 
     use super::*;
 
@@ -195,24 +177,36 @@ pub(crate) mod tests {
         }
     }
 
+    /// Returns how many seconds the wind blows in frames that each take this long.
+    fn wind_after(is_live: bool, frames: u32, frame: Duration) -> f32 {
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+            .add_systems(PostUpdate, flow);
+        let mut rest = Rest::new(1);
+        rest.is_live = is_live;
+        app.world_mut().spawn((View, rest));
+        // The clock only stands still after a first frame.
+        app.update();
+        // This is what Bevy sends to the shaders.
+        let now = |app: &App| app.world().resource::<Time>().elapsed_secs_wrapped();
+        let start = now(&app);
+        (0..frames).for_each(|_| app.update());
+        now(&app) - start
+    }
+
     #[test]
-    fn water_only_flows_while_the_map_is_live() {
-        let mut world = World::new();
-        let mut waters = Assets::<Water>::default();
-        let water = waters.add(Water::new(&green(), &[Handle::default()]));
-        world.insert_resource(waters);
-        world.init_resource::<Assets<Surface>>();
-        let mut time = Time::<()>::default();
-        time.advance_by(Duration::from_secs(2));
-        world.insert_resource(time);
-        let view = world.spawn((View, Rest::new(1))).id();
-        let mut time_after = |is_live| {
-            world.get_mut::<Rest>(view).unwrap().is_live = is_live;
-            world.run_system_once(flow).unwrap();
-            let waters = world.resource::<Assets<Water>>();
-            waters.get(&water).unwrap().look.time
-        };
-        assert!(time_after(false).abs() < f32::EPSILON);
-        assert!((time_after(true) - 2.0).abs() < f32::EPSILON);
+    fn wind_is_as_fast_as_in_the_game_whatever_the_frame_rate_is() {
+        // The clock of the game counts real seconds.
+        for frames in [20, 60, 180] {
+            let seconds = wind_after(true, frames * 3, Duration::from_secs(1) / frames);
+            assert!((seconds - 3.0).abs() < 1e-3, "{seconds} s at {frames} Hz");
+        }
+    }
+
+    #[test]
+    fn nothing_moves_while_the_map_is_paused() {
+        let seconds = wind_after(false, 60, Duration::from_millis(16));
+        assert!(seconds.abs() < f32::EPSILON, "{seconds} s passed");
     }
 }

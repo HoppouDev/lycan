@@ -6,7 +6,7 @@
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, VertexOutput},
     mesh_view_bindings::{
-        depth_prepass_texture, view, view_transmission_sampler, view_transmission_texture,
+        depth_prepass_texture, globals, view, view_transmission_sampler, view_transmission_texture,
     },
     view_transformations::{depth_ndc_to_view_z, position_ndc_to_world, uv_to_ndc},
 };
@@ -46,8 +46,6 @@ struct Look {
     foam_strength: f32,
     /// Is 1 with a texture for the flow, and else 0.
     has_flow: u32,
-    /// Is how long the water has been moving, in seconds.
-    time: f32,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -81,7 +79,7 @@ fn moving(
     middle: f32,
     restore: f32,
 ) -> vec3<f32> {
-    let turns = look.time * look.flow_speed / cycle;
+    let turns = globals.time * look.flow_speed / cycle;
     let first = fract(turns);
     let second = fract(turns + 0.5);
     let share = pow(abs((first - 0.5) * 2.0), look.flow_power);
@@ -94,7 +92,7 @@ fn moving(
 
 /// Returns a texture that only moves straight on.
 fn scrolling(texture: texture_2d<f32>, uv: vec2<f32>, scroll: vec2<f32>) -> vec3<f32> {
-    return textureSample(texture, repeating, uv + look.time * scroll).rgb;
+    return textureSample(texture, repeating, uv + globals.time * scroll).rgb;
 }
 
 /// Returns the depth of what is behind the water at a pixel.

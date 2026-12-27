@@ -71,8 +71,6 @@ struct Look {
     /// Is how much dark corners keep the light of the sun away.
     sun_shade: f32,
     brightest: f32,
-    /// Is how many seconds the wind already blows.
-    time: f32,
     /// Is the color at the bottom of a plant, or at the edge of fur.
     second: Vec3,
     second_power: f32,
@@ -241,16 +239,6 @@ impl Surface {
     /// Returns how far the wind can move it in inches.
     pub(crate) fn sway(&self) -> f32 {
         self.sway
-    }
-
-    /// Returns whether it looks different at another time.
-    pub(crate) fn is_moving(&self) -> bool {
-        self.look.direction != Vec2::ZERO
-    }
-
-    /// Sets how many seconds the wind already blows.
-    pub(crate) fn set_time(&mut self, time: f32) {
-        self.look.time = time;
     }
 }
 

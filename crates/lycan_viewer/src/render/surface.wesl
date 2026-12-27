@@ -14,6 +14,10 @@ import bevy_pbr::prepass::io::{decompress_vertex, Vertex, VertexOutput};
 import bevy_pbr::prepass::io::FragmentOutput;
 @if(!PREPASS_PIPELINE)
 import bevy_pbr::render::forward_io::{decompress_vertex, FragmentOutput, Vertex, VertexOutput};
+@if(PREPASS_PIPELINE)
+import bevy_render::globals::Globals;
+@if(!PREPASS_PIPELINE)
+import bevy_pbr::render::mesh_view_bindings::globals;
 @if(!PREPASS_PIPELINE)
 import lycan_viewer::render::light::{lit, rough, to_camera};
 
@@ -27,7 +31,6 @@ struct Look {
     roughness_power: f32,
     sun_shade: f32,
     brightest: f32,
-    time: f32,
     second: vec3<f32>,
     second_power: f32,
     wind_color: vec3<f32>,
@@ -58,6 +61,10 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var bumps_2: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var bumps_3: texture_2d<f32>;
 
+/// Has the time in seconds, for which the depth pass has another place.
+@if(PREPASS_PIPELINE)
+@group(0) @binding(1) var<uniform> globals: Globals;
+
 /// Is how many meters an inch has.
 const INCH: f32 = 0.0254;
 
@@ -70,7 +77,7 @@ fn on_map(place: vec3<f32>) -> vec2<f32> {
 fn gust(place: vec2<f32>, delay: f32) -> f32 {
     let speed = look.wind.x;
     let size = look.wind.y;
-    let at = place / size + look.direction * look.time * speed / size + delay * look.wind.w;
+    let at = place / size + look.direction * globals.time * speed / size + delay * look.wind.w;
     return textureSampleLevel(noise, repeating, at, 0.0).r;
 }
 
@@ -80,7 +87,7 @@ fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
     let turn = (textureSampleLevel(extra, repeating, on_mask, 0.0).xy - 0.5) * look.mask.w;
     let weight = saturate(abs(turn.x) + abs(turn.y));
     let wind = gust(place, delay);
-    let at = (place + look.direction * look.time * look.flutter.x) / look.flutter.y;
+    let at = (place + look.direction * globals.time * look.flutter.x) / look.flutter.y;
     let small = textureSampleLevel(noise, repeating, at, 0.0).r;
     let strength = wind + small * look.flutter.z * mix(wind * wind, 1.0, weight);
     return -(look.direction + turn) * look.wind.z * strength * (1.0 - uv.y);
@@ -109,6 +116,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.world_normal = mesh_normal_local_to_world(corner.normal, packed.instance_index);
     @if(VERTEX_COLORS)
     out.color = corner.color;
+    @if(PLANT && VERTEX_COLORS && !PREPASS_PIPELINE)
+    out.color.r = gust(on_map(out.world_position.xyz), corner.color.r);
     out.instance_index = packed.instance_index;
     return out;
 }
@@ -205,10 +214,12 @@ fn bent(bump: vec3<f32>, normal: vec3<f32>, place: vec3<f32>, uv: vec2<f32>) -> 
 /// Returns the color of a plant, which gets another one below and in the wind.
 @if(PLANT)
 fn dyed(color: vec3<f32>, in: VertexOutput) -> vec3<f32> {
-    var delay = 0.0;
+    // Corners have the wind instead of their color, as in the game.
     @if(VERTEX_COLORS)
-    delay = in.color.r;
-    let own = mix(look.color.rgb, look.wind_color, gust(on_map(in.world_position.xyz), delay));
+    let wind = in.color.r;
+    @else
+    let wind = gust(on_map(in.world_position.xyz), 0.0);
+    let own = mix(look.color.rgb, look.wind_color, wind);
     let low = saturate(pow(max(in.uv.y, 0.0), look.second_power));
     return own * mix(vec3<f32>(1.0), look.second, low) * mix(vec3<f32>(1.0), color, look.texture_weight);
 }

@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use bevy::asset::{AssetEventSystems, RenderAssetUsages};
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::MeshAabb;
 use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilitySystems};
 use bevy::camera::{
@@ -171,10 +171,7 @@ impl Plugin for MapPlugin {
                 .after(SimulationLightSystems::UpdateDirectionalLightCascades)
                 .before(SimulationLightSystems::UpdateLightFrusta),
         )
-        .add_systems(
-            PostUpdate,
-            water::flow.after(camera::rest).before(AssetEventSystems),
-        );
+        .add_systems(PostUpdate, water::flow.after(camera::rest));
     }
 }
 
