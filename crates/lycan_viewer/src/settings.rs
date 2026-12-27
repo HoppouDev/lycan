@@ -81,6 +81,12 @@ impl Settings {
             false => start..end,
         }
     }
+
+    /// Stops everything that is about chosen people.
+    pub(crate) fn let_go(&mut self) {
+        self.viewpoint = Viewpoint::Free;
+        self.only_chosen = false;
+    }
 }
 
 impl Default for Settings {

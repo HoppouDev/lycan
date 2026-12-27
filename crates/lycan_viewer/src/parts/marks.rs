@@ -384,7 +384,7 @@ pub(super) fn click(
         let figure = || settings.has_people.then(figure).flatten();
         let player = mark.map(|mark| mark.people[0]).or_else(figure);
         match (player, click.again) {
-            (Some(player), None) => chosen.click(player, click.adds),
+            (Some(player), None) => chosen.click(player, click.adds, &mut settings),
             (Some(player), Some(_)) => {
                 chosen.add(player);
                 settings.viewpoint = Viewpoint::Follow;

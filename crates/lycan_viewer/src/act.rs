@@ -92,11 +92,10 @@ impl Controls<'_, '_> {
                 }
             }
             Action::Pick => self.chosen.pick(value as u16),
-            Action::Toggle => self.chosen.toggle(value as u16),
+            Action::Toggle => self.chosen.click(value as u16, true, &mut self.settings),
             Action::Clear => {
                 *self.chosen = Chosen::default();
-                self.settings.viewpoint = Viewpoint::Free;
-                self.settings.only_chosen = false;
+                self.settings.let_go();
             }
             Action::GoThere => self.go_there(),
             Action::Sort => self.list.sort(SORTS[value as usize % SORTS.len()]),

@@ -213,8 +213,7 @@ fn receive(
                 workshop.bypass_change_detection().start_over();
                 *chosen = Chosen::default();
                 settings.time = 0..u32::MAX;
-                settings.viewpoint = Viewpoint::Free;
-                settings.only_chosen = false;
+                settings.let_go();
                 *is_framed = false;
                 commands.remove_resource::<Built>();
                 commands.insert_resource(opened);

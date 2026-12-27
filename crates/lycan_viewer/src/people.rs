@@ -56,7 +56,7 @@ impl Chosen {
     }
 
     /// Chooses someone in addition to others, or stops doing so.
-    pub(crate) fn toggle(&mut self, player: u16) {
+    fn toggle(&mut self, player: u16) {
         if self.players.remove(&player) {
             self.last = self.last.filter(|last| *last != player);
             self.last = self.last.or(self.players.last().copied());
@@ -66,10 +66,15 @@ impl Chosen {
     }
 
     /// Chooses what a click on someone asks for.
-    pub(crate) fn click(&mut self, player: u16, adds: bool) {
+    ///
+    /// Once nobody is chosen any more, nothing follows or filters them.
+    pub(crate) fn click(&mut self, player: u16, adds: bool, settings: &mut Settings) {
         match adds {
             true => self.toggle(player),
             false => self.pick(player),
+        }
+        if self.last.is_none() {
+            settings.let_go();
         }
     }
 
@@ -420,6 +425,7 @@ mod tests {
     use bevy::camera::CameraProjection;
 
     use super::*;
+    use crate::settings::Viewpoint;
 
     #[test]
     fn only_people_in_the_view_who_move_far_enough_count() {
@@ -480,8 +486,15 @@ mod tests {
         assert_eq!(chosen.last(), Some(9));
         chosen.toggle(9);
         assert_eq!(chosen.last(), Some(5));
-        chosen.toggle(5);
+        let mut settings = Settings {
+            viewpoint: Viewpoint::Follow,
+            only_chosen: true,
+            ..default()
+        };
+        chosen.click(5, true, &mut settings);
         assert_eq!(chosen.last(), None);
+        assert_eq!(settings.viewpoint, Viewpoint::Free);
+        assert!(!settings.only_chosen);
         assert_eq!(chosen.players().count(), 0);
     }
 }
