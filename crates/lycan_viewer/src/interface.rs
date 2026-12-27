@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::rc::Rc;
+use std::rc::{self, Rc};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,16 +11,20 @@ use bevy::prelude::Message;
 use lycan::control::{Control, State};
 use lycan_window::{Action, Do, MainWindow, Note, Offer as Shown, Show};
 use slint::platform::WindowEvent;
-use slint::winit_030::winit::event::{ElementState, WindowEvent as WinitEvent};
+use slint::winit_030::winit::event::{
+    DeviceEvent, DeviceId, ElementState, WindowEvent as WinitEvent,
+};
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
 use slint::winit_030::winit::keyboard::PhysicalKey;
-use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::winit_030::winit::window::CursorGrabMode;
+use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor};
 use slint::{
     CloseRequestResponse, ComponentHandle, LogicalSize, RenderingState, SharedString, Timer,
     TimerMode, Weak,
 };
 
 use crate::act::{PICTURES, next};
-use crate::camera::{Drive, Motion, Room, SLIP, Touch};
+use crate::camera::{Drive, Motion, Pilot, Room, SLIP, Touch};
 use crate::keys::{self, Driving, Held, Wish};
 use crate::parts::marks::{self, Mouse};
 use crate::parts::people::Search;
@@ -62,6 +66,10 @@ struct Desk {
     mouse: Cell<Option<Vec2>>,
     /// Is where a button was pressed on the view, while it is held.
     pressed: Cell<Option<Vec2>>,
+    /// Is set while the mouse looks around, for which the window hides and holds it.
+    is_held: Cell<bool>,
+    /// Says whether `Shift` is held.
+    is_fast: Cell<bool>,
     /// Is the key that was pressed last, while it is held.
     key: Cell<Option<PhysicalKey>>,
     driving: RefCell<Driving>,
@@ -78,6 +86,27 @@ struct Desk {
     screen: Cell<f32>,
     /// Is the same with the text size of the user.
     scale: Cell<f32>,
+}
+
+/// Hears how the mouse moves while the window holds it, which Slint does not tell.
+#[derive(Clone, Default)]
+pub(crate) struct Ear(Rc<RefCell<rc::Weak<Desk>>>);
+
+impl CustomApplicationHandler for Ear {
+    fn device_event(
+        &mut self,
+        _: &ActiveEventLoop,
+        _: DeviceId,
+        event: DeviceEvent,
+    ) -> EventResult {
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
+            && let Some(desk) = self.0.borrow().upgrade()
+            && desk.is_held.get()
+        {
+            desk.tell(Touch::Turn(vec2(x as f32, y as f32)));
+        }
+        EventResult::Propagate
+    }
 }
 
 impl Desk {
@@ -112,7 +141,11 @@ impl Desk {
             WinitEvent::Focused(false) => {
                 self.key.set(None);
                 driving.release_all();
+                if self.is_held.get() {
+                    self.release(false);
+                }
             }
+            WinitEvent::ModifiersChanged(held) => self.is_fast.set(held.state().shift_key()),
             // The map only goes on with the focus.
             WinitEvent::Focused(true) => self.stir(),
             _ => {}
@@ -407,15 +440,55 @@ impl Desk {
         }
     }
 
+    /// Holds the mouse, so that no edge of the screen stops it, unless a map moves with it.
+    fn hold(&self, window: &MainWindow) {
+        let is_flat = self.stage.borrow_mut().world().resource::<Pilot>().is_flat;
+        if is_flat {
+            return;
+        }
+        let is_held = window.window().with_winit_window(|window| {
+            let is_held = window.set_cursor_grab(CursorGrabMode::Locked).is_ok();
+            if is_held {
+                window.set_cursor_visible(false);
+            }
+            is_held
+        });
+        // X11 can't do this, and then the places of the mouse still tell how it moves.
+        self.is_held.set(is_held == Some(true));
+    }
+
+    /// Ends what the mouse does while a button is pressed. `adds` is for a click.
+    fn release(&self, adds: bool) {
+        self.pressed.set(None);
+        if self.is_held.replace(false)
+            && let Some(window) = self.window.upgrade()
+        {
+            window.window().with_winit_window(|window| {
+                // The mouse is free without the focus anyway, so this can't leave it held.
+                let _ = window.set_cursor_grab(CursorGrabMode::None);
+                window.set_cursor_visible(true);
+            });
+        }
+        self.tell(Touch::Release { adds });
+    }
+
     /// Shows who is below the mouse, or moves the camera with it.
     fn point(&self, place: Option<Vec2>) {
         let Some(window) = self.window.upgrade() else {
             return;
         };
+        if self.is_held.get() {
+            return;
+        }
         self.mouse.set(place);
         let mark = place.and_then(|place| marks::find(&window, place));
         match (self.pressed.get(), place) {
-            (Some(_), Some(place)) => self.tell(Touch::Move(place)),
+            (Some(start), Some(place)) => {
+                self.tell(Touch::Move(place));
+                if place.distance(start) > SLIP {
+                    self.hold(&window);
+                }
+            }
             _ if self.mark.replace(mark) != mark => self.stir(),
             _ => {}
         }
@@ -447,7 +520,10 @@ impl Desk {
         let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
         let mut motion = world.resource_mut::<Motion>();
         (motion.is_calm, motion.has_focus) = (is_calm, has_focus == Some(true));
-        world.insert_resource(Drive(self.driving.borrow().way()));
+        world.insert_resource(Drive {
+            way: self.driving.borrow().way(),
+            is_fast: self.is_fast.get(),
+        });
     }
 
     /// Asks for the next frame as soon as it may look different. `begin` is when this one began.
@@ -528,7 +604,7 @@ fn listen_to_window(window: &MainWindow, desk: &Rc<Desk>) {
 
 impl Interface {
     /// Creates the window for a world.
-    pub(crate) fn new(mut stage: Stage) -> Result<Self, Box<dyn Error>> {
+    pub(crate) fn new(mut stage: Stage, ear: &Ear) -> Result<Self, Box<dyn Error>> {
         let window = MainWindow::new()?;
         let waker = window.as_weak();
         stage.world().insert_resource(Wake(Arc::new(move || {
@@ -542,6 +618,8 @@ impl Interface {
             is_stale: Cell::new(true),
             mouse: Cell::default(),
             pressed: Cell::default(),
+            is_held: Cell::default(),
+            is_fast: Cell::default(),
             key: Cell::default(),
             driving: RefCell::default(),
             mark: Cell::default(),
@@ -552,6 +630,7 @@ impl Interface {
             screen: Cell::new(1.0),
             scale: Cell::default(),
         });
+        ear.0.replace(Rc::downgrade(&desk));
         listen_to_mouse(&window, &desk);
         listen_to_window(&window, &desk);
         listen_to_actions(&window, &desk);
@@ -634,23 +713,20 @@ impl Interface {
 /// Lets the mouse move the camera and choose people.
 fn listen_to_mouse(window: &MainWindow, desk: &Rc<Desk>) {
     let shared = Rc::clone(desk);
-    window.on_pressed(move |x, y, pans| {
+    window.on_pressed(move |x, y, picks| {
         let place = vec2(x, y);
         if let Some(window) = shared.window.upgrade() {
             window.invoke_focus_view();
         }
         shared.pressed.set(Some(place));
-        shared.tell(Touch::Press { place, pans });
+        shared.tell(Touch::Press { place, picks });
     });
     let shared = Rc::clone(desk);
     window.on_moved(move |x, y| shared.point(Some(vec2(x, y))));
     let shared = Rc::clone(desk);
     window.on_left(move || shared.point(None));
     let shared = Rc::clone(desk);
-    window.on_released(move |adds| {
-        shared.pressed.set(None);
-        shared.tell(Touch::Release { adds });
-    });
+    window.on_released(move |adds| shared.release(adds));
     let shared = Rc::clone(desk);
     window.on_scrolled(move |x, y, by| {
         let place = vec2(x, y);

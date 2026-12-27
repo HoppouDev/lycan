@@ -21,6 +21,7 @@ use crate::map::{self, Backdrop, Terrain};
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
 use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
+use crate::status::Status;
 use crate::viewer::color;
 use crate::volume::{Built, Voxels};
 
@@ -36,8 +37,16 @@ pub(crate) const EYES: f32 = 52.0 * METERS;
 pub(crate) const FOLLOW_DISTANCE: f32 = 14.0;
 /// Is how much closer the camera comes to a place that was clicked.
 const CLOSER: f32 = 0.4;
-/// Is how far a held key moves the view in a second, as a part of how far away everything is.
+/// Is how far a held key moves the map in 2D in a second, as a part of how far away it is.
 const SPEED: f32 = 1.0;
+/// Is how many times faster everything moves with `Shift`.
+const HURRY: f32 = 4.0;
+/// Are the slowest and the fastest flight in 3D, in meters per second.
+const FLIGHTS: [f32; 2] = [1.0, 500.0];
+/// Is how much the wheel changes that speed, which makes each notch a quarter faster.
+const THROTTLE: f32 = 0.0037;
+/// Is how far the camera turns when the mouse moves by one step, in radians.
+const LOOK: f32 = 0.0015;
 /// Is as near as the camera goes by itself, in meters.
 const NEAREST: f32 = 5.0;
 /// Is how long the camera takes for a way, which is enough to see where it goes.
@@ -83,10 +92,12 @@ pub(crate) struct Motion {
 pub(crate) enum Touch {
     Press {
         place: Vec2,
-        /// Moves the camera instead of turning it.
-        pans: bool,
+        /// Is false for buttons that only drag.
+        picks: bool,
     },
     Move(Vec2),
+    /// Is how far the mouse moved while the window holds it, so that it has no place.
+    Turn(Vec2),
     Release {
         /// Chooses someone in addition to others.
         adds: bool,
@@ -111,15 +122,37 @@ pub(crate) struct Click {
 /// Is what the mouse holds.
 #[derive(Debug, Default)]
 pub(crate) struct Hand {
-    /// Is where a button was pressed, and whether that moves the camera instead of turning it.
+    /// Is where a button was pressed, and whether it can pick someone there.
     pressed: Option<(Vec2, bool)>,
     last: Vec2,
     is_dragging: bool,
 }
 
-/// Is where held keys move the view, to the right and ahead.
+/// Is where held keys move the view.
 #[derive(Debug, Default, Resource)]
-pub(crate) struct Drive(pub(crate) Vec2);
+pub(crate) struct Drive {
+    /// Goes to the right and ahead.
+    pub(crate) way: Vec2,
+    pub(crate) is_fast: bool,
+}
+
+/// Is how fast the camera flies in 3D, in meters per second.
+#[derive(Debug, Resource)]
+pub(crate) struct Flight(f32);
+
+impl Default for Flight {
+    fn default() -> Self {
+        Flight(25.0)
+    }
+}
+
+impl Flight {
+    /// Flies faster or slower by how far the wheel turned, in equal factors.
+    fn change(&mut self, by: f32) {
+        let [slowest, fastest] = FLIGHTS;
+        self.0 = (self.0 * (by * THROTTLE).exp()).clamp(slowest, fastest);
+    }
+}
 
 /// Asks the camera to go somewhere.
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
@@ -184,10 +217,8 @@ impl Pose {
 
     /// Looks further up by an angle, but never beyond straight up or down.
     fn tilted(self, angle: f32) -> Pose {
-        let now = (self.turn * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
-        let by = (now + angle).clamp(-FRAC_PI_2, FRAC_PI_2) - now;
         Pose {
-            turn: self.turn * Quat::from_rotation_x(by),
+            turn: tilted(self.turn, angle),
             ..self
         }
     }
@@ -256,6 +287,24 @@ impl Pilot {
             to,
             passed: Duration::ZERO,
         });
+    }
+}
+
+/// Looks further up by an angle, but never beyond straight up or down.
+fn tilted(turn: Quat, angle: f32) -> Quat {
+    let now = (turn * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
+    let by = (now + angle).clamp(-FRAC_PI_2, FRAC_PI_2) - now;
+    turn * Quat::from_rotation_x(by)
+}
+
+/// Looks where the mouse moves, on the spot or around someone.
+fn look_around(transform: &mut Transform, person: Option<Vec3>, by: Vec2) {
+    let before = transform.rotation;
+    let turned = Quat::from_rotation_y(-by.x * LOOK) * before;
+    transform.rotation = tilted(turned, -by.y * LOOK).normalize();
+    if let Some(center) = person {
+        let away = before.inverse() * (transform.translation - center);
+        transform.translation = center + transform.rotation * away;
     }
 }
 
@@ -431,48 +480,40 @@ pub(crate) fn plan(
     }
 }
 
-/// Returns the direction to the right and ahead for a camera, which stays at its height.
-fn over_ground(turn: Quat, way: Vec2) -> Vec3 {
-    let right = turn * Vec3::X;
+/// Returns the direction to the right and ahead for a camera.
+///
+/// A map stays at its height, and in 3D the camera flies to where it looks.
+fn heading(turn: Quat, way: Vec2, is_flat: bool) -> Vec3 {
     // Two keys together must not be faster than one.
     let way = way.clamp_length_max(1.0);
-    // This also points ahead for a camera that looks straight down.
-    right * way.x + Vec3::Y.cross(right) * way.y
+    let ahead = if is_flat { Vec3::Y } else { Vec3::NEG_Z };
+    turn * (Vec3::X * way.x + ahead * way.y)
 }
 
-/// Moves the camera over the ground while keys for it are held.
+/// Moves the camera while keys for it are held.
 pub(crate) fn drive(
     asked: Res<Drive>,
-    camera: Single<(&Camera, &mut Transform, &Projection, &PanOrbitCamera, &Rays), With<View>>,
-    built: Option<Res<Built>>,
-    mut terrain: Terrain,
+    flight: Res<Flight>,
+    camera: Single<(&Camera, &mut Transform, &Projection), With<View>>,
     time: Res<Time<Real>>,
-    mut speed: Local<Option<f32>>,
     mut settings: ResMut<Settings>,
     mut pilot: ResMut<Pilot>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    let (camera, mut transform, projection, controller, rays) = camera.into_inner();
-    let (Some(built), Some(size)) = (built, camera.logical_viewport_size()) else {
+    let (camera, mut transform, projection) = camera.into_inner();
+    let Some(size) = camera.logical_viewport_size() else {
         return;
     };
-    if asked.0 == Vec2::ZERO {
-        *speed = None;
+    if asked.way == Vec2::ZERO {
         return;
     }
-    // What is below changes all the time, and an even speed must not.
-    // shortcut: zooming only changes it for the next press, measure again if that feels wrong.
-    let speed = *speed.get_or_insert_with(|| {
-        let below = transform.with_rotation(from_above());
-        // Looking at the horizon, only the ground tells how large everything looks.
-        let away = built.voxels.try_read().map_or(FOLLOW_DISTANCE, |voxels| {
-            [*transform, below]
-                .map(|eye| middle(&voxels, &mut terrain, &eye, controller, rays))
-                .into_iter()
-                .fold(f32::MAX, f32::min)
-        });
-        Pose::new(&transform, projection, away, size.y).distance * SPEED
-    });
+    let is_flat = is_flat(camera);
+    // A map moves by the same part of the window, however much of it is shown.
+    let speed = match is_flat {
+        true => Pose::new(&transform, projection, HIGH, size.y).distance * SPEED,
+        false => flight.0,
+    };
+    let speed = speed * if asked.is_fast { HURRY } else { 1.0 };
     // Someone who is followed would stay in the middle.
     if settings.viewpoint != Viewpoint::Free {
         settings.viewpoint = Viewpoint::Free;
@@ -482,7 +523,7 @@ pub(crate) fn drive(
     pilot.shows_everything = false;
     // The first frame after a pause took as long as the pause.
     let seconds = time.delta().min(GLIDE / 8).as_secs_f32();
-    let by = over_ground(transform.rotation, asked.0) * speed * seconds;
+    let by = heading(transform.rotation, asked.way, is_flat) * speed * seconds;
     transform.translation += by;
     pilot.carry(by);
     redraw.write(RequestRedraw);
@@ -670,19 +711,32 @@ fn anchor(
     Some(origin + direction * distance)
 }
 
-/// Lets the mouse turn, move and zoom the camera.
+/// Lets the mouse look around in 3D, and move the map in 2D.
+///
+/// The wheel changes how fast the camera flies, or how near it is where it doesn't fly.
 pub(crate) fn steer(
     mut touches: MessageReader<Touch>,
     mut hand: Local<Hand>,
-    camera: Single<(&Camera, &GlobalTransform, &Rays, &mut PanOrbitCamera), With<View>>,
+    camera: Single<
+        (
+            &Camera,
+            &GlobalTransform,
+            &Rays,
+            &mut Transform,
+            &mut PanOrbitCamera,
+        ),
+        With<View>,
+    >,
     built: Option<Res<Built>>,
     mut terrain: Terrain,
     followed: Followed,
     mut pilot: ResMut<Pilot>,
+    mut flight: ResMut<Flight>,
+    mut status: ResMut<Status>,
     mut moves: MessageWriter<Move>,
     mut clicks: MessageWriter<Click>,
 ) {
-    let (camera, transform, rays, mut controller) = camera.into_inner();
+    let (camera, transform, rays, mut pose, mut controller) = camera.into_inner();
     let (mut moved, mut scrolled) = (Vec2::ZERO, 0.0);
     let mut find = |place, controller: &PanOrbitCamera| {
         anchor(
@@ -694,19 +748,20 @@ pub(crate) fn steer(
         )
     };
     let has_eyes = followed.eyes().is_some();
+    let person = followed.place().map(|place| place + Vec3::Y * EYES);
     // Stopping on the way to 2D would leave the camera at any angle.
     let is_turning = pilot.is_flat && !is_flat(camera);
     for touch in touches.read() {
         match *touch {
-            Touch::Press { place, pans } => {
+            Touch::Press { place, picks } => {
                 *hand = Hand {
-                    pressed: Some((place, pans)),
+                    pressed: Some((place, picks)),
                     last: place,
                     is_dragging: false,
                 };
             }
             Touch::Move(place) => {
-                let Some((start, pans)) = hand.pressed else {
+                let Some((start, _)) = hand.pressed else {
                     continue;
                 };
                 if is_turning {
@@ -719,15 +774,9 @@ pub(crate) fn steer(
                         continue;
                     }
                     pilot.let_go();
-                    let below = find(start, &controller);
-                    // Someone who is followed stays in the middle.
-                    let person = followed.place().map(|place| {
-                        let to_view = transform.affine().inverse();
-                        to_view.transform_point3(place + Vec3::Y * EYES).as_dvec3()
-                    });
-                    match pans || pilot.is_flat {
-                        true => controller.start_pan(below),
-                        false => controller.start_orbit(person.or(below)),
+                    if pilot.is_flat {
+                        let below = find(start, &controller);
+                        controller.start_pan(below);
                     }
                 }
                 if hand.is_dragging {
@@ -735,10 +784,16 @@ pub(crate) fn steer(
                 }
                 hand.last = place;
             }
+            Touch::Turn(by) => {
+                if hand.pressed.is_some() && !is_turning {
+                    hand.is_dragging = true;
+                    moved += by;
+                }
+            }
             Touch::Release { adds } => {
                 if hand.is_dragging {
                     controller.end_move();
-                } else if let Some((place, false)) = hand.pressed {
+                } else if let Some((place, true)) = hand.pressed {
                     clicks.write(Click {
                         place,
                         adds,
@@ -749,6 +804,13 @@ pub(crate) fn steer(
             }
             Touch::Scroll { .. } if has_eyes => drop(moves.write(Move::Zoom(1.0))),
             Touch::Scroll { .. } if is_turning => {}
+            Touch::Scroll { by, .. } if !pilot.is_flat && person.is_none() => {
+                flight.change(by);
+                // Anything else that is there matters more.
+                if matches!(*status, Status::Idle | Status::Speed(_)) {
+                    *status = Status::Speed(flight.0);
+                }
+            }
             Touch::Scroll { place, by } => {
                 pilot.let_go();
                 scrolled += by * WHEEL;
@@ -768,6 +830,16 @@ pub(crate) fn steer(
             }
         }
     }
+    // Each change of the camera draws the view again, also one by nothing.
+    if !pilot.is_flat && !has_eyes && moved != Vec2::ZERO {
+        // Someone who is followed stays in the middle.
+        look_around(&mut pose, person, std::mem::take(&mut moved));
+    }
+    push(&mut controller, moved, scrolled);
+}
+
+/// Moves and zooms the camera where it does not fly.
+fn push(controller: &mut PanOrbitCamera, moved: Vec2, scrolled: f32) {
     if controller.motion_inputs().is_none() {
         return;
     }
@@ -1067,22 +1139,61 @@ mod tests {
     }
 
     #[test]
-    fn keys_move_the_camera_at_its_height_wherever_it_looks() {
+    fn keys_fly_where_the_camera_looks_and_keep_a_map_at_its_height() {
         let level = Transform::default().looking_to(Vec3::X, Vec3::Y).rotation;
-        let up = level * Quat::from_rotation_x(1.0);
-        let down = level * Quat::from_rotation_x(-1.0);
-        for (turn, way, there) in [
-            (level, Vec2::Y, Vec3::X),
-            (up, Vec2::Y, Vec3::X),
-            (down, Vec2::Y, Vec3::X),
-            (down, Vec2::X, Vec3::Z),
+        let up = level * Quat::from_rotation_x(FRAC_PI_2 / 2.0);
+        for (turn, way, is_flat, there) in [
+            (level, Vec2::Y, false, Vec3::X),
+            (level, Vec2::X, false, Vec3::Z),
+            (up, Vec2::Y, false, vec3(1.0, 1.0, 0.0).normalize()),
+            (up, Vec2::NEG_X, false, Vec3::NEG_Z),
             // From above, ahead is north.
-            (from_above(), Vec2::Y, Vec3::NEG_Z),
-            (from_above(), Vec2::ONE, vec3(1.0, 0.0, -1.0).normalize()),
+            (from_above(), Vec2::Y, true, Vec3::NEG_Z),
+            (
+                from_above(),
+                Vec2::ONE,
+                true,
+                vec3(1.0, 0.0, -1.0).normalize(),
+            ),
         ] {
-            let moved = over_ground(turn, way);
+            let moved = heading(turn, way, is_flat);
             assert!(moved.distance(there) < 0.001, "{moved} is not {there}");
         }
+    }
+
+    #[test]
+    fn the_mouse_looks_around_on_the_spot_or_around_someone() {
+        let start = Transform::from_xyz(0.0, 2.0, 10.0);
+        let mut view = start;
+        look_around(&mut view, None, vec2(100.0, 0.0));
+        assert_eq!(view.translation, start.translation);
+        assert!(view.forward().x > 0.1, "it looks to the right");
+        look_around(&mut view, None, vec2(0.0, -100.0));
+        assert!(view.forward().y > 0.1, "it looks up");
+        // However far the mouse goes, the view never stands on its head.
+        look_around(&mut view, None, vec2(0.0, -1e5));
+        assert!(view.forward().y > 0.999 && view.up().y > -0.001);
+
+        let center = Vec3::Y * 2.0;
+        let mut view = start;
+        look_around(&mut view, Some(center), vec2(300.0, 200.0));
+        assert!((view.translation.distance(center) - 10.0).abs() < 0.001);
+        let to_center = (center - view.translation).normalize();
+        assert!(view.forward().distance(to_center) < 0.001);
+    }
+
+    #[test]
+    fn the_wheel_changes_the_speed_in_equal_factors_up_to_a_limit() {
+        let mut flight = Flight::default();
+        let start = flight.0;
+        flight.change(60.0);
+        assert!((flight.0 / start - 1.25).abs() < 0.01);
+        flight.change(-60.0);
+        assert!((flight.0 - start).abs() < 0.001);
+        flight.change(1e4);
+        assert_eq!(flight.0, FLIGHTS[1]);
+        flight.change(-1e5);
+        assert_eq!(flight.0, FLIGHTS[0]);
     }
 
     #[test]

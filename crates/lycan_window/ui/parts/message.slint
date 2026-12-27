@@ -52,12 +52,23 @@ export component Message inherits Card {
         }
     }
 
+    property <bool> is-short: Show.note == Note.speed;
+    property <bool> goes-away: Show.note == Note.jumped || Show.note == Note.hint || root.is-short;
+    // Each new text gets the whole time.
+    property <string> text: Show.note-text;
+
+    changed text => {
+        if timer.running {
+            timer.restart();
+        }
+    }
+
     property <Note> current: Show.note == Note.none ? root.kind : Show.note;
 
     // Everything else stays until it is closed, because someone may need its text.
-    Timer {
-        interval: 10s;
-        running: (Show.note == Note.jumped || Show.note == Note.hint) && !area.has-hover && !root.has-keys;
+    timer := Timer {
+        interval: root.is-short ? 2s : 10s;
+        running: root.goes-away && !area.has-hover && !root.has-keys;
 
         triggered => {
             Do.act(Action.dismiss, 0);
@@ -84,7 +95,7 @@ export component Message inherits Card {
                     accessible-role: AccessibleRole.none;
                     width: 20px;
                     height: 20px;
-                    source: root.current == Note.problem ? Icons.error : root.current == Note.jumped ? Icons.history : root.current == Note.painting ? Icons.photo : root.current == Note.seeing ? Icons.people : root.current == Note.hint ? Icons.help : Icons.done;
+                    source: root.current == Note.problem ? Icons.error : root.current == Note.jumped ? Icons.history : root.current == Note.painting ? Icons.photo : root.current == Note.seeing ? Icons.people : root.current == Note.hint ? Icons.help : root.current == Note.speed ? Icons.arrow : Icons.done;
                     colorize: root.current == Note.problem ? MaterialPalette.error : Theme.quiet;
                 }
             }
@@ -186,5 +197,5 @@ export component Message inherits Card {
         }
     }
 
-    property <bool> has-button: root.current != Note.working && root.current != Note.none;
+    property <bool> has-button: root.current != Note.working && root.current != Note.speed && root.current != Note.none;
 }

@@ -50,7 +50,7 @@ use std::path::PathBuf;
 
 use lycan::{background, recorder};
 
-use crate::interface::Interface;
+use crate::interface::{Ear, Interface};
 use crate::saved::Store;
 use crate::stage::Stage;
 use crate::viewer::first;
@@ -68,10 +68,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     let source = argument.map(|folder| Source::Folder(PathBuf::from(folder), None));
     let stage = Stage::new(source.or_else(first), ());
+    let ear = Ear::default();
     slint::BackendSelector::new()
         .require_wgpu_30(stage.graphics())
+        .with_winit_custom_application_handler(ear.clone())
         .select()?;
-    let interface = Interface::new(stage)?;
+    let interface = Interface::new(stage, &ear)?;
     let mut store = Store::open();
     interface.recall(&store.read());
     interface.run()?;

@@ -19,6 +19,8 @@ pub(crate) enum Status {
     Saved(PathBuf),
     /// Tells how to get back what is hidden.
     Hint(String),
+    /// Is how fast the camera flies, in meters per second.
+    Speed(f32),
     /// Tells that the shown moment changed, which can be undone.
     Jumped(String),
     /// Tells what went wrong, and what to do about it.

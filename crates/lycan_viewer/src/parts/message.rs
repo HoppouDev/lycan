@@ -74,6 +74,12 @@ pub(super) fn show_status(
         Status::Saved(path) => format!("Saved {}", path.display()),
         _ => String::new(),
     };
+    let speed = match *status {
+        // Each notch of the wheel has to show.
+        Status::Speed(speed @ ..10.0) => format!("Flying at {speed:.1} m/s"),
+        Status::Speed(speed) => format!("Flying at {speed:.0} m/s"),
+        _ => String::new(),
+    };
     let (note, text) = match &*status {
         Status::Working(text) => (Note::Working, text.as_str()),
         Status::Painting(share) => {
@@ -84,6 +90,7 @@ pub(super) fn show_status(
         Status::Jumped(text) => (Note::Jumped, text.as_str()),
         Status::Saved(_) => (Note::Saved, saved.as_str()),
         Status::Hint(text) => (Note::Hint, text.as_str()),
+        Status::Speed(_) => (Note::Speed, speed.as_str()),
         Status::Done(text) => (Note::Done, text.as_str()),
         Status::Idle if is_slow => (Note::Working, "Building voxels"),
         // The world gives no hint that it is seen by someone else.

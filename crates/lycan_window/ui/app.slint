@@ -44,7 +44,7 @@ export component MainWindow inherits Window {
     out property <length> measured-width: ruler.preferred-width;
 
     // The mouse on the view, with places from its upper left corner.
-    callback pressed(x: length, y: length, pans: bool);
+    callback pressed(x: length, y: length, picks: bool);
     callback moved(x: length, y: length);
     callback released(adds: bool);
     callback left();
@@ -171,7 +171,7 @@ export component MainWindow inherits Window {
 
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down {
-                    root.pressed(self.mouse-x, self.mouse-y, event.button != PointerEventButton.left);
+                    root.pressed(self.mouse-x, self.mouse-y, event.button == PointerEventButton.left);
                 }
                 if event.kind == PointerEventKind.up {
                     root.released(event.modifiers.control || event.modifiers.shift);

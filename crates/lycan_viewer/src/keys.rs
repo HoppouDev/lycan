@@ -33,7 +33,7 @@ struct Entry {
 struct Group {
     title: &'static str,
     entries: &'static [Entry],
-    /// Tells what the mouse does, which has no key.
+    /// Tells what the mouse does, and keys that only change others.
     mouse: &'static [(&'static str, &'static str)],
 }
 
@@ -184,9 +184,9 @@ const GROUPS: [Group; 5] = [
             },
         ],
         mouse: &[
-            ("Drag", "Turn, or move in 2D"),
-            ("Right drag", "Move"),
-            ("Wheel", "Zoom"),
+            ("Shift", "Move faster"),
+            ("Drag", "Look around, or move in 2D"),
+            ("Wheel", "Speed, or zoom in 2D and while following"),
             ("Double-click", "Go closer, or follow someone"),
         ],
     },

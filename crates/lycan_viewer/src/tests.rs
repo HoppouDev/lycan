@@ -13,7 +13,7 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::camera::{Drive, EYES, Motion, Move, Pilot, STILL, Stir, View, is_flat};
+use crate::camera::{Drive, EYES, Motion, Move, Pilot, STILL, Stir, Touch, View, is_flat};
 use crate::map::{Land, MapView};
 use crate::people::Chosen;
 use crate::playback::Playback;
@@ -320,6 +320,33 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn the_mouse_looks_around_on_the_spot_and_the_wheel_only_changes_the_speed() {
+    let mut stage = open_with_someone_at(Vec3::ZERO);
+    run_until(&mut stage, is_at_rest);
+    let mut view = stage.world().query_filtered::<&Transform, With<View>>();
+    let before = *view.single(stage.world()).unwrap();
+
+    let place = vec2(20.0, 20.0);
+    let world = stage.world();
+    world.write_message(Touch::Press { place, picks: true });
+    world.write_message(Touch::Move(place + Vec2::X * 10.0));
+    world.write_message(Touch::Turn(vec2(200.0, 0.0)));
+    world.write_message(Touch::Release { adds: false });
+    world.write_message(Touch::Scroll { place, by: 60.0 });
+    stage.update();
+    let after = *view.single(stage.world()).unwrap();
+    assert_eq!(after.translation, before.translation);
+    assert!(after.forward().dot(*before.right()) > 0.1);
+    let status = stage.world().resource::<Status>();
+    assert!(matches!(status, Status::Speed(speed) if *speed > 25.0));
+
+    // Nothing may move the camera on, or the view would never rest.
+    run_until(&mut stage, is_at_rest);
+    assert_eq!(*view.single(stage.world()).unwrap(), after);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn held_keys_move_the_camera_out_of_eyes_until_they_are_released() {
     let place = vec3(3.0, 1.0, -2.0);
     let mut stage = open_with_someone_at(place);
@@ -333,7 +360,10 @@ fn held_keys_move_the_camera_out_of_eyes_until_they_are_released() {
     let eyes = *view.single(stage.world()).unwrap();
     assert!(eyes.translation.distance(place + Vec3::Y * EYES) < 0.01);
 
-    stage.world().insert_resource(Drive(Vec2::Y));
+    stage.world().insert_resource(Drive {
+        way: Vec2::Y,
+        is_fast: false,
+    });
     for _ in 0..20 {
         stage.pass(Duration::from_millis(5));
     }

@@ -12,7 +12,7 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
 use lycan_recording::format::RECORDINGS;
 
-use crate::camera::{self, Click, Drive, Motion, Move, Pilot, Room, Stir, Touch, View};
+use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch, View};
 use crate::map::{self, Land, MapPlugin};
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
@@ -73,6 +73,7 @@ impl Plugin for ViewerPlugin {
             .init_resource::<Now>()
             .init_resource::<Pilot>()
             .init_resource::<Drive>()
+            .init_resource::<Flight>()
             .init_resource::<Stir>()
             .init_resource::<Motion>()
             .init_resource::<Room>()
