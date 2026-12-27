@@ -3,6 +3,8 @@
 //!
 //! `RECORDING` can name the folder of a recording, which is only read. Without it, people walk
 //! around on a map that is made up. `WGPU_ADAPTER_NAME` picks the graphics card.
+//!
+//! Below each case are the average times of its frames, for the processor and for each pass.
 
 #![forbid(unsafe_code)]
 
@@ -106,14 +108,17 @@ fn render(criterion: &mut Criterion) {
             group.bench_function(format!("camera moves, {place:?}"), |bencher| {
                 bencher.iter_custom(|frames| scene.move_camera(frames as u32));
             });
+            println!("{}", scene.costs());
+            group.bench_function(format!("map moves, {place:?}"), |bencher| {
+                bencher.iter_custom(|frames| scene.move_map(frames as u32));
+            });
+            println!("{}", scene.costs());
         }
         scene.look(look, Place::Near);
         group.bench_function("people move, Near", |bencher| {
             bencher.iter_custom(|frames| scene.move_people(frames as u32));
         });
-        group.bench_function("map moves, Near", |bencher| {
-            bencher.iter_custom(|frames| scene.move_map(frames as u32));
-        });
+        println!("{}", scene.costs());
         group.bench_function("until it rests, Near", |bencher| {
             bencher.iter_custom(|times| (0..times).map(|_| scene.rest()).sum());
         });

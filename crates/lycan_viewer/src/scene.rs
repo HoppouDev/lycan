@@ -2,6 +2,8 @@
 //!
 //! Only the benchmark in `benches/render.rs` uses this.
 
+use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -61,6 +63,20 @@ pub struct Scene {
     seen: Instant,
     /// Is the sum of those times.
     taken: Duration,
+    /// Has the same for each part of the frames, also of those that only lead to others.
+    now: Costs,
+    /// Has only that of the frames that were measured.
+    costs: Costs,
+}
+
+/// Adds up what frames take, until someone asks for it.
+#[derive(Debug, Default)]
+struct Costs {
+    frames: u32,
+    /// Is the time of the processor.
+    processor: Duration,
+    /// Has the time of the graphics card for each pass.
+    passes: BTreeMap<String, Duration>,
 }
 
 impl std::fmt::Debug for Scene {
@@ -97,6 +113,8 @@ impl Scene {
             is_turned: false,
             seen: Instant::now(),
             taken: Duration::ZERO,
+            now: Costs::default(),
+            costs: Costs::default(),
         };
         scene.draw(WARM_UP);
         scene
@@ -132,6 +150,7 @@ impl Scene {
         };
         *world.resource_mut::<Pilot>() = Pilot::default();
         self.move_camera(WARM_UP);
+        self.costs = Costs::default();
     }
 
     /// Draws frames in which the camera moves, and returns how long their voxels took.
@@ -168,6 +187,23 @@ impl Scene {
         self.taken
     }
 
+    /// Returns how long the parts of a frame took on average since the last call, as lines of text.
+    ///
+    /// Only frames that were measured count, and not those that only led to them.
+    #[must_use]
+    pub fn costs(&mut self) -> String {
+        let costs = std::mem::take(&mut self.costs);
+        let mean = |time: Duration| time.as_secs_f64() * 1000.0 / f64::from(costs.frames.max(1));
+        let mut passes: Vec<_> = costs.passes.iter().collect();
+        passes.sort_by_key(|(_, time)| std::cmp::Reverse(**time));
+        let mut text = format!("    {:6.3} ms processor", mean(costs.processor));
+        for (name, time) in passes {
+            // Writing into a text never fails.
+            let _ = write!(text, "\n    {:6.3} ms {name}", mean(*time));
+        }
+        text
+    }
+
     /// Draws until nothing changes any more and the time of the last frame came in.
     fn settle(&mut self) {
         while self.is_active() {
@@ -199,7 +235,10 @@ impl Scene {
     /// Draws frames, and waits for each of them, because Bevy only keeps the times of the last one.
     fn draw(&mut self, frames: u32) {
         for _ in 0..frames {
+            let start = Instant::now();
             self.stage.pass(FRAME);
+            self.now.processor += start.elapsed();
+            self.now.frames += 1;
             let device = self.stage.world().resource::<RenderDevice>();
             // A card that stopped working also shows no times, which nobody would miss.
             let _ = device.poll(PollType::wait_indefinitely());
@@ -213,10 +252,12 @@ impl Scene {
             if frame == LATE {
                 // Times are late, so from here on they are of such frames and of no others.
                 self.taken = Duration::ZERO;
+                self.now = Costs::default();
             }
             change(self);
             self.draw(1);
         }
+        self.costs.add(std::mem::take(&mut self.now));
         self.taken
     }
 
@@ -229,10 +270,23 @@ impl Scene {
             matches!(parts[..], [_, _, "elapsed_gpu"])
         };
         let store = self.stage.world().resource::<DiagnosticsStore>();
-        let ours = store.iter().filter(is_ours);
-        let times = ours.flat_map(Diagnostic::measurements);
-        let new = times.filter(|time| time.time > seen);
-        let milliseconds: f64 = new.map(|time| time.value).sum();
-        self.taken += Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0);
+        for pass in store.iter().filter(is_ours) {
+            let new = pass.measurements().filter(|time| time.time > seen);
+            let milliseconds: f64 = new.map(|time| time.value).sum();
+            let time = Duration::from_secs_f64(milliseconds.max(0.0) / 1000.0);
+            let name = pass.path().components().nth(1).unwrap_or_default();
+            *self.now.passes.entry(name.to_owned()).or_default() += time;
+            self.taken += time;
+        }
+    }
+}
+
+impl Costs {
+    fn add(&mut self, other: Costs) {
+        self.frames += other.frames;
+        self.processor += other.processor;
+        for (name, time) in other.passes {
+            *self.passes.entry(name).or_default() += time;
+        }
     }
 }

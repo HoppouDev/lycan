@@ -117,4 +117,6 @@ cargo bench -p lycan_viewer --bench render
 ```
 
 `RECORDING` can name the folder of a real recording, and `WGPU_ADAPTER_NAME` the graphics card.
+Below each case are the average times for the processor and for each pass.
+Both have to stay below 5.5 ms for a screen that shows 180 frames in a second.
 Give each new pass a span, or its time is missing.
