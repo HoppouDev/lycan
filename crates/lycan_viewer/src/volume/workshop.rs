@@ -229,8 +229,9 @@ impl Workshop {
     pub(crate) fn news(&mut self) -> Option<News> {
         let news = self.news.get_mut().unwrap_or_else(PoisonError::into_inner);
         let is_current = |opening: Option<u32>| opening.is_none_or(|it| it == self.opening);
-        let (_, news) = news.try_iter().find(|(opening, _)| is_current(*opening))?;
-        if let (News::Built(_), Some((_, time))) = (&news, &self.last) {
+        let (opening, news) = news.try_iter().find(|(opening, _)| is_current(*opening))?;
+        // Every answer ends an order, also one that nothing could be built.
+        if let (Some(_), Some((_, time))) = (opening, &self.last) {
             self.is_busy = false;
             self.pause = GROWTH.max(time.elapsed() * REST);
         }
@@ -368,5 +369,30 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, ["read", "new"]);
+    }
+
+    #[test]
+    fn an_order_also_ends_when_nothing_could_be_built() {
+        let (mut workshop, sender) = workshop();
+        let job = Job {
+            recording: Arc::default(),
+            older: Arc::default(),
+            map: 0,
+            order: Order {
+                detail: Detail::Coarse,
+                reach: 1,
+                choice: Choice {
+                    time: 0..1,
+                    players: None,
+                },
+            },
+            opening: 0,
+        };
+        workshop.last = Some((job, Instant::now()));
+        workshop.is_busy = true;
+        sender.send((None, News::Waiting(String::new()))).unwrap();
+        assert!(workshop.news().is_some() && workshop.is_busy());
+        sender.send((Some(0), News::Failed(String::new()))).unwrap();
+        assert!(workshop.news().is_some() && !workshop.is_busy());
     }
 }
