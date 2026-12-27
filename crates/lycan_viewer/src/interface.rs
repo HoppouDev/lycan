@@ -25,7 +25,7 @@ use crate::keys::{self, Driving, Held, Wish};
 use crate::parts::marks::{self, Mouse};
 use crate::parts::people::Search;
 use crate::parts::{attach, model};
-use crate::picture::show_folder;
+use crate::picture::{Saved, show_folder};
 use crate::playback::Playback;
 use crate::recording::{Offer, Opened, offers, throw_away};
 use crate::saved::Memory;
@@ -624,7 +624,10 @@ impl Interface {
         timer.start(TimerMode::Repeated, LOOK, move || {
             desk.look_after_recorder();
         });
-        Ok(self.window.run()?)
+        let result = self.window.run();
+        let mut stage = self.desk.stage.borrow_mut();
+        stage.world().resource_mut::<Saved>().wait();
+        Ok(result?)
     }
 }
 

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
-use std::thread;
+use std::thread::{self, JoinHandle};
 
 use bevy::camera::SubCameraView;
 use bevy::prelude::*;
@@ -48,6 +48,8 @@ pub(crate) struct Painter {
 pub(crate) struct Saved {
     sender: Sender<Result<PathBuf, String>>,
     receiver: Mutex<Receiver<Result<PathBuf, String>>>,
+    /// Has the threads that may still write.
+    writers: Vec<JoinHandle<()>>,
 }
 
 impl Default for Saved {
@@ -56,6 +58,17 @@ impl Default for Saved {
         Saved {
             sender,
             receiver: Mutex::new(receiver),
+            writers: Vec::new(),
+        }
+    }
+}
+
+impl Saved {
+    /// Waits until all files are complete, because the end of the program would cut them off.
+    pub(crate) fn wait(&mut self) {
+        for writer in self.writers.drain(..) {
+            // A thread that panicked has no file to wait for.
+            let _ = writer.join();
         }
     }
 }
@@ -197,7 +210,7 @@ pub(crate) fn go_on(
                   mut commands: Commands,
                   mut images: ResMut<Assets<Image>>,
                   painters: Query<(), With<Painter>>,
-                  saved: Res<Saved>,
+                  mut saved: ResMut<Saved>,
                   mut status: ResMut<Status>,
                   wake: Option<Res<Wake>>| {
                 // It may have been canceled while the picture was on its way.
@@ -210,13 +223,14 @@ pub(crate) fn go_on(
                 let wake = wake.map(|wake| wake.clone());
                 let (picture, path, sender) =
                     (captured.image.clone(), path.clone(), saved.sender.clone());
-                thread::spawn(move || {
-                    // The app may be closed by now, and then nobody waits for this.
+                saved.writers.retain(|writer| !writer.is_finished());
+                saved.writers.push(thread::spawn(move || {
+                    // The app may be closed by now, and then nobody reads this.
                     let _ = sender.send(save(picture, &path).map(|()| path));
                     if let Some(Wake(wake)) = wake {
                         wake();
                     }
-                });
+                }));
             },
         );
     }
@@ -258,6 +272,18 @@ mod tests {
             uvec2(3840, 3840)
         );
         assert_eq!(PictureSize::View.pixels(UVec2::ZERO), UVec2::ONE);
+    }
+
+    #[test]
+    fn waiting_lasts_until_the_files_are_written() {
+        let mut saved = Saved::default();
+        let sender = saved.sender.clone();
+        saved.writers.push(thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(50));
+            sender.send(Ok(PathBuf::new())).unwrap();
+        }));
+        saved.wait();
+        assert!(saved.receiver.get_mut().unwrap().try_recv().is_ok());
     }
 
     #[test]
