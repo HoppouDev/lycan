@@ -127,6 +127,8 @@ struct Job {
     older: Arc<Vec<Entry>>,
     map: u32,
     order: Order,
+    /// Is the opening that it belongs to.
+    opening: u32,
 }
 
 /// Gives orders to the threads that work on a recording.
@@ -136,13 +138,17 @@ struct Job {
 pub(crate) struct Workshop {
     orders: Sender<Job>,
     /// Is never locked for long, but lets other threads see this.
-    news: Mutex<Receiver<News>>,
+    ///
+    /// News about an order come with the opening that it belongs to.
+    news: Mutex<Receiver<(Option<u32>, News)>>,
     /// Is the last order and when it was given, which spares giving the same one again.
     last: Option<(Job, Instant)>,
     /// Is how long to wait before voxels are built again only because the game went on.
     pause: Duration,
     /// Says whether the last order is not finished yet.
     is_busy: bool,
+    /// Counts how often a recording or another map was opened.
+    opening: u32,
 }
 
 impl Workshop {
@@ -164,7 +170,7 @@ impl Workshop {
             Err(_) => ControlFlow::Break(()),
         };
         let teller = tell.clone();
-        thread::spawn(move || read(source, tell));
+        thread::spawn(move || read(source, move |news| tell((None, news))));
         thread::spawn(move || build(&ordered, &device, &queue, teller));
         Workshop {
             orders,
@@ -172,6 +178,7 @@ impl Workshop {
             last: None,
             pause: GROWTH,
             is_busy: false,
+            opening: 0,
         }
     }
 
@@ -197,6 +204,7 @@ impl Workshop {
                     .unwrap_or_default(),
                 map: opened.map,
                 order,
+                opening: self.opening,
             },
         };
         let is_sent = self.orders.send(job.clone()).is_ok();
@@ -205,9 +213,11 @@ impl Workshop {
         self.last = Some((job, Instant::now()));
     }
 
-    /// Forgets the last order, because it was about another map.
+    /// Forgets the last order and its voxels, because it was about another map.
     pub(crate) fn start_over(&mut self) {
         self.last = None;
+        self.is_busy = false;
+        self.opening += 1;
     }
 
     /// Returns whether an order is not finished yet.
@@ -218,7 +228,8 @@ impl Workshop {
     /// Returns the next news, if there are any.
     pub(crate) fn news(&mut self) -> Option<News> {
         let news = self.news.get_mut().unwrap_or_else(PoisonError::into_inner);
-        let news = news.try_recv().ok()?;
+        let is_current = |opening: Option<u32>| opening.is_none_or(|it| it == self.opening);
+        let (_, news) = news.try_iter().find(|(opening, _)| is_current(*opening))?;
         if let (News::Built(_), Some((_, time))) = (&news, &self.last) {
             self.is_busy = false;
             self.pause = GROWTH.max(time.elapsed() * REST);
@@ -273,13 +284,14 @@ fn build(
     orders: &Receiver<Job>,
     device: &RenderDevice,
     queue: &RenderQueue,
-    tell: impl Fn(News) -> ControlFlow<()>,
+    tell: impl Fn((Option<u32>, News)) -> ControlFlow<()>,
 ) {
     let mut ground: Option<Ground> = None;
     let mut current: Option<(Detail, Textures, Arc<RwLock<Voxels>>)> = None;
     while let Ok(job) = orders.recv() {
         // Only the newest order counts, because dragging gives many.
         let job = orders.try_iter().last().unwrap_or(job);
+        let opening = Some(job.opening);
         let is_same = |ground: &Ground| Arc::ptr_eq(&ground.recording, &job.recording);
         if !ground.as_ref().is_some_and(is_same) {
             ground = Ground::new(&job);
@@ -288,7 +300,7 @@ fn build(
         let Some(ground) = &ground else {
             let text =
                 "Nobody was here long enough to show anything. Open another recording with Ctrl+O.";
-            if tell(News::Failed(text.to_owned())).is_break() {
+            if tell((opening, News::Failed(text.to_owned()))).is_break() {
                 return;
             }
             continue;
@@ -314,8 +326,47 @@ fn build(
             tree,
             voxels: Arc::clone(voxels),
         };
-        if tell(News::Built(Box::new(built))).is_break() {
+        if tell((opening, News::Built(Box::new(built)))).is_break() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns a workshop without any threads, and where its news come from.
+    fn workshop() -> (Workshop, Sender<(Option<u32>, News)>) {
+        let (sender, news) = mpsc::channel();
+        let workshop = Workshop {
+            orders: mpsc::channel().0,
+            news: Mutex::new(news),
+            last: None,
+            pause: GROWTH,
+            is_busy: false,
+            opening: 0,
+        };
+        (workshop, sender)
+    }
+
+    #[test]
+    fn what_was_built_for_an_earlier_recording_is_left_out() {
+        let (mut workshop, sender) = workshop();
+        let tell = |opening, text: &str| {
+            let news = News::Failed(text.to_owned());
+            sender.send((opening, news)).unwrap();
+        };
+        workshop.start_over();
+        tell(Some(0), "old");
+        tell(None, "read");
+        tell(Some(1), "new");
+        let texts: Vec<String> = std::iter::from_fn(|| workshop.news())
+            .map(|news| match news {
+                News::Failed(text) => text,
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(texts, ["read", "new"]);
     }
 }
