@@ -28,5 +28,6 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Those that maps use are ported to `render/` of the viewer, and `material.rs`, `ground.rs` and `water.rs` read their values.
   Each shader is a `Kind`, and what lacks a texture becomes a simpler one.
   A material without a value has the default from the shader of the game.
+  Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.

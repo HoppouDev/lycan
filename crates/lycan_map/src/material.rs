@@ -498,7 +498,9 @@ impl Settings {
 
     /// Returns a material with the shader that most things have.
     fn standard(&self, material: Material<String>) -> Material<String> {
+        // Only this shader converts its color itself.
         let color = self.color("g_vColorTint").unwrap_or(Vec3::ONE);
+        let color = Vec3::from_array(color.to_array().map(linear));
         Material {
             color: color.extend(1.0).to_array(),
             texture: self.texture("g_tColor"),
@@ -520,7 +522,7 @@ impl Settings {
     /// Returns a material with the shader for plants, whose defaults are those of the game.
     fn plant(&self, material: Material<String>) -> Material<String> {
         let color = |name: &str, default| self.color(name).unwrap_or(default);
-        let green = |other| Vec3::new(other, 1.0, other).map(linear);
+        let green = |other| Vec3::new(other, 1.0, other);
         let tint = color("Tint", Vec3::ONE);
         let direction = self.vector("g_vWindDir").unwrap_or(Vec4::NEG_X);
         let middle = self.vector("g_flWindMaskCenter").unwrap_or(Vec4::ZERO);
@@ -630,10 +632,9 @@ impl Settings {
         })
     }
 
-    /// Returns a color, which is not linear in the file.
+    /// Returns a color as it is in the file, which most shaders of the game take for linear.
     pub(crate) fn color(&self, name: &str) -> Option<Vec3> {
-        self.vector(name)
-            .map(|color| Vec3::from_array(color.xyz().to_array().map(linear)))
+        self.vector(name).map(|color| color.xyz())
     }
 }
 
@@ -683,13 +684,13 @@ mod tests {
                     { "m_name": "g_tWindMask", "m_pValue": "c.vtex" },
                 ],
                 "m_vectorParams": [
-                    { "m_name": "BaseColor", "m_value": [1.0, 0.0, 1.0, 0.0] },
+                    { "m_name": "BaseColor", "m_value": [1.0, 0.0, 0.5, 0.0] },
                     { "m_name": "Tint", "m_value": [0.0, 1.0, 1.0, 0.0] },
                 ],
             }),
         );
         let material = paint.unwrap().material;
-        assert_eq!(material.color, [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(material.color, [0.0, 0.0, 0.5, 1.0]);
         assert_eq!(material.texture.as_deref(), Some("a.vtex"));
         assert_eq!(material.cutout, Some(0.5));
         assert!(material.is_two_sided && !material.casts_shadow);
