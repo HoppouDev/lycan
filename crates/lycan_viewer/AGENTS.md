@@ -38,6 +38,10 @@ The map has the light and the colors of the game, which are not those of Bevy.
 `render/light.wesl` lights each surface, and `render/grade.wesl` turns the light into colors once the map is behind the voxels.
 Until then, the picture of the map has light and no colors.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
+`render/surface.wesl` has ports of all shaders for things and plants, and `render/ground.wesl` that for the ground.
+`surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+What differs from copy to copy, such as the wind or the color of a flower, is calculated from its place in the shader, so that copies stay copies.
+Plants that sway need a larger `Aabb`, or they vanish at the edge of the view.
 `render/water.wesl` is a port of the shader of the game for water, and `water.rs` its material.
 Bevy draws it after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
 Water only flows while the view moves, because a resting one is not drawn again.

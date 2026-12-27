@@ -1,28 +1,165 @@
-//! Draws everything on the map but its ground and its water.
+//! Draws everything on the map but its ground and its water, with ports of the shaders of the game.
+//!
+//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR` and `BANK`, or none.
 
+import bevy_pbr::render::{
+    mesh_functions::{
+        get_world_from_local, mesh_normal_local_to_world, mesh_position_local_to_world,
+    },
+    view_transformations::position_world_to_clip,
+};
 @if(PREPASS_PIPELINE)
-import bevy_pbr::prepass::io::VertexOutput;
+import bevy_pbr::prepass::io::{decompress_vertex, Vertex, VertexOutput};
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
 import bevy_pbr::prepass::io::FragmentOutput;
 @if(!PREPASS_PIPELINE)
-import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
+import bevy_pbr::render::forward_io::{decompress_vertex, FragmentOutput, Vertex, VertexOutput};
 @if(!PREPASS_PIPELINE)
-import lycan_viewer::render::light::{lit, rough};
+import lycan_viewer::render::light::{lit, rough, to_camera};
 
 /// Has the same fields as `Look` in `surface.rs`, which explains them.
 struct Look {
     color: vec4<f32>,
     least: f32,
     shine: f32,
+    roughness: f32,
+    metalness: f32,
+    roughness_power: f32,
+    sun_shade: f32,
+    brightest: f32,
+    time: f32,
+    second: vec3<f32>,
+    second_power: f32,
+    wind_color: vec3<f32>,
+    texture_weight: f32,
+    wind: vec4<f32>,
+    flutter: vec4<f32>,
+    mask: vec4<f32>,
+    direction: vec2<f32>,
+    offset: vec2<f32>,
+    strands: vec4<f32>,
+    ends: vec2<f32>,
+    sharpness: f32,
+    layers: array<vec4<f32>, 4>,
+    layers_roughness: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var repeating: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var colors: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var bumps: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var shade: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var noise: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var extra: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var colors_1: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var colors_2: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var colors_3: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(10) var bumps_1: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(11) var bumps_2: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(12) var bumps_3: texture_2d<f32>;
+
+/// Is how many meters an inch has.
+const INCH: f32 = 0.0254;
+
+/// Returns a place in the inches of the map, where y goes to the north.
+fn on_map(place: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(place.x, -place.z) / INCH;
+}
+
+/// Returns how strong the wind is at a place from 0 to 1.
+fn gust(place: vec2<f32>, delay: f32) -> f32 {
+    let speed = look.wind.x;
+    let size = look.wind.y;
+    let at = place / size + look.direction * look.time * speed / size + delay * look.wind.w;
+    return textureSampleLevel(noise, repeating, at, 0.0).r;
+}
+
+/// Returns how far the wind moves a plant in inches (`MainVs` of `foliage_grass.shader`).
+fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
+    let on_mask = (place - look.mask.xy) / look.mask.z + 0.5;
+    let turn = (textureSampleLevel(extra, repeating, on_mask, 0.0).xy - 0.5) * look.mask.w;
+    let weight = saturate(abs(turn.x) + abs(turn.y));
+    let wind = gust(place, delay);
+    let at = (place + look.direction * look.time * look.flutter.x) / look.flutter.y;
+    let small = textureSampleLevel(noise, repeating, at, 0.0).r;
+    let strength = wind + small * look.flutter.z * mix(wind * wind, 1.0, weight);
+    return -(look.direction + turn) * look.wind.z * strength * (1.0 - uv.y);
+}
+
+@vertex
+fn vertex(packed: Vertex) -> VertexOutput {
+    let corner = decompress_vertex(packed, packed.instance_index);
+    let world = get_world_from_local(packed.instance_index);
+    var out: VertexOutput;
+    out.world_position = mesh_position_local_to_world(world, vec4<f32>(corner.position, 1.0));
+    @if(SWAYS) {
+        var delay = 0.0;
+        @if(VERTEX_COLORS)
+        delay = corner.color.r;
+        let moved = swayed(on_map(out.world_position.xyz), corner.uv, delay) * INCH;
+        out.world_position.x += moved.x;
+        out.world_position.z -= moved.y;
+    }
+    out.position = position_world_to_clip(out.world_position.xyz);
+    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {
+        out.unclipped_depth = out.position.z;
+        out.position.z = min(out.position.z, 1.0);
+    }
+    @if(VERTEX_UVS_A)
+    out.uv = corner.uv;
+    @if(VERTEX_NORMALS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
+    out.world_normal = mesh_normal_local_to_world(corner.normal, packed.instance_index);
+    @if(VERTEX_COLORS)
+    out.color = corner.color;
+    out.instance_index = packed.instance_index;
+    return out;
+}
+
+/// Returns numbers between 0 and 1 that look random.
+fn random(at: vec2<f32>, by: vec3<f32>) -> f32 {
+    var p = fract(at.xyx * by);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+/// Returns how far outside a place is on strands and hair from 0 to 1, which corners have as red.
+fn outside(in: VertexOutput) -> f32 {
+    @if(VERTEX_COLORS)
+    return in.color.r;
+    @else
+    return 0.0;
+}
 
 /// Returns the color of a place, and leaves out those that are not covered.
 fn painted(in: VertexOutput) -> vec4<f32> {
-    let color = textureSample(colors, repeating, in.uv);
+    var uv = in.uv;
+    @if(FUZZ)
+    uv *= look.strands.x;
+    @if(PLANT) {
+        // These textures don't repeat in the game.
+        let edge = 0.5 / vec2<f32>(textureDimensions(colors));
+        uv = clamp(uv, edge, 1.0 - edge);
+    }
+    var color = textureSample(colors, repeating, uv);
+    let far = outside(in);
+    @if(FUZZ) {
+        let strand = in.uv * look.strands.y;
+        let length = random(floor(strand), vec3<f32>(0.1031));
+        let height = length * textureSample(extra, repeating, uv).r;
+        let is_beside = distance(fract(strand) * 2.0, vec2<f32>(1.0)) + far * look.strands.w > look.strands.z;
+        if is_beside || height < look.ends.x + far * look.ends.y {
+            discard;
+        }
+        color = vec4<f32>(color.rgb * sqrt(far + 0.3), 1.0);
+    }
+    @if(FUR) {
+        let hair = textureSample(noise, repeating, in.uv * look.strands.x).r;
+        let share = select(far, pow(far, 2.2), look.strands.w > 0.5);
+        if mix(hair, 1.0, look.strands.z) < share {
+            discard;
+        }
+        color = vec4<f32>(color.rgb * mix(1.0, hair, look.strands.y), 1.0);
+    }
     if color.a < look.least {
         discard;
     }
@@ -46,14 +183,114 @@ fn fragment(in: VertexOutput) {
     painted(in);
 }
 
+/// Returns a direction that was folded into two numbers.
+fn unfolded(folded: vec2<f32>) -> vec3<f32> {
+    let side = vec2<f32>(folded.x + folded.y - 1.00392163, folded.x - folded.y);
+    return normalize(vec3<f32>(side, 1.0 - abs(side.x) - abs(side.y)));
+}
+
+/// Returns a direction on the surface in the world.
+///
+/// The meshes don't have the directions of their textures, but neighboring pixels tell them.
+fn bent(bump: vec3<f32>, normal: vec3<f32>, place: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let right = cross(dpdy(place), normal);
+    let down = cross(normal, dpdx(place));
+    let turn = sign(dot(dpdx(place), right));
+    let u = (right * dpdx(uv.x) + down * dpdy(uv.x)) * turn;
+    let v = (right * dpdx(uv.y) + down * dpdy(uv.y)) * turn;
+    if min(dot(u, u), dot(v, v)) <= 0.0 {
+        return normal;
+    }
+    return normalize(bump.x * normalize(u) + bump.y * normalize(v) + bump.z * normal);
+}
+
+/// Returns the color of a plant, which gets another one below and in the wind.
+@if(PLANT)
+fn dyed(color: vec3<f32>, in: VertexOutput) -> vec3<f32> {
+    var delay = 0.0;
+    @if(VERTEX_COLORS)
+    delay = in.color.r;
+    let own = mix(look.color.rgb, look.wind_color, gust(on_map(in.world_position.xyz), delay));
+    let low = saturate(pow(max(in.uv.y, 0.0), look.second_power));
+    return own * mix(vec3<f32>(1.0), look.second, low) * mix(vec3<f32>(1.0), color, look.texture_weight);
+}
+
+/// Returns the color that a flower has where it stands.
+@if(VARIED)
+fn picked(instance: u32) -> vec3<f32> {
+    let place = on_map(get_world_from_local(instance)[3].xyz);
+    let at = (place + look.offset) * look.wind.x / 1000.0;
+    let chance = random(place, vec3<f32>(0.1031, 0.1030, 0.0973)) * 2.0 - 1.0;
+    let share = fract(textureSampleLevel(noise, repeating, at, 0.0).r + chance * look.wind.y);
+    let edge = 0.5 / f32(textureDimensions(extra).x);
+    return textureSampleLevel(extra, repeating, vec2<f32>(clamp(share, edge, 1.0 - edge), 0.5), 0.0).rgb;
+}
+
+/// Is the mixed bank of a river.
+@if(BANK)
+struct Mixed {
+    color: vec3<f32>,
+    roughness: f32,
+    bump: vec3<f32>,
+}
+
+/// Mixes the four textures of the bank by the colors of corners.
+@if(BANK)
+fn mixed(in: VertexOutput) -> Mixed {
+    var corner = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    @if(VERTEX_COLORS)
+    corner = saturate(in.color);
+    let last = pow(corner.a, look.sharpness);
+    let others = pow(corner.rgb, vec3<f32>(look.sharpness));
+    let shares = vec4<f32>(others / max(others.x + others.y + others.z, 1e-4) * (1.0 - last), last);
+    let layers = look.layers;
+    let color = textureSample(colors, repeating, in.uv * layers[0].w).rgb * layers[0].rgb * shares.x
+        + textureSample(colors_1, repeating, in.uv * layers[1].w).rgb * layers[1].rgb * shares.y
+        + textureSample(colors_2, repeating, in.uv * layers[2].w).rgb * layers[2].rgb * shares.z
+        + textureSample(colors_3, repeating, in.uv * layers[3].w).rgb * layers[3].rgb * shares.w;
+    let bump = textureSample(bumps, repeating, in.uv * layers[0].w).rgb * shares.x
+        + textureSample(bumps_1, repeating, in.uv * layers[1].w).rgb * shares.y
+        + textureSample(bumps_2, repeating, in.uv * layers[2].w).rgb * shares.z
+        + textureSample(bumps_3, repeating, in.uv * layers[3].w).rgb * shares.w;
+    return Mixed(color, dot(look.layers_roughness, shares), bump * 2.0 - 1.0);
+}
+
 @if(!PREPASS_PIPELINE)
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
-    var color = painted(in) * look.color;
-    @if(VERTEX_COLORS)
-    color *= in.color;
+    let paint = painted(in);
     let normal = normalize(in.world_normal) * select(-1.0, 1.0, is_front);
-    var surface = rough(in.world_position, in.position.xy, normal, color.rgb);
+    var surface = rough(in.world_position, in.position.xy, normal, paint.rgb * look.color.rgb);
+    surface.roughness = look.roughness;
+    surface.metalness = look.metalness;
     surface.shine = look.shine;
+    surface.brightest = look.brightest;
+    @if(FUZZ) {
+        // The game does not light moss at all.
+        return FragmentOutput(vec4<f32>(surface.color, 1.0));
+    }
+    @if(PLANT)
+    surface.color = dyed(paint.rgb, in);
+    @if(VARIED)
+    surface.color *= picked(in.instance_index);
+    @if(FUR) {
+        let edge = pow(1.0 - saturate(dot(normal, to_camera(in.world_position))), look.second_power);
+        surface.color += look.second * saturate(edge / look.ends.x);
+    }
+    @if(BANK) {
+        let bank = mixed(in);
+        surface.color = bank.color;
+        surface.roughness = bank.roughness;
+        surface.normal = bent(bank.bump, normal, in.world_position.xyz, in.uv);
+    }
+    @if(BUMPS) {
+        let bump = textureSample(bumps, repeating, in.uv).rgb;
+        surface.roughness = pow(bump.b, look.roughness_power);
+        surface.normal = bent(unfolded(bump.rg), normal, in.world_position.xyz, in.uv);
+    }
+    @if(!BANK && !PLANT && !FUR) {
+        surface.shade = textureSample(shade, repeating, in.uv).r;
+        surface.sun_shade = mix(1.0, surface.shade, look.sun_shade);
+    }
     return FragmentOutput(vec4<f32>(lit(surface), look.color.a));
 }

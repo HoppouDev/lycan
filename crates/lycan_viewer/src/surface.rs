@@ -7,24 +7,56 @@ use bevy::render::render_resource::{
     AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
+use lycan_map::Kind;
 
 const SHADER: &str = "embedded://lycan_viewer/render/surface.wesl";
+/// Is brighter than anything that the picture can show.
+const ANY_BRIGHTNESS: f32 = 1e4;
+/// Is the smallest cutout, with which Bevy still looks for holes.
+const HOLES: f32 = 1e-3;
 
 /// Is how something on the map looks.
+///
+/// Textures that are missing are white.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
-#[bind_group_data(Sides)]
+#[bind_group_data(Style)]
 pub(crate) struct Surface {
     #[uniform(0)]
     look: Look,
-    /// Is white without a texture.
     #[sampler(1)]
     #[texture(2)]
     colors: Option<Handle<Image>>,
-    sides: Sides,
+    #[texture(3)]
+    bumps: Option<Handle<Image>>,
+    #[texture(4)]
+    shade: Option<Handle<Image>>,
+    /// Says where the wind is, which color a flower has, or how long hair is.
+    #[texture(5)]
+    noise: Option<Handle<Image>>,
+    /// Is the mask of the wind, has the colors of flowers, or says how long strands are.
+    #[texture(6)]
+    extra: Option<Handle<Image>>,
+    #[texture(7)]
+    colors_1: Option<Handle<Image>>,
+    #[texture(8)]
+    colors_2: Option<Handle<Image>>,
+    #[texture(9)]
+    colors_3: Option<Handle<Image>>,
+    #[texture(10)]
+    bumps_1: Option<Handle<Image>>,
+    #[texture(11)]
+    bumps_2: Option<Handle<Image>>,
+    #[texture(12)]
+    bumps_3: Option<Handle<Image>>,
+    style: Style,
+    /// Is how far the wind can move it in inches.
+    sway: f32,
 }
 
-/// Has values in the form that shaders need.
-#[derive(Clone, Copy, Debug, ShaderType)]
+/// Has the values of all kinds of materials in the form that shaders need.
+///
+/// Those that a kind does not have are 0.
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct Look {
     /// Is multiplied with the texture, and says how much it covers.
     color: Vec4,
@@ -32,41 +64,206 @@ struct Look {
     least: f32,
     /// Is 1 for a surface that reflects light, and else 0.
     shine: f32,
+    roughness: f32,
+    metalness: f32,
+    /// Is the power by which the roughness in the texture with bumps is raised.
+    roughness_power: f32,
+    /// Is how much dark corners keep the light of the sun away.
+    sun_shade: f32,
+    brightest: f32,
+    /// Is how many seconds the wind already blows.
+    time: f32,
+    /// Is the color at the bottom of a plant, or at the edge of fur.
+    second: Vec3,
+    second_power: f32,
+    wind_color: Vec3,
+    texture_weight: f32,
+    /// Are the speed, the size, the strength and the delay of the wind, or the repeats and the randomness of flowers.
+    wind: Vec4,
+    /// Are the speed, the size and the strength of small movements.
+    flutter: Vec4,
+    /// Are the middle, the size and the strength of the mask.
+    mask: Vec4,
+    direction: Vec2,
+    offset: Vec2,
+    /// Are the repeats, the density, the thickness and the taper of strands.
+    ///
+    /// For fur, they are the repeats, the darkness, the shortest hair and whether colors are not linear.
+    strands: Vec4,
+    /// Are the shortest strand and how many end early, or how wide the edge of fur is.
+    ends: Vec2,
+    sharpness: f32,
+    /// Are the colors and the repeats of the textures on the bank of a river.
+    layers: [Vec4; 4],
+    layers_roughness: Vec4,
 }
 
-/// Says from where a surface can be seen.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) enum Sides {
-    Front,
-    Both,
+/// Says which variant of the shader a material needs.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub(crate) struct Style {
+    is_two_sided: bool,
+    has_bumps: bool,
+    sways: bool,
+    /// Is the name of a special kind in the shader.
+    kind: Option<&'static str>,
 }
 
-impl From<&Surface> for Sides {
+impl From<&Surface> for Style {
     fn from(surface: &Surface) -> Self {
-        surface.sides
+        surface.style
     }
 }
 
 impl Surface {
     /// Creates the material with the textures of the map.
     pub(crate) fn new(material: &lycan_map::Material, textures: &[Handle<Image>]) -> Self {
-        Surface {
+        let texture = |number: usize| Some(textures[number].clone());
+        let bumps = material.bumps;
+        let mut surface = Surface {
             look: Look {
                 color: Vec4::from_array(material.color),
                 least: material.cutout.unwrap_or(0.0),
                 shine: f32::from(material.is_shiny),
+                roughness: material.roughness,
+                metalness: material.metalness,
+                roughness_power: bumps.map_or(1.0, |bumps| bumps.power),
+                sun_shade: material.sun_shade,
+                brightest: material.brightest.unwrap_or(ANY_BRIGHTNESS),
+                ..default()
             },
-            colors: material.texture.map(|texture| textures[texture].clone()),
-            sides: match material.is_two_sided {
-                true => Sides::Both,
-                false => Sides::Front,
+            colors: material.texture.and_then(texture),
+            bumps: bumps.and_then(|bumps| texture(bumps.texture)),
+            shade: material.shade.and_then(texture),
+            noise: None,
+            extra: None,
+            colors_1: None,
+            colors_2: None,
+            colors_3: None,
+            bumps_1: None,
+            bumps_2: None,
+            bumps_3: None,
+            style: Style {
+                is_two_sided: material.is_two_sided,
+                has_bumps: bumps.is_some(),
+                ..default()
             },
+            sway: 0.0,
+        };
+        surface.style.kind = surface.specialize_for(&material.kind, &texture);
+        surface
+    }
+
+    /// Takes over what only one kind of material has, and returns its name in the shader.
+    fn specialize_for(
+        &mut self,
+        kind: &Kind,
+        texture: &dyn Fn(usize) -> Option<Handle<Image>>,
+    ) -> Option<&'static str> {
+        let look = &mut self.look;
+        match kind {
+            Kind::Plain | Kind::Water(_) => None,
+            Kind::Plant(plant) => {
+                look.second = plant.bottom.into();
+                look.second_power = plant.bottom_power;
+                look.texture_weight = plant.texture_weight;
+                // Without any wind, it has its own color.
+                look.wind_color = look.color.truncate();
+                look.wind = Vec4::Y;
+                if let Some(wind) = &plant.wind {
+                    look.wind_color = plant.wind_color.into();
+                    look.wind = vec4(wind.speed, wind.size, wind.push, wind.delay);
+                    look.flutter = vec4(wind.flutter_speed, wind.flutter_size, wind.flutter, 0.0);
+                    look.direction = wind.direction.into();
+                    let [x, y] = wind.mask_middle;
+                    look.mask = vec4(x, y, wind.mask_size, wind.mask_strength);
+                    self.noise = texture(wind.noise);
+                    self.extra = texture(wind.mask);
+                    self.style.sways = wind.push != 0.0;
+                    // The mask can turn the wind by half of its strength in both directions.
+                    let turn = look.direction.length() + wind.mask_strength.abs() * 0.5_f32.sqrt();
+                    self.sway = wind.push.abs() * turn * (1.0 + wind.flutter.abs());
+                }
+                Some("PLANT")
+            }
+            Kind::Varied(varied) => {
+                look.wind = vec4(varied.repeats, varied.randomness, 0.0, 0.0);
+                look.offset = varied.offset.into();
+                self.noise = texture(varied.noise);
+                self.extra = texture(varied.colors);
+                Some("VARIED")
+            }
+            Kind::Fuzz(fuzz) => {
+                look.strands = vec4(fuzz.repeats, fuzz.density, fuzz.thickness, fuzz.taper);
+                look.ends = vec2(fuzz.shortest, fuzz.ends);
+                look.least = HOLES;
+                self.extra = texture(fuzz.heights);
+                Some("FUZZ")
+            }
+            Kind::Fur(fur) => {
+                look.second = fur.rim.into();
+                look.second_power = fur.rim_power;
+                let is_curved = f32::from(fur.is_curved);
+                look.strands = vec4(fur.repeats, fur.darkness, fur.shortest, is_curved);
+                look.ends = vec2(fur.rim_width.max(1e-3), 0.0);
+                look.least = HOLES;
+                self.noise = texture(fur.noise);
+                Some("FUR")
+            }
+            Kind::Bank(bank) => {
+                let layers = bank.layers;
+                look.sharpness = bank.sharpness;
+                look.layers =
+                    layers.map(|layer| Vec3::from_array(layer.color).extend(layer.repeats));
+                look.layers_roughness = Vec4::from_array(layers.map(|layer| layer.roughness));
+                [
+                    &mut self.colors,
+                    &mut self.colors_1,
+                    &mut self.colors_2,
+                    &mut self.colors_3,
+                ]
+                .into_iter()
+                .zip(layers)
+                .for_each(|(slot, layer)| *slot = texture(layer.colors));
+                [
+                    &mut self.bumps,
+                    &mut self.bumps_1,
+                    &mut self.bumps_2,
+                    &mut self.bumps_3,
+                ]
+                .into_iter()
+                .zip(layers)
+                .for_each(|(slot, layer)| *slot = texture(layer.bumps));
+                Some("BANK")
+            }
         }
+    }
+
+    /// Returns how far the wind can move it in inches.
+    pub(crate) fn sway(&self) -> f32 {
+        self.sway
+    }
+
+    /// Returns whether it looks different at another time.
+    pub(crate) fn is_moving(&self) -> bool {
+        self.look.direction != Vec2::ZERO
+    }
+
+    /// Sets how many seconds the wind already blows.
+    pub(crate) fn set_time(&mut self, time: f32) {
+        self.look.time = time;
     }
 }
 
 impl Material for Surface {
+    fn vertex_shader() -> ShaderRef {
+        SHADER.into()
+    }
+
     fn fragment_shader() -> ShaderRef {
+        SHADER.into()
+    }
+
+    fn prepass_vertex_shader() -> ShaderRef {
         SHADER.into()
     }
 
@@ -88,10 +285,22 @@ impl Material for Surface {
         _: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = match key.bind_group_data {
-            Sides::Front => Some(Face::Back),
-            Sides::Both => None,
+        let style = key.bind_group_data;
+        descriptor.primitive.cull_mode = match style.is_two_sided {
+            true => None,
+            false => Some(Face::Back),
         };
+        let names = [
+            style.kind,
+            style.has_bumps.then_some("BUMPS"),
+            style.sways.then_some("SWAYS"),
+        ];
+        for name in names.into_iter().flatten() {
+            descriptor.vertex.shader_defs.push(name.into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push(name.into());
+            }
+        }
         Ok(())
     }
 }

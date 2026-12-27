@@ -8,6 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use bevy::asset::{AssetEventSystems, RenderAssetUsages};
+use bevy::camera::primitives::MeshAabb;
 use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilitySystems};
 use bevy::camera::{
     CameraProjection, CameraUpdateSystems, Hdr, ImageRenderTarget, RenderTarget, SubCameraView,
@@ -465,72 +466,68 @@ fn receive(
         .into_iter()
         .map(|image| images.add(image))
         .collect();
-    let materials: Vec<_> = ready
+    let surfaces_: Vec<_> = ready
         .materials
         .iter()
-        .map(|material| surfaces.add(Surface::new(material, &images_)))
+        .map(|material| {
+            let surface = Surface::new(material, &images_);
+            let sway = surface.sway();
+            (MeshMaterial3d(surfaces.add(surface)), sway)
+        })
         .collect();
     let waters: Vec<_> = ready
         .materials
         .iter()
         .map(|material| {
-            let water = Water::new(material.water.as_ref()?, &images_);
+            let lycan_map::Kind::Water(water) = &material.kind else {
+                return None;
+            };
+            let water = Water::new(water, &images_);
             Some(MeshMaterial3d(waters.add(water)))
         })
         .collect();
     let shapes: Vec<_> = ready
         .shapes
         .into_iter()
-        .map(|(mesh, material)| (Mesh3d(meshes.add(mesh)), material))
+        .map(|(mesh, material)| {
+            let space = mesh.get_aabb().unwrap_or_default();
+            (Mesh3d(meshes.add(mesh)), space, material)
+        })
         .collect();
-    let (mut solid, mut wet) = (Vec::new(), Vec::new());
+    let (mut solid, mut lit, mut wet) = (Vec::new(), Vec::new(), Vec::new());
     for (shape, place, is_outside) in ready.copies {
-        let (mesh, material) = &shapes[shape];
+        let (mesh, mut space, material) = shapes[shape].clone();
+        // Plants also need the space where the wind can move them, or they vanish too early.
+        let (surface, sway) = &surfaces_[material];
+        space.half_extents += Vec3A::splat(sway / place.scale.abs().min_element().max(1e-3));
         let part = (
-            mesh.clone(),
+            mesh,
+            space,
             place,
             Part,
             NoCpuCulling,
             RenderLayers::layer(MAP_LAYER),
             ChildOf(if is_outside { outside } else { root }),
         );
-        match &waters[*material] {
+        match &waters[material] {
             Some(water) => wet.push((part, water.clone(), NotShadowCaster)),
-            None => solid.push((part, MeshMaterial3d(materials[*material].clone()))),
+            None if ready.materials[material].casts_shadow => solid.push((part, surface.clone())),
+            None => lit.push((part, surface.clone(), NotShadowCaster)),
         }
     }
     commands.spawn_batch(solid);
+    commands.spawn_batch(lit);
     commands.spawn_batch(wet);
     if let Some(ground) = ready.ground {
-        let color = |i: usize| images_[ground.layers[i].colors].clone();
-        let bumps = |i: usize| images_[ground.layers[i].bumps].clone();
-        let material = painted.add(Painted {
-            paint: ground.paint,
-            cover: images.add(ground.cover),
-            color_0: color(0),
-            color_1: color(1),
-            color_2: color(2),
-            color_3: color(3),
-            color_4: color(4),
-            color_5: color(5),
-            color_6: color(6),
-            color_7: color(7),
-            bumps_0: bumps(0),
-            bumps_1: bumps(1),
-            bumps_2: bumps(2),
-            bumps_3: bumps(3),
-            bumps_4: bumps(4),
-            bumps_5: bumps(5),
-            bumps_6: bumps(6),
-            bumps_7: bumps(7),
-        });
+        let cover = images.add(ground.cover.clone());
+        let material = MeshMaterial3d(painted.add(ground.material(cover, &images_)));
         let tiles: Vec<_> = ground
             .tiles
             .into_iter()
             .map(|tile| {
                 (
                     Mesh3d(meshes.add(tile)),
-                    MeshMaterial3d(material.clone()),
+                    material.clone(),
                     Part,
                     NoCpuCulling,
                     RenderLayers::layer(MAP_LAYER),
@@ -721,6 +718,32 @@ impl Ready {
 }
 
 impl Ground {
+    /// Returns its material with the textures of the map.
+    fn material(&self, cover: Handle<Image>, textures: &[Handle<Image>]) -> Painted {
+        let color = |i: usize| textures[self.layers[i].colors].clone();
+        let bumps = |i: usize| textures[self.layers[i].bumps].clone();
+        Painted {
+            paint: self.paint,
+            cover,
+            color_0: color(0),
+            color_1: color(1),
+            color_2: color(2),
+            color_3: color(3),
+            color_4: color(4),
+            color_5: color(5),
+            color_6: color(6),
+            color_7: color(7),
+            bumps_0: bumps(0),
+            bumps_1: bumps(1),
+            bumps_2: bumps(2),
+            bumps_3: bumps(3),
+            bumps_4: bumps(4),
+            bumps_5: bumps(5),
+            bumps_6: bumps(6),
+            bumps_7: bumps(7),
+        }
+    }
+
     fn new(ground: lycan_map::Ground) -> Self {
         // shortcut: more textures than the shader knows look like the last one, until a map has them.
         let layer = |i: usize| ground.layers[i.min(ground.layers.len() - 1)];
@@ -836,8 +859,15 @@ pub(crate) mod tests {
             texture: None,
             cutout: None,
             is_two_sided: false,
+            casts_shadow: true,
             is_shiny: false,
-            water: None,
+            roughness: 1.0,
+            metalness: 0.0,
+            bumps: None,
+            shade: None,
+            sun_shade: 0.0,
+            brightest: None,
+            kind: lycan_map::Kind::Plain,
         }
     }
 
@@ -891,7 +921,7 @@ pub(crate) mod tests {
                 };
                 ready.images.push(super::image(image));
                 ready.materials.push(lycan_map::Material {
-                    water: Some(water::tests::green()),
+                    kind: lycan_map::Kind::Water(Box::new(water::tests::green())),
                     ..surface()
                 });
                 ready.shapes.push((ready.shapes[0].0.clone(), 1));
@@ -904,6 +934,42 @@ pub(crate) mod tests {
             self.with(|ready| {
                 ready.light = light;
                 ready.materials[0].color = Vec3::from_array(color).extend(1.0).to_array();
+            })
+        }
+
+        /// Returns the same map with shapes that are plants, which get this color in the wind.
+        pub(crate) fn windy(self, color: [f32; 3]) -> Self {
+            self.with(|ready| {
+                let image = lycan_map::Texture {
+                    content: lycan_map::Content::Numbers,
+                    is_cube: false,
+                    size: [1, 1],
+                    format: lycan_map::Format::Rgba8,
+                    levels: 1,
+                    data: vec![255; 4],
+                };
+                ready.images.push(super::image(image));
+                ready.materials[0].kind = lycan_map::Kind::Plant(lycan_map::Plant {
+                    bottom: [1.0; 3],
+                    bottom_power: 1.0,
+                    wind_color: color,
+                    texture_weight: 1.0,
+                    wind: Some(lycan_map::Wind {
+                        noise: 0,
+                        mask: 0,
+                        direction: [0.0; 2],
+                        speed: 1.0,
+                        size: 1.0,
+                        push: 0.0,
+                        flutter_speed: 1.0,
+                        flutter_size: 1.0,
+                        flutter: 0.0,
+                        mask_middle: [0.0; 2],
+                        mask_size: 1.0,
+                        mask_strength: 0.0,
+                        delay: 0.0,
+                    }),
+                });
             })
         }
 

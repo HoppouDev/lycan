@@ -25,7 +25,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The shaders of the game are not run.
-  `material.rs` rebuilds each of them with a color, a texture and colors of corners.
-  Only that for water is ported as a whole, to `render/water.wesl` of the viewer, and `water.rs` reads its values.
+  Those that maps use are ported to `render/` of the viewer, and `material.rs`, `ground.rs` and `water.rs` read their values.
+  Each shader is a `Kind`, and what lacks a texture becomes a simpler one.
+  A material without a value has the default from the shader of the game.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.

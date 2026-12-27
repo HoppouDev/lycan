@@ -509,10 +509,16 @@ fn the_map_has_the_colors_of_the_game() {
     // This is beside the camera, and between the ground and the sun.
     let cloud = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), false);
 
-    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
-    for (shapes, expected) in [(&[ground][..], sunny), (&[ground, cloud], shady)] {
+    let lands = [
+        (Land::of(&[ground]).lit(light, dirt), sunny),
+        (Land::of(&[ground, cloud]).lit(light, dirt), shady),
+        // In the strongest wind, a plant only has its second color.
+        (Land::of(&[ground]).lit(light, [1.0; 3]).windy(dirt), sunny),
+    ];
+    for (land, expected) in lands {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
         let world = stage.world();
-        world.insert_resource(Land::of(shapes).lit(light, dirt));
+        world.insert_resource(land);
         let eye = Transform::from_xyz(0.0, 6.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
         put_camera(world, eye);
         let picture = take_last_picture(&mut stage);

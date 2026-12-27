@@ -10,6 +10,7 @@ use bevy::shader::ShaderRef;
 
 use crate::camera::View;
 use crate::render::Rest;
+use crate::surface::Surface;
 
 /// Is after how many seconds the water starts over, before the time gets too large to be exact.
 const LONGEST: f32 = 3600.0;
@@ -139,21 +140,30 @@ impl Material for Water {
     }
 }
 
-/// Lets water flow while the camera moves.
+/// Lets water flow and wind blow while the camera moves.
 ///
 /// A camera that rests keeps its picture of the map, and averages it over many frames.
 pub(crate) fn flow(
     time: Res<Time>,
     view: Single<&Rest, With<View>>,
     mut waters: ResMut<Assets<Water>>,
+    mut surfaces: ResMut<Assets<Surface>>,
     mut moment: Local<f32>,
 ) {
-    if !view.is_moved || waters.is_empty() {
+    if !view.is_moved {
         return;
     }
     *moment = (*moment + time.delta_secs()) % LONGEST;
     for (_, water) in waters.iter_mut() {
         water.look.time = *moment;
+    }
+    let moving = surfaces.iter().filter(|(_, surface)| surface.is_moving());
+    let moving: Vec<_> = moving.map(|(id, _)| id).collect();
+    for id in moving {
+        // Changing any other one would only copy it to the graphics card again.
+        if let Some(mut surface) = surfaces.get_mut(id) {
+            surface.set_time(*moment);
+        }
     }
 }
 
@@ -189,6 +199,7 @@ pub(crate) mod tests {
         let mut waters = Assets::<Water>::default();
         let water = waters.add(Water::new(&green(), &[Handle::default()]));
         world.insert_resource(waters);
+        world.init_resource::<Assets<Surface>>();
         let mut time = Time::<()>::default();
         time.advance_by(Duration::from_secs(2));
         world.insert_resource(time);

@@ -28,8 +28,8 @@ use crate::find::Folders;
 use crate::ground::Heights;
 pub use crate::ground::{Ground, Layer};
 pub use crate::light::Light;
-pub use crate::material::Material;
 use crate::material::Paint;
+pub use crate::material::{Bank, BankLayer, Bumps, Fur, Fuzz, Kind, Material, Plant, Varied, Wind};
 pub use crate::model::Mesh;
 use crate::model::Part;
 use crate::pieces::{Group, arrange};
@@ -217,9 +217,7 @@ impl Map {
         let sky = self.sky.and_then(|sky| numbers[sky]);
         self.sky = sky.filter(|sky| self.textures[*sky].is_cube);
         for material in &mut self.materials {
-            material.texture = material.texture.and_then(|texture| numbers[texture]);
-            let water = material.water.take();
-            material.water = water.and_then(|water| water.with(|texture| numbers[texture]));
+            *material = material.with(&mut |texture, _| numbers[*texture]);
         }
         // The ground names its layers by their order, so it needs all of them.
         self.ground.take_if(|ground| {
@@ -283,19 +281,8 @@ impl Names {
                 Ok(paint) => paint,
             };
             let paint = paint.map(|paint| {
-                let texture = paint.texture.clone();
-                let texture = texture.map(|name| self.texture(name, Content::Colors));
-                let water = paint.water.clone();
-                let mut number = |name| Some(self.texture(name, Content::Numbers));
-                let water = water.and_then(|water| water.with(&mut number));
-                map.materials.push(Material {
-                    color: paint.color.to_array(),
-                    texture,
-                    cutout: paint.cutout,
-                    is_two_sided: paint.is_two_sided,
-                    is_shiny: paint.is_shiny,
-                    water,
-                });
+                let mut number = |name: &String, content| Some(self.texture(name.clone(), content));
+                map.materials.push(paint.material.with(&mut number));
                 (map.materials.len() - 1, paint)
             });
             self.materials.insert(name.to_owned(), paint);
