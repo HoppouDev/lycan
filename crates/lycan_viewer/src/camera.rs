@@ -11,8 +11,10 @@ use bevy::camera::{Hdr, RenderTarget, SubCameraView};
 use bevy::camera_controller::pan_orbit_camera::prelude::*;
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::light::cluster::ClusterConfig;
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
+use bevy::render::view::NoIndirectDrawing;
 use bevy::window::RequestRedraw;
 
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
@@ -63,6 +65,13 @@ pub(crate) struct View;
 /// Tells that something in the view changed, so that averaging has to start over.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Stir(pub(crate) bool);
+
+/// Tells how soon the next picture is worth drawing.
+#[derive(Debug, Default, Resource)]
+pub(crate) struct Motion {
+    /// Is how long it takes until anyone has moved far enough to see it, while people move at all.
+    pub(crate) next: Option<Duration>,
+}
 
 /// Is what the mouse does to the view, with places in pixels from its upper left corner.
 #[derive(Clone, Copy, Debug, Message, PartialEq)]
@@ -515,6 +524,9 @@ pub(crate) fn camera(
         Hdr,
         Msaa::Off,
         DepthPrepass,
+        // There are no lamps, and too few figures to let the graphics card pick them.
+        ClusterConfig::Single,
+        NoIndirectDrawing,
         // Other curves would change the colors, which the legend explains.
         Tonemapping::Linear,
         TemporalJitter::default(),
@@ -826,6 +838,9 @@ pub(crate) struct Seen {
     look: Look,
 }
 
+/// Is less than the time between two frames, also on fast screens.
+const SOON: Duration = Duration::from_millis(5);
+
 /// Averages a view that rests, and stops drawing it when it can't get any smoother.
 pub(crate) fn rest(
     camera: Single<
@@ -844,6 +859,7 @@ pub(crate) fn rest(
     time: Res<Time<Real>>,
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
+    motion: Res<Motion>,
     mut last: Local<Seen>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
@@ -865,12 +881,16 @@ pub(crate) fn rest(
     }
     // People alone never lower the resolution, because they never rest while the game goes on.
     // The time since the view rested says nothing about how fast it is.
-    let is_slow = is_new && rest.frame == 0 && pace.is_slow(time.delta_secs());
+    let is_paced = is_new && rest.frame == 0;
+    let is_slow = is_paced && pace.is_slow(time.delta_secs());
     let half = seen.size.map(|side| side.div_ceil(2));
     let was_halved = halved.0.is_some();
     halved.set_if_neq(Halved(is_slow.then_some(half)));
-    // A halved frame can't be averaged with others.
-    let is_active = rest.go_on(is_new || is_stirred || was_halved) > 0;
+    // A halved frame can't be averaged with others, and neither can people who move.
+    let is_different = is_new || is_stirred || was_halved;
+    let left = rest.go_on(is_different || motion.next.is_some());
+    let needs_voxels = left + rest.frame > STILL;
+    let is_active = is_different || needs_voxels || motion.next.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;
     }
@@ -881,6 +901,10 @@ pub(crate) fn rest(
     }
     if is_active {
         jitter.offset = shake(rest.frame, camera.clip_from_view());
+    }
+    // The next frame may be the same as this one when people are slow or far away.
+    let is_due = motion.next.is_some_and(|next| next < SOON);
+    if is_due || is_active && (is_new || was_halved || needs_voxels || motion.next.is_none()) {
         redraw.write(RequestRedraw);
     }
 }

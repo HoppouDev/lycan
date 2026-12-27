@@ -80,7 +80,10 @@ pub(super) fn show_time(
     show.set_is_playing(playback.is_playing);
     show.set_is_live(playback.is_live);
     show.set_length(opened.length as i32);
-    show.set_moment((playback.moment as f32 / length).min(1.0));
+    // Each other place would draw the window again, also when it is in the same pixel.
+    let width = window.get_timeline_width().max(1.0) * window.window().scale_factor();
+    let place = (playback.moment as f32 / length).min(1.0);
+    show.set_moment((place * width).round() / width);
     show.set_time(at(moment, EXACT));
     show.set_date(at(moment, "%-d %B"));
     let speed = SPEEDS.iter().position(|speed| *speed == settings.speed);

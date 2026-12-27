@@ -16,7 +16,7 @@ export component Card inherits Rectangle {
     border-width: 1px;
     border-color: Theme.edge;
     background: Theme.glass;
-    backdrop-blur: 18px;
+    backdrop-blur: 16px;
 
     // The view behind the glass must not react to the mouse.
     TouchArea {
@@ -25,5 +25,10 @@ export component Card inherits Rectangle {
         }
     }
 
-    @children
+    // Keeps texts and lists as a picture, because the view behind them changes far more often.
+    Rectangle {
+        cache-rendering-hint: true;
+
+        @children
+    }
 }

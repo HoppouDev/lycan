@@ -1,6 +1,8 @@
 //! Shows people as figures with a name and a trail.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
+use std::time::Duration;
 
 use crate::colors::Rgb;
 use crate::words::METERS;
@@ -8,8 +10,8 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
-use crate::camera::{Followed, Stir};
-use crate::playback::{Playback, Someone, everyone, trails};
+use crate::camera::{Followed, Motion, Stir, View};
+use crate::playback::{FRESH, Playback, Someone, everyone, trails};
 use crate::recording::Opened;
 use crate::viewer::color;
 
@@ -140,6 +142,7 @@ pub(crate) fn prepare(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut gizmos: ResMut<GizmoConfigStore>,
+    mut assets: ResMut<Assets<GizmoAsset>>,
 ) {
     let mut body = Capsule3d::new(RADIUS, HEIGHT - 2.0 * RADIUS).mesh().build();
     // A visor shows where someone looks. The figure stands on the ground and faces -z.
@@ -166,6 +169,19 @@ pub(crate) fn prepare(
     let (config, _) = gizmos.config_mut::<DefaultGizmoConfigGroup>();
     config.line.width = 2.5;
     config.render_layers = RenderLayers::layer(VIEW_LAYER);
+    let lines = assets.add(GizmoAsset::new());
+    commands.spawn((
+        Gizmo {
+            handle: lines.clone(),
+            line_config: config.line.clone(),
+            depth_bias: config.depth_bias,
+        },
+        RenderLayers::layer(VIEW_LAYER),
+    ));
+    commands.insert_resource(Past {
+        lines,
+        trails: Vec::new(),
+    });
 }
 
 /// Finds out who is there when the moment or the recording changed.
@@ -187,6 +203,78 @@ pub(crate) fn look(
     }
 }
 
+/// Is how far someone moves in pixels until it can be seen, as names only move by whole ones.
+const SEEN: f32 = 0.5;
+/// Is how far the visor of a figure is from its middle, in meters.
+const VISOR: f32 = 1.5 * RADIUS;
+/// Is how long people have to stand still until the view is averaged.
+const CALM: Duration = Duration::from_millis(500);
+
+/// Is what the last picture shows.
+#[derive(Default)]
+pub(crate) struct Drawn {
+    people: Vec<Someone>,
+    /// Is when it was drawn.
+    at: Duration,
+    /// Is when anyone moved the last time.
+    moved: Duration,
+}
+
+/// Returns how many pixels someone moved on a picture with this height.
+fn shift(clip: Mat4, height: f32, from: &Someone, to: &Someone) -> f32 {
+    let middle = clip * (to.place + Vec3::Y * HEIGHT / 2.0).extend(1.0);
+    // A meter has this many pixels there, with and without perspective.
+    let scale = clip.row(1).truncate().length() * height / 2.0 / middle.w.max(RADIUS);
+    let edge = 1.0 + HEIGHT * scale / height * 2.0;
+    let is_in_view =
+        middle.w > -HEIGHT && middle.xy().abs().max_element() <= edge * middle.w.max(RADIUS);
+    match is_in_view {
+        true => scale * (from.place.distance(to.place) + VISOR * (to.yaw - from.yaw).abs()),
+        false => 0.0,
+    }
+}
+
+/// Finds out whether people moved so far that the view has to change, and when they will have.
+pub(crate) fn watch(
+    crowd: Res<Crowd>,
+    playback: Res<Playback>,
+    time: Res<Time<Real>>,
+    camera: Single<(&Camera, &GlobalTransform), With<View>>,
+    mut drawn: Local<Drawn>,
+    mut stir: ResMut<Stir>,
+    mut motion: ResMut<Motion>,
+) {
+    let now = time.elapsed();
+    if crowd.is_changed() {
+        drawn.moved = now;
+    }
+    if !playback.is_playing || now - drawn.moved > CALM {
+        motion.next = None;
+        stir.0 |= crowd.is_changed();
+        return;
+    }
+    let (camera, transform) = *camera;
+    let clip = camera.clip_from_view() * transform.to_matrix().inverse();
+    let height = camera.physical_target_size().unwrap_or_default().y as f32;
+    let is_same = drawn.people.len() == crowd.people.len();
+    let mut pairs = drawn.people.iter().zip(&crowd.people);
+    let shift = pairs.try_fold(0.0_f32, |most, (from, to)| {
+        (is_same && from.player == to.player).then(|| most.max(shift(clip, height, from, to)))
+    });
+    let shift = shift.filter(|_| is_same).unwrap_or(f32::INFINITY);
+    let passed = now - drawn.at;
+    // Everyone goes on as fast as since the last picture.
+    let whole = passed.as_secs_f32() * SEEN / shift.max(f32::MIN_POSITIVE);
+    let whole = Duration::try_from_secs_f32(whole).unwrap_or(Duration::MAX);
+    if shift >= SEEN {
+        stir.0 = true;
+        (drawn.people, drawn.at) = (crowd.people.clone(), now);
+        motion.next = Some(whole);
+    } else {
+        motion.next = Some(whole.saturating_sub(passed));
+    }
+}
+
 /// Moves the figures to where everyone is.
 pub(crate) fn move_figures(
     mut commands: Commands,
@@ -204,7 +292,7 @@ pub(crate) fn move_figures(
     if !crowd.is_changed() && !chosen.is_changed() {
         return;
     }
-    stir.0 = true;
+    stir.0 |= chosen.is_changed();
     let mut missing: HashMap<u16, &Someone> = crowd
         .people
         .iter()
@@ -251,28 +339,102 @@ pub(crate) fn hide(followed: Followed, mut figures: Query<(&Figure, &mut Visibil
     }
 }
 
+/// Is the part of all trails that only changes from time to time, which stays on the graphics card.
+#[derive(Debug, Resource)]
+pub(crate) struct Past {
+    lines: Handle<GizmoAsset>,
+    /// Has what the lines show.
+    trails: Vec<Vec<Vec3>>,
+}
+
+/// Returns the part of a trail that stays the same for a while.
+fn past(trail: &[Vec3]) -> &[Vec3] {
+    trail.get(FRESH..).unwrap_or_default()
+}
+
 /// Draws the way that everyone took, which fades into the past.
-pub(crate) fn draw_trails(crowd: Res<Crowd>, chosen: Res<Chosen>, mut gizmos: Gizmos) {
-    for (someone, trail) in crowd.people.iter().zip(&crowd.trails) {
+pub(crate) fn draw_trails(
+    crowd: Res<Crowd>,
+    chosen: Res<Chosen>,
+    mut kept: ResMut<Past>,
+    mut assets: ResMut<Assets<GizmoAsset>>,
+    mut stir: ResMut<Stir>,
+    mut gizmos: Gizmos,
+) {
+    let line = |someone: &Someone, trail: &[Vec3], part: Range<usize>| {
         let color = chosen.color(someone.player);
         // Everyone else's trails must not hide the ones of the picked people.
         let is_picked = chosen.players().any(|player| player == someone.player);
         let strength = if is_picked { 1.0 } else { 0.35 };
         let last = trail.len().max(2) - 1;
-        gizmos.linestrip_gradient(trail.iter().enumerate().map(|(index, place)| {
+        let places = trail[part.clone()].iter().zip(part);
+        let places = places.map(|(place, index)| {
             let age = index as f32 / last as f32;
             // Feet are in the middle of the surface, which would hide the trail.
             (
                 *place + Vec3::Y * 0.5,
                 color.with_alpha(strength * (1.0 - age)),
             )
-        }));
+        });
+        places.collect::<Vec<_>>()
+    };
+    let trails = || crowd.people.iter().zip(&crowd.trails);
+    for (someone, trail) in trails() {
+        gizmos.linestrip_gradient(line(someone, trail, 0..trail.len().min(FRESH + 1)));
+    }
+    let is_same = kept.trails.len() == crowd.trails.len()
+        && (kept.trails.iter().zip(&crowd.trails)).all(|(old, new)| old == past(new));
+    if is_same && !chosen.is_changed() {
+        return;
+    }
+    stir.0 = true;
+    kept.trails = crowd
+        .trails
+        .iter()
+        .map(|trail| past(trail).to_vec())
+        .collect();
+    let Some(mut lines) = assets.get_mut(&kept.lines) else {
+        return;
+    };
+    lines.clear();
+    for (someone, trail) in trails().filter(|(_, trail)| trail.len() > FRESH) {
+        lines.linestrip_gradient(line(someone, trail, FRESH..trail.len()));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::camera::CameraProjection;
+
     use super::*;
+
+    #[test]
+    fn only_people_in_the_view_who_move_far_enough_count() {
+        let someone = |place| Someone {
+            player: 0,
+            place,
+            yaw: 0.0,
+        };
+        // The camera is at the origin and looks along -z.
+        let perspective = PerspectiveProjection::default().get_clip_from_view();
+        let mut above = OrthographicProjection::default_3d();
+        // This shows 100 m.
+        above.update(100.0, 100.0);
+        let above = above.get_clip_from_view();
+        let step = Vec3::X * 0.1;
+        let moved = |clip, place| shift(clip, 1000.0, &someone(place), &someone(place + step));
+        let (near, far) = (Vec3::NEG_Z * 10.0, Vec3::NEG_Z * 1000.0);
+        assert!(moved(perspective, near) > SEEN);
+        assert!(moved(perspective, far) < SEEN);
+        assert!((moved(above, Vec3::NEG_Z * 10.0) - 1.0).abs() < 1e-3);
+        for hidden in [Vec3::Z * 10.0, vec3(100.0, 0.0, -10.0)] {
+            assert_eq!(moved(perspective, hidden), 0.0);
+        }
+        // Someone at the camera fills the view.
+        assert!(moved(perspective, Vec3::NEG_Y * HEIGHT / 2.0) > SEEN);
+        let still = someone(near);
+        assert_eq!(shift(perspective, 1000.0, &still, &still), 0.0);
+    }
 
     #[test]
     fn the_last_choice_is_someone_who_is_still_chosen() {

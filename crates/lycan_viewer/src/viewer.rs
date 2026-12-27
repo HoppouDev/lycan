@@ -10,7 +10,7 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
 use lycan_recording::format::RECORDINGS;
 
-use crate::camera::{self, Click, Move, Pilot, Room, SUN, Stir, Touch, View};
+use crate::camera::{self, Click, Motion, Move, Pilot, Room, SUN, Stir, Touch, View};
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
@@ -70,6 +70,7 @@ impl Plugin for ViewerPlugin {
             .init_resource::<Now>()
             .init_resource::<Pilot>()
             .init_resource::<Stir>()
+            .init_resource::<Motion>()
             .init_resource::<Room>()
             .init_resource::<Saved>()
             .add_message::<Open>()
@@ -92,6 +93,7 @@ impl Plugin for ViewerPlugin {
                     (playback::play, people::look)
                         .chain()
                         .run_if(not(any_with_component::<Painter>)),
+                    people::watch,
                     people::move_figures,
                     people::hide,
                     (

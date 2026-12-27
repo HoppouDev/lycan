@@ -264,6 +264,11 @@ pub(super) fn place(
         return;
     };
     let (camera, eye) = *camera;
+    // Names have to stay with their figures, which only move when the view is drawn.
+    let is_same = !mouse.is_changed() && !chosen.is_changed() && !opened.is_changed();
+    if !camera.is_active && is_same {
+        return;
+    }
     let Some(size) = camera.logical_viewport_size() else {
         return;
     };

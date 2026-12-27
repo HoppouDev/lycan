@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::math::{Rect, UVec2, Vec2, vec2};
 use bevy::prelude::Message;
@@ -17,7 +17,7 @@ use slint::{
 };
 
 use crate::act::{PICTURES, next};
-use crate::camera::{Room, SLIP, Touch};
+use crate::camera::{Motion, Room, SLIP, Touch};
 use crate::keys::{self, Held, Wish};
 use crate::parts::marks::{self, Mouse};
 use crate::parts::people::Search;
@@ -37,7 +37,7 @@ use crate::words::clock;
 /// Are the text sizes that can be set, as factors.
 const SIZES: [f32; 7] = [0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0];
 
-/// Is how long the running game may go without a new picture when nothing else asks for one.
+/// Is the longest time between two looks at where people are.
 const FRAME: Duration = Duration::from_millis(33);
 /// Is the time between two looks at the recorder.
 const LOOK: Duration = Duration::from_secs(1);
@@ -63,8 +63,10 @@ struct Desk {
     /// Has the recordings in the order of their list.
     offers: RefCell<Vec<Offer>>,
     recorder: RefCell<Control>,
-    /// Asks for the next picture of the running game.
+    /// Lets the world go on when the next picture has time.
     next: Timer,
+    /// Is set when the world already drew the picture for the next frame of the window.
+    is_ahead: Cell<bool>,
     /// Is how many real pixels are as long as one of Slint's, as the screen wants it.
     screen: Cell<f32>,
     /// Is the same with the text size of the user.
@@ -382,6 +384,48 @@ impl Desk {
         }
     }
 
+    /// Lets the world go on without the window, which only draws again when it looks different.
+    fn look_ahead(self: &Rc<Self>) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        // A window that nobody sees doesn't draw, and must not fall behind.
+        if self.is_ahead.get() {
+            return;
+        }
+        let begin = Instant::now();
+        let mut stage = self.stage.borrow_mut();
+        if stage.update() || stage.has_drawn() {
+            self.is_ahead.set(true);
+            window.window().request_redraw();
+        } else {
+            self.plan(&window, &mut stage, begin);
+        }
+    }
+
+    /// Asks for the next frame as soon as it may look different. `begin` is when this one began.
+    fn plan(self: &Rc<Self>, window: &MainWindow, stage: &mut Stage, begin: Instant) {
+        let window = window.window();
+        let is_awake = stage.is_awake();
+        let world = stage.world();
+        if is_awake {
+            window.request_redraw();
+            return;
+        }
+        if !is_awake && !world.resource::<Playback>().is_playing {
+            return;
+        }
+        let next = world.resource::<Motion>().next;
+        let wait = next.map_or(FRAME, |next| next.min(FRAME));
+        let desk = Rc::downgrade(self);
+        let wait = wait.saturating_sub(begin.elapsed());
+        self.next.start(TimerMode::SingleShot, wait, move || {
+            if let Some(desk) = desk.upgrade() {
+                desk.look_ahead();
+            }
+        });
+    }
+
     /// Brings the picture and everything that is written about it up to date.
     fn refresh(self: &Rc<Self>) {
         let Some(window) = self.window.upgrade() else {
@@ -404,24 +448,18 @@ impl Desk {
             world.insert_resource(Room(free));
             is_new = true;
         }
-        if !is_new && !stage.is_awake() {
+        let is_ahead = self.is_ahead.replace(false);
+        if !is_new && !is_ahead && !stage.is_awake() {
             return;
         }
+        let begin = Instant::now();
         let drags = |start: Vec2| self.mouse.get().is_none_or(|at| at.distance(start) > SLIP);
         let is_dragging = self.pressed.get().is_some_and(drags);
-        stage.world().resource_mut::<Mouse>().0 = self.mouse.get().filter(|_| !is_dragging);
-        if stage.update() {
-            window.window().request_redraw();
+        if is_new || !is_ahead {
+            stage.world().resource_mut::<Mouse>().0 = self.mouse.get().filter(|_| !is_dragging);
+            stage.update();
         }
-        // Nothing else tells that people moved, and a second timer would never go away again.
-        if stage.world().resource::<Playback>().is_live && !self.next.running() {
-            let desk = Rc::downgrade(self);
-            self.next.start(TimerMode::SingleShot, FRAME, move || {
-                if let Some(desk) = desk.upgrade() {
-                    desk.stir();
-                }
-            });
-        }
+        self.plan(&window, &mut stage, begin);
         if let Some(picture) = stage.picture() {
             window.set_view(picture);
         }
@@ -448,6 +486,7 @@ impl Interface {
             offers: RefCell::default(),
             recorder: RefCell::default(),
             next: Timer::default(),
+            is_ahead: Cell::default(),
             screen: Cell::new(1.0),
             scale: Cell::default(),
         });

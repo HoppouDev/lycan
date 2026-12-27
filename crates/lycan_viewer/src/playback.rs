@@ -1,7 +1,6 @@
 //! Moves through a recording, and tells where everyone is.
 
 use bevy::prelude::*;
-use bevy::window::RequestRedraw;
 use lycan_recording::format::Entry;
 
 use crate::recording::Opened;
@@ -91,7 +90,6 @@ pub(crate) fn play(
     opened: Option<Res<Opened>>,
     settings: Res<Settings>,
     time: Res<Time<Real>>,
-    mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let Some(opened) = opened.filter(|_| playback.is_playing && !playback.is_held) else {
         return;
@@ -116,7 +114,6 @@ pub(crate) fn play(
         playback.is_live = opened.live.is_some();
         playback.is_playing = playback.is_live;
     }
-    redraw.write(RequestRedraw);
 }
 
 /// Returns everyone on the shown map at a moment, between two captures if need be.
@@ -183,9 +180,12 @@ pub(crate) fn trails(opened: &Opened, moment: f64, people: &[Someone]) -> Vec<Ve
         if before.is_some_and(|before| beat(before.unix_ms) == beat(capture.unix_ms)) {
             continue;
         }
-        for ((someone, trail), is_open) in people.iter().zip(&mut trails).zip(&mut is_open) {
+        let ways = people.iter().zip(&mut trails).zip(&mut is_open);
+        for (number, ((someone, trail), is_open)) in ways.enumerate() {
             let is_same = |entry: &&Entry| entry.player == i32::from(someone.player);
-            let place = entries.iter().find(is_same).map(place);
+            // Nearly always, everyone is at the same position in all captures.
+            let same = entries.get(number).filter(is_same);
+            let place = same.or_else(|| entries.iter().find(is_same)).map(place);
             let near = place.filter(|place| place.distance(trail[trail.len() - 1]) < TRAIL_JUMP);
             match near {
                 Some(place) if *is_open => trail.push(place),
@@ -201,6 +201,9 @@ pub(crate) fn trails(opened: &Opened, moment: f64, people: &[Someone]) -> Vec<Ve
     });
     trails.collect()
 }
+
+/// Is how many places at the start of a trail change with each moment.
+pub(crate) const FRESH: usize = 1 + BENDS;
 
 /// Rounds the corners of a way.
 ///

@@ -134,6 +134,45 @@ fn nothing_is_drawn_while_time_goes_on_until_someone_moves() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn people_far_away_are_drawn_less_often_than_near_ones() {
+    /// Is the time between two frames of a fast screen.
+    const FRAME: Duration = Duration::from_millis(5);
+    let people: Vec<_> = (0..400)
+        .map(|i: u16| [(0, vec3(f32::from(i) * 0.1, 0.0, 0.0))])
+        .collect();
+    let captures: Vec<(u64, u32, &[(i32, Vec3)])> = (0..)
+        .zip(&people)
+        .map(|(i, people)| (i * 50, 0, &people[..]))
+        .collect();
+    let mut stage = open(crate::steps::tests::recording(&captures));
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    run_until(&mut stage, |world| !is_drawing(world));
+    let mut count = |distance: f32| {
+        let middle = vec3(10.0, 0.0, 0.0);
+        let world = stage.world();
+        let mut playback = world.resource_mut::<Playback>();
+        (playback.moment, playback.is_playing) = (2000.0, true);
+        let mut view = world.query_filtered::<&mut Transform, With<View>>();
+        *view.single_mut(world).unwrap() =
+            Transform::from_translation(middle + Vec3::Z * distance).looking_at(middle, Vec3::Y);
+        // The voxels have to be finished first.
+        for _ in 0..200 {
+            stage.pass(FRAME);
+        }
+        let frames = (0..400).filter(|_| {
+            stage.pass(FRAME);
+            is_drawing(stage.world())
+        });
+        frames.count()
+    };
+    let (near, far) = (count(10.0), count(400.0));
+    assert!(near > 390, "only {near} of 400 frames are drawn");
+    // The trail still fades a few times in a second.
+    assert!((8..150).contains(&far), "{far} of 400 frames are drawn");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     let place = vec3(3.0, 1.0, -2.0);
     // Nobody is there at the end, because their figure would be in the way.

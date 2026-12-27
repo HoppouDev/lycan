@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use bevy::app::Plugins;
 use bevy::camera::{ImageRenderTarget, RenderTarget};
+use bevy::ecs::schedule::SingleThreadedExecutor;
+use bevy::light::cluster::GlobalClusterSettings;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::error_handler::{RenderErrorHandler, RenderErrorPolicy};
@@ -18,6 +20,7 @@ use bevy::window::{ExitCondition, RequestRedraw};
 use slint::wgpu_30::WGPUConfiguration;
 
 use crate::camera::{self, View};
+use crate::playback::Playback;
 use crate::status::Status;
 use crate::viewer::ViewerPlugin;
 use crate::volume::Source;
@@ -45,6 +48,15 @@ fn report(world: &mut World) {
     }
 }
 
+/// Lets systems run one after the other.
+///
+/// There are hundreds of tiny ones, and waking other threads for them takes longer than they do.
+fn run_on_one_thread(world: &mut World) {
+    for (_, schedule) in world.resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
+}
+
 impl Stage {
     /// Prepares everything, and opens a recording or the running game with the first update.
     ///
@@ -69,6 +81,13 @@ impl Stage {
         }));
         app.finish();
         app.cleanup();
+        // The sun is the only light, so there are no lamps to sort in each frame.
+        app.world_mut()
+            .resource_mut::<GlobalClusterSettings>()
+            .gpu_clustering = None;
+        let render = app.sub_app_mut(RenderApp).world_mut();
+        run_on_one_thread(render);
+        run_on_one_thread(app.world_mut());
         // Bevy writes colors as the screen needs them, and Slint reads them without any change.
         let mut picture = Image::new_target_texture(
             1,
@@ -148,7 +167,8 @@ impl Stage {
     /// Lets everything go on, and returns whether it wants to do so again soon.
     pub(crate) fn update(&mut self) -> bool {
         let passed = std::mem::replace(&mut self.last, Instant::now()).elapsed();
-        let passed = if self.is_awake {
+        let is_playing = self.world().resource::<Playback>().is_playing;
+        let passed = if self.is_awake || is_playing {
             passed
         } else {
             Duration::ZERO
@@ -164,6 +184,13 @@ impl Stage {
         let mut wishes = self.world().resource_mut::<Messages<RequestRedraw>>();
         self.is_awake = wishes.drain().count() > 0;
         self.is_awake
+    }
+
+    /// Returns whether the last update drew the view.
+    pub(crate) fn has_drawn(&mut self) -> bool {
+        let world = self.world();
+        let mut view = world.query_filtered::<&Camera, With<View>>();
+        view.single(world).is_ok_and(|camera| camera.is_active)
     }
 
     /// Returns the picture of the view.
