@@ -1,0 +1,252 @@
+//! Reads maps of the game from the workshop files that Steam keeps on this computer.
+//!
+//! [`Map::open`] returns meshes, textures and where they stand, without knowing how to draw them.
+//! All places are in inches with z up, like in recordings.
+
+#![forbid(unsafe_code)]
+
+mod find;
+mod ground;
+mod kv3;
+mod material;
+mod model;
+mod resource;
+mod scene;
+mod texture;
+
+use std::collections::HashMap;
+
+use glam::{Quat, Vec3};
+use rayon::prelude::*;
+
+use crate::find::Folders;
+use crate::ground::Heights;
+pub use crate::ground::{Ground, Layer};
+pub use crate::material::Material;
+use crate::material::Paint;
+pub use crate::model::Mesh;
+use crate::model::Part;
+pub use crate::resource::Error;
+use crate::resource::Resource;
+use crate::scene::Scene;
+pub use crate::texture::{Format, Texture};
+
+/// Is a mesh that can stand in many places.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    /// Has the triangles around the middle of the shape.
+    pub mesh: Mesh,
+    /// Is the number of its material.
+    pub material: usize,
+}
+
+/// Is where a shape stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Copy {
+    /// Is the number of the shape.
+    pub shape: usize,
+    /// Is where the middle of the shape is.
+    pub place: Vec3,
+    /// Is how the shape is turned.
+    pub turn: Quat,
+    /// Is how much larger it is on each axis.
+    pub scale: Vec3,
+}
+
+/// Has everything that stands on a map and never moves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Map {
+    /// Are all different meshes.
+    pub shapes: Vec<Shape>,
+    /// Are the places of all shapes.
+    pub copies: Vec<Copy>,
+    /// Are the materials of the shapes.
+    pub materials: Vec<Material>,
+    /// Are the textures of materials and of the ground.
+    pub textures: Vec<Texture>,
+    /// Is the painted ground, if there is one.
+    pub ground: Option<Ground>,
+    /// Are the corners of the area where one can walk, if the map says so.
+    pub bounds: Option<[Vec3; 2]>,
+    /// Says what is left out because it is broken or missing.
+    pub problems: Vec<String>,
+}
+
+impl Map {
+    /// Reads the map with this name, or returns nothing when it is not on this computer.
+    ///
+    /// Parts that are broken are left out, and named in [`Map::problems`].
+    ///
+    /// # Errors
+    ///
+    /// Fails when the scene of the map can't be read.
+    pub fn open(name: &str) -> Result<Option<Map>, Error> {
+        match Folders::find(name) {
+            Some(folders) => Map::read(&folders, name).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn read(folders: &Folders, name: &str) -> Result<Map, Error> {
+        let mut map = Map::default();
+        let scene = Scene::open(folders, name, &mut map.problems)?;
+        map.bounds = scene.bounds;
+        let mut names = Names::default();
+        let mut models = HashMap::new();
+        for object in &scene.objects {
+            // Objects with another material are models of their own.
+            let model = (object.model.as_str(), object.material.as_deref());
+            models
+                .entry(model)
+                .or_insert_with(Vec::new)
+                .push(object.place);
+        }
+        let mut models: Vec<_> = models.into_iter().collect();
+        models.sort_by_key(|(model, _)| *model);
+        let read: Vec<Result<Vec<Part>, Error>> = models
+            .par_iter()
+            .map(|((name, _), _)| {
+                let path = folders.path(name).ok_or(Error::Missing("model"))?;
+                model::read(&Resource::open(&path)?)
+            })
+            .collect();
+        for (((name, material), places), parts) in models.into_iter().zip(read) {
+            let parts = map.check(name, parts).unwrap_or_default();
+            for mut part in parts {
+                let material = material.unwrap_or(&part.material);
+                let Some((number, paint)) = names.material(folders, material, &mut map) else {
+                    continue;
+                };
+                paint.dress(&mut part.mesh);
+                map.add(
+                    Shape {
+                        mesh: part.mesh,
+                        material: *number,
+                    },
+                    &places,
+                );
+            }
+        }
+        if let Some((name, place)) = &scene.ground {
+            let ground = Heights::open(folders, name, *place);
+            map.ground = map.check(name, ground).map(|ground| Ground {
+                tiles: ground.tiles,
+                side: ground.side,
+                cover: ground.cover,
+                layers: ground
+                    .layers
+                    .into_iter()
+                    .map(|(texture, repeats)| Layer {
+                        texture: names.texture(texture),
+                        repeats,
+                    })
+                    .collect(),
+            });
+        }
+        map.read_textures(folders, &names.textures);
+        Ok(map)
+    }
+
+    fn add(&mut self, shape: Shape, places: &[glam::Affine3A]) {
+        let number = self.shapes.len();
+        self.shapes.push(shape);
+        self.copies.extend(places.iter().map(|place| {
+            let (scale, turn, place) = place.to_scale_rotation_translation();
+            Copy {
+                shape: number,
+                place,
+                turn,
+                scale,
+            }
+        }));
+    }
+
+    /// Returns what was read, or takes a note of why it could not be.
+    fn check<T>(&mut self, name: &str, read: Result<T, Error>) -> Option<T> {
+        read.map_err(|e| self.problems.push(format!("{name}: {e}")))
+            .ok()
+    }
+
+    /// Reads all textures, and removes those that are broken from their materials.
+    fn read_textures(&mut self, folders: &Folders, names: &[String]) {
+        let read: Vec<_> = names
+            .par_iter()
+            .map(|name| {
+                let path = folders.path(name).ok_or(Error::Missing("texture"))?;
+                texture::read(&Resource::open(&path)?)
+            })
+            .collect();
+        let mut numbers = Vec::with_capacity(names.len());
+        for (name, texture) in names.iter().zip(read) {
+            let texture = self.check(name, texture);
+            numbers.push(texture.map(|texture| {
+                self.textures.push(texture);
+                self.textures.len() - 1
+            }));
+        }
+        for material in &mut self.materials {
+            material.texture = material.texture.and_then(|texture| numbers[texture]);
+        }
+        // The ground names its layers by their order, so it needs all of them.
+        self.ground.take_if(|ground| {
+            ground
+                .layers
+                .iter_mut()
+                .any(|layer| match numbers[layer.texture] {
+                    Some(number) => {
+                        layer.texture = number;
+                        false
+                    }
+                    None => true,
+                })
+        });
+    }
+}
+
+/// Gives each material and texture a number.
+#[derive(Debug, Default)]
+struct Names {
+    /// Has nothing for materials that are left out.
+    materials: HashMap<String, Option<(usize, Paint)>>,
+    textures: Vec<String>,
+}
+
+impl Names {
+    fn texture(&mut self, name: String) -> usize {
+        let known = self.textures.iter().position(|known| *known == name);
+        known.unwrap_or_else(|| {
+            self.textures.push(name);
+            self.textures.len() - 1
+        })
+    }
+
+    /// Returns the number of a material and how it changes meshes, unless it can't be shown.
+    fn material(
+        &mut self,
+        folders: &Folders,
+        name: &str,
+        map: &mut Map,
+    ) -> Option<&(usize, Paint)> {
+        if !self.materials.contains_key(name) {
+            let paint = match Paint::read(folders, name) {
+                Err(e) => {
+                    map.problems.push(format!("{name}: {e}"));
+                    Some(Paint::default())
+                }
+                Ok(paint) => paint,
+            };
+            let paint = paint.map(|paint| {
+                let texture = paint.texture.clone().map(|name| self.texture(name));
+                map.materials.push(Material {
+                    color: paint.color.to_array(),
+                    texture,
+                    cutout: paint.cutout,
+                    is_two_sided: paint.is_two_sided,
+                });
+                (map.materials.len() - 1, paint)
+            });
+            self.materials.insert(name.to_owned(), paint);
+        }
+        self.materials.get(name)?.as_ref()
+    }
+}

@@ -10,6 +10,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 | Module | Job |
 | --- | --- |
 | [lycan](crates/lycan/AGENTS.md) | Reads the running game and records it |
+| [lycan_map](crates/lycan_map/AGENTS.md) | Reads the maps of the game from the files that Steam keeps |
 | [lycan_recording](crates/lycan_recording/AGENTS.md) | Describes and loads recordings |
 | [lycan_viewer](crates/lycan_viewer/AGENTS.md) | Is the program, with the 3D view, the live view and everything that happens in the window |
 | [lycan_window](crates/lycan_window/AGENTS.md) | Has the window and its controls, written in Slint |

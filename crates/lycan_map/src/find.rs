@@ -1,0 +1,126 @@
+//! Finds the files of a map in the workshop folders of Steam.
+
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Is the number of the game at Steam, which names the folder with its workshop items.
+const GAME: &str = "590830";
+/// Are the folders of the game itself, from which maps can use materials.
+const SHARED: [&str; 2] = ["core", "addons/base/Assets"];
+
+/// Has the folders in which the files of a map can be.
+#[derive(Clone, Debug)]
+pub(crate) struct Folders {
+    folders: Vec<PathBuf>,
+}
+
+impl Folders {
+    /// Returns the folders for the map with this name, if it is on this computer.
+    pub(crate) fn find(map: &str) -> Option<Self> {
+        let steam = env::home_dir()?.join(".local/share/Steam");
+        Folders::find_in(&libraries(&steam), map)
+    }
+
+    fn find_in(libraries: &[PathBuf], map: &str) -> Option<Self> {
+        // The name comes from a recording, and must not lead out of the folders.
+        if map.is_empty() || map.contains(['/', '\\']) {
+            return None;
+        }
+        let scene = compiled(&format!("scenes/{map}.scene"));
+        let items = libraries.iter().flat_map(|library| {
+            let items = library.join("steamapps/workshop/content").join(GAME);
+            fs::read_dir(items).into_iter().flatten().flatten()
+        });
+        let items = items.map(|item| item.path());
+        let changed = |item: &PathBuf| {
+            let data = fs::metadata(item.join(&scene));
+            data.and_then(|data| data.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH)
+        };
+        // Several items can have a map with this name, of which the newest is played most likely.
+        let item = items
+            .filter(|item| item.join(&scene).is_file())
+            .max_by_key(changed)?;
+        let game = |library: &PathBuf| library.join("steamapps/common/sbox");
+        let shared = libraries
+            .iter()
+            .flat_map(|library| SHARED.map(|folder| game(library).join(folder)));
+        let folders = [item].into_iter().chain(shared).collect();
+        Some(Folders { folders })
+    }
+
+    /// Returns where the compiled form of a file is.
+    pub(crate) fn path(&self, name: &str) -> Option<PathBuf> {
+        let name = compiled(name);
+        let paths = self.folders.iter().map(|folder| folder.join(&name));
+        paths.into_iter().find(|path| path.is_file())
+    }
+
+    /// Returns folders that only consist of this one.
+    #[cfg(test)]
+    pub(crate) fn only(folder: PathBuf) -> Self {
+        Folders {
+            folders: vec![folder],
+        }
+    }
+}
+
+/// Returns the name of the compiled form of a file.
+fn compiled(name: &str) -> String {
+    let mut name = name.to_lowercase().replace('\\', "/");
+    name.push_str("_c");
+    name
+}
+
+/// Returns all folders in which Steam installs games.
+fn libraries(steam: &Path) -> Vec<PathBuf> {
+    let list = fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
+    let others = list.lines().filter_map(|line| {
+        let mut parts = line.split('"').skip(1).step_by(2);
+        (parts.next()? == "path").then(|| parts.next())?
+    });
+    let others = others.map(PathBuf::from);
+    let mut libraries: Vec<PathBuf> = [steam.to_owned()].into_iter().chain(others).collect();
+    libraries.dedup();
+    libraries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Creates an empty folder for a test.
+    fn folder(name: &str) -> PathBuf {
+        let folder = env::temp_dir().join(format!("lycan_map-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn finds_the_item_with_the_scene() {
+        let steam = folder("find");
+        let item = steam.join("steamapps/workshop/content/590830/2");
+        fs::create_dir_all(item.join("scenes")).unwrap();
+        fs::create_dir_all(steam.join("steamapps/workshop/content/590830/1/scenes")).unwrap();
+        fs::write(item.join("scenes/pond.scene_c"), "").unwrap();
+        fs::write(
+            steam.join("steamapps/libraryfolders.vdf"),
+            "\"0\"\n{\n\t\"path\"\t\t\"/games\"\n}",
+        )
+        .unwrap();
+
+        let libraries = libraries(&steam);
+        assert_eq!(libraries, [steam.clone(), PathBuf::from("/games")]);
+        let folders = Folders::find_in(&libraries, "Pond").unwrap();
+        assert_eq!(
+            folders.path("Scenes/Pond.scene").unwrap(),
+            item.join("scenes/pond.scene_c")
+        );
+        assert!(folders.path("scenes/other.scene").is_none());
+        assert!(Folders::find_in(&libraries, "city").is_none());
+        assert!(Folders::find_in(&libraries, "../scenes/pond").is_none());
+        fs::remove_dir_all(steam).unwrap();
+    }
+}

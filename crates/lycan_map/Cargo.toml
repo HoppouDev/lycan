@@ -1,0 +1,20 @@
+[package]
+name = "lycan_map"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+flate2.workspace = true
+glam.workspace = true
+half.workspace = true
+lz4_flex.workspace = true
+meshopt.workspace = true
+rayon.workspace = true
+ruzstd.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

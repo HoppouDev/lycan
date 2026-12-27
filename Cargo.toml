@@ -32,6 +32,8 @@ bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
 colorous = "1.0.16"
 # Only the benchmark uses it, and no plots or threads of it.
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# The painted ground of a map is packed with it.
+flate2 = "1.1.11"
 glam = { version = "0.34.4", default-features = false, features = ["bytemuck", "i32", "std"] }
 half = { version = "2.7.1", features = ["bytemuck"] }
 icu_normalizer = "2.4.0"
@@ -40,9 +42,16 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-sys
 lycan = { path = "crates/lycan" }
 lycan_recording = { path = "crates/lycan_recording" }
 lycan_window = { path = "crates/lycan_window" }
+# The data files of a map are packed with it.
+lz4_flex = { version = "1.0.0", default-features = false, features = ["std"] }
 # The default feature disassembles code, which nothing here does.
 mat = { git = "https://github.com/HoppouDev/mat.git", default-features = false }
+# Unpacks and simplifies the meshes of a map, which the game packs with the same library.
+meshopt = "0.7.0"
 rayon = "1.12.0"
+# Unpacks the textures of a map, without any C code.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+serde_json = "1.0.157"
 # Slint only shares pictures with Bevy while both use the same version of wgpu, and may change how in
 # each release.
 slint = {
@@ -59,6 +68,7 @@ slint = {
   ]
 }
 slint-build = "~1.19.1"
+thiserror = "2.0.24"
 # Is unmaintained since 5.4.2, but small, and the only crate that just moves files to the trash.
 trash = { version = "5.4.2", default-features = false, features = ["freedesktop", "jiff"] }
 unicode-width = "0.2.2"
