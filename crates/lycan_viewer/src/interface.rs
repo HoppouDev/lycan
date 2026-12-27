@@ -523,6 +523,10 @@ impl Interface {
         settings.detail = memory.detail;
         settings.reach = memory.reach;
         settings.least = memory.least;
+        settings.has_voxels = memory.has_voxels;
+        settings.has_people = memory.has_people;
+        settings.has_names = memory.has_names;
+        settings.has_trails = memory.has_trails;
         settings.has_map = memory.has_map;
         settings.cuts_trees = memory.cuts_trees;
         settings.is_calm = memory.is_calm;
@@ -544,6 +548,10 @@ impl Interface {
             detail: settings.detail,
             reach: settings.reach,
             least: settings.least,
+            has_voxels: settings.has_voxels,
+            has_people: settings.has_people,
+            has_names: settings.has_names,
+            has_trails: settings.has_trails,
             has_map: settings.has_map,
             cuts_trees: settings.cuts_trees,
             is_calm: settings.is_calm,

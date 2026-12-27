@@ -254,6 +254,7 @@ pub(super) fn place(
     chosen: Res<Chosen>,
     opened: Option<Res<Opened>>,
     followed: Followed,
+    settings: Res<Settings>,
     camera: Single<(&Camera, &GlobalTransform), With<View>>,
     mouse: Res<Mouse>,
     mut marks: ResMut<Marks>,
@@ -265,7 +266,10 @@ pub(super) fn place(
     };
     let (camera, eye) = *camera;
     // Names have to stay with their figures, which only move when the view is drawn.
-    let is_same = !mouse.is_changed() && !chosen.is_changed() && !opened.is_changed();
+    let is_same = !mouse.is_changed()
+        && !chosen.is_changed()
+        && !opened.is_changed()
+        && !settings.is_changed();
     if !camera.is_active && is_same {
         return;
     }
@@ -274,7 +278,8 @@ pub(super) fn place(
     };
     let on_view = |place: Vec3| camera.world_to_viewport(eye, place).ok();
     let eyes = followed.eyes();
-    let people = crowd.people().iter();
+    let has_names = settings.has_people && settings.has_names;
+    let people = crowd.people().iter().filter(|_| has_names);
     let seen = people.filter(|someone| Some(someone.player) != eyes);
     let seen = seen.filter_map(|someone| {
         let head = on_view(someone.place + Vec3::Y * HEIGHT)?;
@@ -376,6 +381,7 @@ pub(super) fn click(
             }
             continue;
         }
+        let figure = || settings.has_people.then(figure).flatten();
         let player = mark.map(|mark| mark.people[0]).or_else(figure);
         match (player, click.again) {
             (Some(player), None) => chosen.click(player, click.adds),

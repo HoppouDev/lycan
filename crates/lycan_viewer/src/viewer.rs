@@ -293,6 +293,17 @@ fn show_voxels(
         settings.grows && playback.is_playing || opened.is_some_and(|opened| opened.live.is_some());
     rest.voxel_frames = if is_growing { 0 } else { look.frames() };
     let shape = built.map_or_else(Rays::default, |built| built.rays(is_flat));
+    if !settings.has_voxels {
+        // The pass still draws the map, but no ray finds anything in an empty box.
+        *rays = Rays {
+            blocks: UVec3::ZERO,
+            least: f32::MAX,
+            sun: land.sun(),
+            fog: FOG,
+            ..shape
+        };
+        return;
+    }
     *rays = Rays {
         least: level(settings.least),
         sun: land.sun(),

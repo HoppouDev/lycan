@@ -56,6 +56,14 @@ pub(crate) struct Settings {
     pub(crate) picture: PictureSize,
     /// Is the size of all text and controls, as a factor.
     pub(crate) text: f32,
+    /// Shows the time that people spent in each place.
+    pub(crate) has_voxels: bool,
+    /// Shows people as figures.
+    pub(crate) has_people: bool,
+    /// Shows the names of people who are shown.
+    pub(crate) has_names: bool,
+    /// Shows the way that everyone took.
+    pub(crate) has_trails: bool,
     /// Shows the map of the game, if it is on this computer.
     pub(crate) has_map: bool,
     /// Leaves out what hides the map from outside, such as crowns of trees.
@@ -89,6 +97,10 @@ impl Default for Settings {
             speed: 1.0,
             picture: PictureSize::default(),
             text: 1.0,
+            has_voxels: true,
+            has_people: true,
+            has_names: true,
+            has_trails: true,
             has_map: true,
             cuts_trees: true,
             is_calm: true,

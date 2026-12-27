@@ -41,6 +41,8 @@ Crowns of trees and far scenery are in `Land::outside`, which only shows while t
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
 The mouse and the scale take the nearer of voxels and `Terrain::hit`.
+Each layer of the view has a switch in `Settings`, such as `has_voxels` and `has_people`.
+Hidden voxels are an empty box for `Rays`, because their pass also draws the map.
 `Settings::has_map` hides everything of it, and then only the sun is another one than without a map.
 In 2D, `Pilot::is_flat` keeps the camera straight above with north up, and it has no perspective.
 There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.

@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use crate::camera::{Followed, Motion, Stir, View};
 use crate::playback::{FRESH, Playback, Someone, everyone, trails};
 use crate::recording::Opened;
+use crate::settings::Settings;
 use crate::viewer::color;
 
 /// Is how high a player is who stands, in meters.
@@ -239,11 +240,16 @@ pub(crate) fn watch(
     crowd: Res<Crowd>,
     playback: Res<Playback>,
     time: Res<Time<Real>>,
+    settings: Res<Settings>,
     camera: Single<(&Camera, &GlobalTransform), With<View>>,
     mut drawn: Local<Drawn>,
     mut stir: ResMut<Stir>,
     mut motion: ResMut<Motion>,
 ) {
+    if !settings.has_people && !settings.has_trails {
+        motion.next = None;
+        return;
+    }
     let now = time.elapsed();
     if crowd.is_changed() {
         drawn.moved = now;
@@ -328,13 +334,18 @@ pub(crate) fn move_figures(
     }
 }
 
-/// Hides the figure whose eyes the camera looks out of.
-pub(crate) fn hide(followed: Followed, mut figures: Query<(&Figure, &mut Visibility)>) {
+/// Hides the figure whose eyes the camera looks out of, or all of them.
+pub(crate) fn hide(
+    followed: Followed,
+    settings: Res<Settings>,
+    mut figures: Query<(&Figure, &mut Visibility)>,
+    mut stir: ResMut<Stir>,
+) {
     let eyes = followed.eyes();
     for (figure, mut visibility) in &mut figures {
-        visibility.set_if_neq(match Some(figure.0) == eyes {
-            true => Visibility::Hidden,
-            false => Visibility::Inherited,
+        stir.0 |= visibility.set_if_neq(match settings.has_people && Some(figure.0) != eyes {
+            true => Visibility::Inherited,
+            false => Visibility::Hidden,
         });
     }
 }
@@ -356,6 +367,7 @@ fn past(trail: &[Vec3]) -> &[Vec3] {
 pub(crate) fn draw_trails(
     crowd: Res<Crowd>,
     chosen: Res<Chosen>,
+    settings: Res<Settings>,
     mut kept: ResMut<Past>,
     mut assets: ResMut<Assets<GizmoAsset>>,
     mut stir: ResMut<Stir>,
@@ -378,21 +390,21 @@ pub(crate) fn draw_trails(
         });
         places.collect::<Vec<_>>()
     };
-    let trails = || crowd.people.iter().zip(&crowd.trails);
+    let shown = match settings.has_trails {
+        true => crowd.trails.as_slice(),
+        false => &[],
+    };
+    let trails = || crowd.people.iter().zip(shown);
     for (someone, trail) in trails() {
         gizmos.linestrip_gradient(line(someone, trail, 0..trail.len().min(FRESH + 1)));
     }
-    let is_same = kept.trails.len() == crowd.trails.len()
-        && (kept.trails.iter().zip(&crowd.trails)).all(|(old, new)| old == past(new));
+    let is_same = kept.trails.len() == shown.len()
+        && (kept.trails.iter().zip(shown)).all(|(old, new)| old == past(new));
     if is_same && !chosen.is_changed() {
         return;
     }
     stir.0 = true;
-    kept.trails = crowd
-        .trails
-        .iter()
-        .map(|trail| past(trail).to_vec())
-        .collect();
+    kept.trails = shown.iter().map(|trail| past(trail).to_vec()).collect();
     let Some(mut lines) = assets.get_mut(&kept.lines) else {
         return;
     };

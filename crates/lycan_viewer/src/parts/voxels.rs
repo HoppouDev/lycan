@@ -67,6 +67,10 @@ pub(super) fn show_settings(
     show.set_least(step(settings.least));
     show.set_least_text(about(settings.least).into());
     show.set_is_above(pilot.is_flat);
+    show.set_has_voxels(settings.has_voxels);
+    show.set_has_people(settings.has_people);
+    show.set_has_names(settings.has_names);
+    show.set_has_trails(settings.has_trails);
     show.set_has_map(settings.has_map);
     show.set_cuts_trees(settings.cuts_trees);
     show.set_map_problem(land.problem().into());
@@ -74,11 +78,21 @@ pub(super) fn show_settings(
 }
 
 /// Writes the times next to the colors.
-pub(super) fn show_legend(front: NonSend<Front>, built: Option<Res<Built>>, pilot: Res<Pilot>) {
+pub(super) fn show_legend(
+    front: NonSend<Front>,
+    built: Option<Res<Built>>,
+    settings: Res<Settings>,
+    pilot: Res<Pilot>,
+) {
     let (Some(window), Some(built)) = (front.window(), built) else {
         return;
     };
     let show = window.global::<Show>();
+    if !settings.has_voxels {
+        show.set_coldest("".into());
+        show.set_hottest("".into());
+        return;
+    }
     let [cold, hot] = built.build.ends(pilot.is_flat);
     // Without any voxels, the colors stand for nothing.
     if cold <= 0.0 {

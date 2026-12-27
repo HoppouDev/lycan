@@ -48,6 +48,11 @@ export enum Action {
     move-start,
     move-end,
     grow,
+    // Show or hide a layer of the view.
+    voxels,
+    people,
+    names,
+    trails,
     // Shows or hides the map of the game.
     map,
     // Shows or hides crowns of trees and far scenery.
@@ -284,6 +289,10 @@ export global Show {
     in property <Span> range;
     in property <string> range-text;
     in-out property <bool> is-growing;
+    in-out property <bool> has-voxels;
+    in-out property <bool> has-people;
+    in-out property <bool> has-names;
+    in-out property <bool> has-trails;
     in-out property <bool> has-map;
     in-out property <bool> cuts-trees;
     // Says why there is no map, or nothing.

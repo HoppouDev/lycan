@@ -239,7 +239,7 @@ export component MainWindow inherits Window {
         }
 
         legend := Legend {
-            is-shown: root.is-open && !root.is-covered;
+            is-shown: root.is-open && !root.is-covered && (Show.coldest != "" || (self.has-scale && Show.scale-text != ""));
             has-scale: !root.is-narrow;
             x: (people.is-shown && !root.is-narrow ? people.x + people.width : 0px) + Theme.gap;
             y: player.y - self.height - 12px;

@@ -22,7 +22,7 @@ export component Legend inherits Card {
             vertical-alignment: TextVerticalAlignment.center;
         }
 
-        MaterialText {
+        if Show.coldest != "" : MaterialText {
             text: Show.coldest;
             style: MaterialTypography.body_small;
             color: Theme.text;

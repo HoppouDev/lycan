@@ -126,6 +126,10 @@ impl Controls<'_, '_> {
             Action::Cancel => drop(self.cancel.write(Cancel)),
             Action::Dismiss => *self.status = Status::Idle,
             Action::Leave => self.leave(),
+            Action::Voxels => self.settings.has_voxels = !self.settings.has_voxels,
+            Action::People => self.settings.has_people = !self.settings.has_people,
+            Action::Names => self.settings.has_names = !self.settings.has_names,
+            Action::Trails => self.settings.has_trails = !self.settings.has_trails,
             Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
             Action::NextLook | Action::Look | Action::Detail | Action::Reach | Action::Least => {

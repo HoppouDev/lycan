@@ -440,6 +440,40 @@ fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn every_layer_can_be_hidden_while_the_camera_rests() {
+    let mut stage = open_with_someone_at(vec3(0.0, 1.0, 0.0));
+    let eye = Transform::from_xyz(0.0, 2.0, 9.0).looking_to(Vec3::NEG_Z, Vec3::Y);
+    put_camera(stage.world(), eye);
+    let mut shoot = |change: fn(&mut Settings)| {
+        change(&mut stage.world().resource_mut::<Settings>());
+        take_last_picture(&mut stage)
+    };
+    let all = shoot(|settings| settings.look = Look::Fog);
+    let no_voxels = shoot(|settings| settings.has_voxels = false);
+    let nothing = shoot(|settings| (settings.has_people, settings.has_trails) = (false, false));
+    let again = shoot(|settings| {
+        (
+            settings.has_voxels,
+            settings.has_people,
+            settings.has_trails,
+        ) = (true, true, true);
+    });
+    assert!(largest_difference(&all, &no_voxels) > 0.1, "voxels stay");
+    assert!(
+        largest_difference(&no_voxels, &nothing) > 0.1,
+        "people stay"
+    );
+    let corner = color_at(&nothing, UVec2::ZERO);
+    let size = nothing.size();
+    let mut pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let is_empty = pixels.all(|pixel| difference(color_at(&nothing, pixel), corner) < 0.02);
+    assert!(is_empty, "something is left");
+    let change = largest_difference(&all, &again);
+    assert!(change < 0.02, "a pixel changed by {change}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn cut_trees_come_and_go_while_the_camera_rests() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let crown = [(Vec3::ZERO, Vec3::splat(6.0), true)];
