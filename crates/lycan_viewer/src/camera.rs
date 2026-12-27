@@ -1,6 +1,6 @@
 //! Moves the camera, and lets a view that rests become smooth.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_8};
+use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 use crate::colors;
@@ -61,6 +61,10 @@ const FILLED: f32 = 0.94;
 pub(crate) const SIDE: Vec3 = Vec3::new(-0.35, 0.75, 0.9);
 /// Is how much faster the wheel zooms than Slint scrolls, which is right for a list.
 const WHEEL: f32 = 2.5;
+/// Is how far the view reaches up at a distance of 1, which makes it 90° wide with 16:9.
+///
+/// As in most games, a wider window shows more at its sides, and not less above.
+const REACH: f32 = 9.0 / 16.0;
 /// Is how high a camera in 2D is above what it looks at in meters, so that nothing is behind it.
 const HIGH: f32 = 2000.0;
 
@@ -317,8 +321,15 @@ fn from_above() -> Quat {
 
 /// Returns how many meters a camera in 3D sees from top to bottom at a distance.
 fn span(distance: f32) -> f32 {
-    // The angle of a camera is a quarter of a half turn, and each half of it is one side of this.
-    2.0 * distance * FRAC_PI_8.tan()
+    2.0 * distance * REACH
+}
+
+/// Returns the projection of a camera in 3D.
+fn deep() -> Projection {
+    Projection::Perspective(PerspectiveProjection {
+        fov: 2.0 * REACH.atan(),
+        ..default()
+    })
 }
 
 /// Returns whether a camera has no perspective.
@@ -603,7 +614,7 @@ pub(crate) fn glide(
         *projection = pose.flat(size.y);
         pose.distance = HIGH;
     } else if matches!(*projection, Projection::Orthographic(_)) {
-        *projection = Projection::default();
+        *projection = deep();
     }
     *transform = pose.transform();
     controller.current_motion = motion::CurrentMotion::Stationary;
@@ -673,6 +684,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
     let view = world.spawn((
         View,
         camera(picture, -1, None),
+        deep(),
         Transform::default(),
         controller,
         Rays::default(),
@@ -1139,6 +1151,16 @@ mod tests {
     }
 
     #[test]
+    fn the_view_is_90_degrees_wide() {
+        let mut projection = deep();
+        projection.update(1600.0, 900.0);
+        let edge = projection
+            .get_clip_from_view()
+            .project_point3(vec3(1.0, 0.0, -1.0));
+        assert!((edge.x - 1.0).abs() < 1e-5, "{edge}");
+    }
+
+    #[test]
     fn keys_fly_where_the_camera_looks_and_keep_a_map_at_its_height() {
         let level = Transform::default().looking_to(Vec3::X, Vec3::Y).rotation;
         let up = level * Quat::from_rotation_x(FRAC_PI_2 / 2.0);
@@ -1218,7 +1240,7 @@ mod tests {
                 size: size.as_uvec2(),
             };
             let mut pose = everything(places.into_iter(), is_flat, slope(room, size));
-            let mut projection = Projection::default();
+            let mut projection = deep();
             if is_flat {
                 projection = pose.flat(size.y);
                 pose.distance = HIGH;
