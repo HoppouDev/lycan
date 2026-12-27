@@ -20,11 +20,12 @@ use bevy::ecs::system::SystemParam;
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
 };
+use bevy::light::cascade::Cascade;
 use bevy::light::cluster::ClusterConfig;
-use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::light::{CascadeShadowConfigBuilder, Cascades, NotShadowCaster, SimulationLightSystems};
 use bevy::math::Vec3A;
-use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::ScreenSpaceTransmission;
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, ScreenSpaceTransmission};
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
@@ -32,8 +33,9 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::extract_component::ExtractComponent;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{
-    AsBindGroup, Extent3d, ShaderType, TextureDataOrder, TextureDimension, TextureFormat,
-    TextureUsages, TextureViewDescriptor, TextureViewDimension,
+    AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    TextureDataOrder, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
+    TextureViewDimension,
 };
 use bevy::shader::ShaderRef;
 use lycan_map::Light;
@@ -57,8 +59,16 @@ const FAR: f32 = 10_000.0;
 const LARGEST: u32 = 4096;
 /// Is how far shadows reach in meters.
 const SHADOWS: f32 = 1200.0;
-/// Is how far sharper shadows reach in meters.
-const NEAR_SHADOWS: f32 = 60.0;
+/// Is how far the sharpest shadows reach in meters, which is about as in the game.
+const NEAR_SHADOWS: f32 = 30.0;
+/// Is how many times shadows get less sharp on the way.
+const CASCADES: usize = 3;
+/// Is how much nearer to the sun something can be and still throw a shadow, in meters.
+///
+/// The game has the same limit near the camera, where trees far away would shade the ground otherwise.
+const NEAR_CASTERS: f32 = 4096.0 * METERS;
+/// Is the same for the least sharp shadows.
+const FAR_CASTERS: f32 = 131_072.0 * METERS;
 /// Is how many frames after a map came its picture may still miss something.
 const FRESH: u32 = 3;
 
@@ -120,6 +130,17 @@ impl Material for Painted {
     fn fragment_shader() -> ShaderRef {
         "embedded://lycan_viewer/render/ground.wesl".into()
     }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // Shadows end where `reach` says.
+        descriptor.primitive.unclipped_depth = false;
+        Ok(())
+    }
 }
 
 /// Adds everything that shows maps.
@@ -144,6 +165,12 @@ impl Plugin for MapPlugin {
                 .before(VisibilitySystems::VisibilityPropagate),
         )
         .add_systems(PostUpdate, shine.before(TransformSystems::Propagate))
+        .add_systems(
+            PostUpdate,
+            reach
+                .after(SimulationLightSystems::UpdateDirectionalLightCascades)
+                .before(SimulationLightSystems::UpdateLightFrusta),
+        )
         .add_systems(
             PostUpdate,
             water::flow.after(camera::rest).before(AssetEventSystems),
@@ -328,7 +355,7 @@ fn prepare(mut commands: Commands) {
             ..default()
         },
         CascadeShadowConfigBuilder {
-            num_cascades: 2,
+            num_cascades: CASCADES,
             first_cascade_far_bound: NEAR_SHADOWS,
             maximum_distance: SHADOWS,
             ..default()
@@ -575,6 +602,35 @@ fn shine(
         if light.color != sky {
             (light.color, light.brightness) = (sky, 1.0);
         }
+    }
+}
+
+/// Sets how near to the sun something can throw shadows, which Bevy does not limit.
+fn reach(mut suns: Query<&mut Cascades, With<MapSun>>) {
+    for mut cascades in &mut suns {
+        for cascades in cascades.cascades.values_mut() {
+            for (i, cascade) in cascades.iter_mut().enumerate() {
+                let more = match i + 1 < CASCADES {
+                    true => NEAR_CASTERS,
+                    false => FAR_CASTERS,
+                };
+                *cascade = deeper(cascade, more);
+            }
+        }
+    }
+}
+
+/// Returns a part of the shadows that begins this much nearer to the sun, and ends at the same place.
+fn deeper(cascade: &Cascade, more: f32) -> Cascade {
+    let mut clip_from_cascade = cascade.clip_from_cascade;
+    // The depth is 0 at the far end and 1 at the near one, which was at a height of 0.
+    let depth = 1.0 / clip_from_cascade.z_axis.z;
+    clip_from_cascade.z_axis.z = 1.0 / (depth + more);
+    clip_from_cascade.w_axis.z = depth / (depth + more);
+    Cascade {
+        clip_from_cascade,
+        clip_from_world: clip_from_cascade * cascade.world_from_cascade.inverse(),
+        ..cascade.clone()
     }
 }
 
@@ -868,6 +924,26 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn shadows_begin_nearer_to_the_sun_and_end_at_the_same_place() {
+        let clip_from_cascade = Mat4::from_cols(
+            Vec4::X,
+            Vec4::Y,
+            vec4(0.0, 0.0, 0.1, 0.0),
+            vec4(0.0, 0.0, 1.0, 1.0),
+        );
+        let cascade = Cascade {
+            world_from_cascade: Mat4::from_translation(vec3(0.0, 0.0, 5.0)),
+            clip_from_cascade,
+            clip_from_world: Mat4::IDENTITY,
+            texel_size: 1.0,
+        };
+        let deeper = deeper(&cascade, 100.0);
+        let depth = |z: f32| deeper.clip_from_world.project_point3(Vec3::Z * z).z;
+        assert!((depth(105.0) - 1.0).abs() < 1e-5);
+        assert!(depth(-5.0).abs() < 1e-5);
+    }
 
     /// Returns something white without a texture.
     fn surface() -> lycan_map::Material {

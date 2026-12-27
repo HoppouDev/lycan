@@ -41,6 +41,7 @@ The map has the light and the colors of the game, which are not those of Bevy.
 `render/light.wesl` lights each surface, and `render/grade.wesl` turns the light into colors once `blend_map` in `render/voxels.wesl` adds the frame to the picture of the map.
 That pass also puts the sky where nothing else is, but not behind a map that is cut open.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
+`reach` limits how far toward the sun something can be and still throw a shadow, because trees far away would shade places that are sunny in the game.
 `render/surface.wesl` has ports of all shaders for things and plants, and `render/ground.wesl` that for the ground.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
 What differs from copy to copy, such as the wind or the color of a flower, is calculated from its place in the shader, so that copies stay copies.

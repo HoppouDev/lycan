@@ -101,10 +101,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
         out.world_position.z -= moved.y;
     }
     out.position = position_world_to_clip(out.world_position.xyz);
-    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION) {
-        out.unclipped_depth = out.position.z;
-        out.position.z = min(out.position.z, 1.0);
-    }
+    @if(UNCLIPPED_DEPTH_ORTHO_EMULATION)
+    out.unclipped_depth = out.position.z;
     @if(VERTEX_UVS_A)
     out.uv = corner.uv;
     @if(VERTEX_NORMALS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
