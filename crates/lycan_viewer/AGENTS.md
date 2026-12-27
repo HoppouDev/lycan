@@ -36,6 +36,8 @@ Each time, pixels whose neighbors look the same are blended from them, and need 
 `map.rs` shows the map of the game, which `lycan_map` reads in a thread.
 Each camera has a second one below it that draws only the map, with exactly the same projection and size.
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
+Moss is a third of all triangles, so each copy stands there once per form in `Shape::forms`, and its `VisibilityRange` picks the one for its distance.
+The view from above always has the simplest form, because its camera is 2 km high.
 Rays end where the map is, and people behind it shine through as they do behind the surface.
 The map has the light and the colors of the game, which are not those of Bevy.
 `render/light.wesl` lights each surface, and `render/grade.wesl` turns the light into colors once `blend_map` in `render/voxels.wesl` adds the frame to the picture of the map.

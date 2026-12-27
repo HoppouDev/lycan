@@ -32,7 +32,7 @@ use crate::material::Paint;
 pub use crate::material::{Bank, BankLayer, Bumps, Fur, Fuzz, Kind, Material, Plant, Varied, Wind};
 pub use crate::model::Mesh;
 use crate::model::Part;
-use crate::pieces::{Group, arrange};
+use crate::pieces::{Group, arrange, thinner};
 pub use crate::resource::Error;
 use crate::resource::Resource;
 use crate::scene::Scene;
@@ -46,6 +46,17 @@ pub struct Shape {
     pub mesh: Mesh,
     /// Is the number of its material.
     pub material: usize,
+    /// Are simpler meshes for when it is far away, with the farthest at the end.
+    pub far: Vec<Far>,
+}
+
+/// Is a simpler mesh that looks the same from far away.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Far {
+    /// Has the triangles around the middle of the shape.
+    pub mesh: Mesh,
+    /// Is from how many inches on it can be used, for a copy that is not scaled.
+    pub from: f32,
 }
 
 /// Is how many inches are left over the highest ground, which is enough for a person with a name.
@@ -178,7 +189,15 @@ impl Map {
     fn add(&mut self, group: Group, material: usize) {
         let shape = self.shapes.len();
         let mesh = group.mesh;
-        self.shapes.push(Shape { mesh, material });
+        let far = match self.materials[material].kind {
+            Kind::Fuzz(_) => thinner(&mesh),
+            _ => Vec::new(),
+        };
+        self.shapes.push(Shape {
+            mesh,
+            material,
+            far,
+        });
         self.copies.extend(group.places.iter().map(|at| {
             let (scale, turn, place) = at.turn.to_scale_rotation_translation();
             Copy {

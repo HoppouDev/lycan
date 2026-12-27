@@ -4,13 +4,14 @@
 //! focus.
 
 use std::f32::consts::FRAC_PI_2;
+use std::iter;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::primitives::MeshAabb;
-use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilitySystems};
+use bevy::camera::primitives::{Aabb, MeshAabb};
+use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilityRange, VisibilitySystems};
 use bevy::camera::{
     CameraProjection, CameraUpdateSystems, Hdr, ImageRenderTarget, RenderTarget, SubCameraView,
 };
@@ -319,12 +320,21 @@ impl CameraProjection for Copied {
     }
 }
 
+/// Is something that stands on the map.
+#[derive(Debug)]
+struct Shape {
+    /// Has the mesh for each distance, and from how many inches on it is used.
+    forms: Vec<(Mesh, f32)>,
+    /// Is the number of its material.
+    material: usize,
+}
+
 /// Is a map in the form that Bevy needs, which a thread prepares.
 #[derive(Debug)]
 struct Ready {
     images: Vec<Image>,
     materials: Vec<lycan_map::Material>,
-    shapes: Vec<(Mesh, usize)>,
+    shapes: Vec<Shape>,
     /// Has the number of the shape of each copy.
     copies: Vec<(usize, Transform, bool)>,
     ground: Option<Ground>,
@@ -493,9 +503,7 @@ fn receive(
     let outside = commands
         .spawn((Transform::default(), Visibility::Hidden, ChildOf(root)))
         .id();
-    let images_: Vec<_> = ready
-        .images
-        .into_iter()
+    let images_: Vec<_> = (ready.images.into_iter())
         .map(|image| images.add(image))
         .collect();
     let surfaces_: Vec<_> = ready
@@ -521,30 +529,39 @@ fn receive(
     let shapes: Vec<_> = ready
         .shapes
         .into_iter()
-        .map(|(mesh, material)| {
-            let space = mesh.get_aabb().unwrap_or_default();
-            (Mesh3d(meshes.add(mesh)), space, material)
+        .map(|Shape { forms, material }| {
+            let space = forms[0].0.get_aabb().unwrap_or_default();
+            let forms = forms.into_iter();
+            let forms: Vec<_> = forms
+                .map(|(mesh, from)| (Mesh3d(meshes.add(mesh)), from))
+                .collect();
+            (forms, space, material)
         })
         .collect();
     let (mut solid, mut lit, mut wet) = (Vec::new(), Vec::new(), Vec::new());
     for (shape, place, is_outside) in ready.copies {
-        let (mesh, mut space, material) = shapes[shape].clone();
+        let (forms, mut space, material) = shapes[shape].clone();
         // Plants also need the space where the wind can move them, or they vanish too early.
         let (surface, sway) = &surfaces_[material];
         space.half_extents += Vec3A::splat(sway / place.scale.abs().min_element().max(1e-3));
-        let part = (
-            mesh,
-            space,
-            place,
-            Part,
-            NoCpuCulling,
-            RenderLayers::layer(MAP_LAYER),
-            ChildOf(if is_outside { outside } else { root }),
-        );
-        match &waters[material] {
-            Some(water) => wet.push((part, water.clone(), NotShadowCaster)),
-            None if ready.materials[material].casts_shadow => solid.push((part, surface.clone())),
-            None => lit.push((part, surface.clone(), NotShadowCaster)),
+        for (i, (mesh, _)) in forms.iter().enumerate() {
+            let part = (
+                mesh.clone(),
+                space,
+                place,
+                Part,
+                range(&forms, i, &space, place.scale),
+                NoCpuCulling,
+                RenderLayers::layer(MAP_LAYER),
+                ChildOf(if is_outside { outside } else { root }),
+            );
+            match &waters[material] {
+                Some(water) => wet.push((part, water.clone(), NotShadowCaster)),
+                None if ready.materials[material].casts_shadow => {
+                    solid.push((part, surface.clone()));
+                }
+                None => lit.push((part, surface.clone(), NotShadowCaster)),
+            }
         }
     }
     commands.spawn_batch(solid);
@@ -574,6 +591,18 @@ fn receive(
     land.sky = ready.sky.map(|sky| images_[sky].clone());
     (land.root, land.outside) = (Some(root), Some(outside));
     (land.version, land.fresh) = (1, FRESH);
+}
+
+/// Returns between which distances a copy with this scale has one of its forms.
+fn range<T>(forms: &[(T, f32)], form: usize, space: &Aabb, scale: Vec3) -> VisibilityRange {
+    let scale = scale.abs().max_element();
+    let from = |form: usize| match forms.get(form) {
+        Some((_, 0.0)) => 0.0,
+        // Distances are to the middle, and the nearest corner counts.
+        Some((_, from)) => (from + space.half_extents.length()) * scale * METERS,
+        None => f32::INFINITY,
+    };
+    VisibilityRange::abrupt(from(form), from(form + 1))
 }
 
 /// Turns all lights to where the sun of the map is, and gives the map the colors of its light.
@@ -777,7 +806,13 @@ impl Ready {
             shapes: map
                 .shapes
                 .into_iter()
-                .map(|shape| (mesh(shape.mesh), shape.material))
+                .map(|shape| {
+                    let far = shape.far.into_iter().map(|far| (mesh(far.mesh), far.from));
+                    Shape {
+                        forms: iter::once((mesh(shape.mesh), 0.0)).chain(far).collect(),
+                        material: shape.material,
+                    }
+                })
                 .collect(),
             ground: map
                 .ground
@@ -961,6 +996,14 @@ pub(crate) mod tests {
         }
     }
 
+    /// Returns a round shape with this material.
+    fn ball(material: usize) -> Shape {
+        Shape {
+            forms: vec![(Sphere::new(0.5).mesh().uv(48, 24), 0.0)],
+            material,
+        }
+    }
+
     impl Land {
         /// Returns a map of round shapes, each with its middle and its size in meters.
         ///
@@ -976,7 +1019,7 @@ pub(crate) mod tests {
             let ready = Ready {
                 images: Vec::new(),
                 materials: vec![surface()],
-                shapes: vec![(Sphere::new(0.5).mesh().uv(48, 24), 0)],
+                shapes: vec![ball(0)],
                 copies: copies.collect(),
                 ground: None,
                 low: Vec3::splat(-10.0),
@@ -1015,7 +1058,7 @@ pub(crate) mod tests {
                     kind: lycan_map::Kind::Water(Box::new(water::tests::green())),
                     ..surface()
                 });
-                ready.shapes.push((ready.shapes[0].0.clone(), 1));
+                ready.shapes.push(ball(1));
                 ready.copies[1].0 = 1;
             })
         }

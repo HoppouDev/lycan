@@ -15,7 +15,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
 | `water.rs` | Reads the values of the shader for water |
 | `ground.rs` | Reads the painted ground, and gives it fewer triangles |
-| `pieces.rs` | Takes merged meshes apart, finds copies among their pieces, and splits large shapes |
+| `pieces.rs` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut.rs` | Cuts meshes at the edge of the area where one can walk |
 
 ## Rules

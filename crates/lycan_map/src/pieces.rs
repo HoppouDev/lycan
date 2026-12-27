@@ -4,9 +4,11 @@
 //! it lies takes far less memory, and only small pieces can be left out when they are hidden.
 
 use std::collections::HashMap;
+use std::iter;
 
 use glam::{Affine3A, DAffine3, DMat3, DQuat, DVec3, Vec2, Vec3};
 
+use crate::Far;
 use crate::cut::{Area, Side};
 use crate::model::Mesh;
 
@@ -22,6 +24,12 @@ const ERROR: f64 = 0.05;
 const SQUEEZE: f64 = 0.003;
 /// Is how many different pieces with the same texture places are compared with another one.
 const MOST_ALIKE: usize = 8;
+/// Is from how many inches on half of the layers of fuzz are enough.
+///
+/// They are 1 cm apart, which is less than a pixel from 17 m on when the view is 1412 pixels high.
+const THINNER: f32 = 670.0;
+/// Is the least layers of fuzz, because rocks show through fewer where they reach into it.
+const LEAST_LAYERS: usize = 8;
 
 /// Is a mesh with all places where it stands.
 #[derive(Clone, Debug, Default)]
@@ -182,6 +190,38 @@ fn take_apart(mesh: &Mesh) -> Vec<(Mesh, Vec<Affine3A>)> {
     found
 }
 
+/// Returns meshes with half and a quarter of the layers of fuzz.
+///
+/// Corners have as red how far outside their layer is.
+pub(crate) fn thinner(mesh: &Mesh) -> Vec<Far> {
+    if mesh.colors.is_empty() {
+        return Vec::new();
+    }
+    let layer = |corner: u32| (mesh.colors[corner as usize].x * 255.0).round() as u32;
+    let triangles = mesh.indices.as_chunks::<3>().0;
+    let mut layers: Vec<u32> = triangles.iter().map(|corners| layer(corners[0])).collect();
+    layers.sort_unstable();
+    layers.dedup();
+    let counts = iter::successors(Some(layers.len() / 2), |count| Some(count / 2));
+    let counts = counts.take_while(|count| *count >= LEAST_LAYERS);
+    let from = iter::successors(Some(THINNER), |from| Some(from * 2.0));
+    let less = |count: usize| {
+        // The innermost and the outermost layer always stay.
+        let kept: Vec<u32> = (0..count)
+            .map(|i| layers[i * (layers.len() - 1) / (count - 1)])
+            .collect();
+        let triangles = triangles
+            .iter()
+            .filter(|corners| kept.contains(&layer(corners[0])));
+        mesh.part(triangles.flatten().copied())
+    };
+    let meshes = counts.map(less);
+    meshes
+        .zip(from)
+        .map(|(mesh, from)| Far { mesh, from })
+        .collect()
+}
+
 /// Is a piece that others are compared with.
 struct Piece {
     points: Points,
@@ -311,7 +351,7 @@ fn fit(from: &Points, to: &Points) -> Option<Affine3A> {
 pub(crate) mod tests {
     use std::f32::consts::TAU;
 
-    use glam::Quat;
+    use glam::{Quat, Vec4};
 
     use super::*;
 
@@ -403,6 +443,28 @@ pub(crate) mod tests {
                 "{corner}"
             );
         }
+    }
+
+    #[test]
+    fn fuzz_has_fewer_layers_far_away() {
+        let mut fuzz = Mesh::default();
+        for i in 0..32_u8 {
+            let mut layer = tube(4, 1.0, 1.0 + f32::from(i));
+            layer.colors = vec![Vec4::splat(f32::from(i) / 31.0); layer.positions.len()];
+            fuzz.append(&layer);
+        }
+        let far = thinner(&fuzz);
+        let sizes: Vec<_> = far
+            .iter()
+            .map(|far| (far.mesh.len() / 8, far.from))
+            .collect();
+        assert_eq!(sizes, [(16, THINNER), (8, 2.0 * THINNER)]);
+        for far in far {
+            let reds = || far.mesh.colors.iter().map(|color| color.x);
+            assert_eq!(reds().fold(1.0, f32::min), 0.0);
+            assert_eq!(reds().fold(0.0, f32::max), 1.0);
+        }
+        assert_eq!(thinner(&tube(4, 1.0, 1.0)), []);
     }
 
     #[test]
