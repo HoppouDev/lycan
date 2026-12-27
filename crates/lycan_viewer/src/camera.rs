@@ -17,6 +17,7 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::view::NoIndirectDrawing;
 use bevy::window::RequestRedraw;
 
+use crate::map;
 use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
 use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
@@ -562,7 +563,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         },
         ..default()
     };
-    world.spawn((
+    let view = world.spawn((
         View,
         camera(picture, -1, None),
         Transform::default(),
@@ -573,6 +574,11 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         Halved::default(),
         Fxaa::default(),
     ));
+    let view = view.id();
+    world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
+        map::add_camera(&mut world.commands(), &mut images, view, -3);
+    });
+    world.flush();
 }
 
 /// Returns the point under the mouse as the camera sees it, at the depth of the voxels there or of
@@ -887,12 +893,15 @@ pub(crate) fn rest(
     let is_paced = is_new && rest.frame == 0 && !motion.is_calm;
     let is_slow = is_paced && pace.is_slow(time.delta_secs());
     let half = seen.size.map(|side| side.div_ceil(2));
-    let was_halved = halved.0.is_some();
-    halved.set_if_neq(Halved(is_slow.then_some(half)));
+    let was_halved = halved.now.is_some();
+    let next = is_slow.then_some(half);
+    let is_resized = halved.now != next;
+    halved.set_if_neq(Halved { next, ..*halved });
     // A halved frame can't be averaged with others, and neither can people who move.
-    let is_different = is_new || is_stirred || was_halved;
+    let is_different = is_new || is_stirred || was_halved || is_resized;
     let left = rest.go_on(is_different || motion.next.is_some());
     let needs_voxels = left + rest.frame > STILL;
+    rest.needs_map = is_different || needs_voxels;
     let is_active = is_different || needs_voxels || motion.next.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;

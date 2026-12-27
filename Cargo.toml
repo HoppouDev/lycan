@@ -40,6 +40,7 @@ icu_normalizer = "2.4.0"
 # Knows the time zone of the computer, which the standard library does not.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 lycan = { path = "crates/lycan" }
+lycan_map = { path = "crates/lycan_map" }
 lycan_recording = { path = "crates/lycan_recording" }
 lycan_window = { path = "crates/lycan_window" }
 # The data files of a map are packed with it.

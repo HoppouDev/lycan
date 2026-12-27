@@ -19,14 +19,16 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 pub(crate) use self::layer::Rest;
 pub use self::voxels::Look;
 pub(crate) use self::voxels::Rays;
+use crate::map::{Backdrop, MapView};
 use crate::volume::Textures;
-
-/// Has the names of all passes, by which their times can be found.
-pub(crate) const PASSES: [&str; 4] = ["coarse", "layer", "voxels", "average"];
 
 /// Has half of the size of a camera's image while it draws at half of the resolution.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Halved(pub(crate) Option<UVec2>);
+pub(crate) struct Halved {
+    pub(crate) now: Option<UVec2>,
+    /// Is for the next frame, because the camera of the map needs another size at the same time.
+    pub(crate) next: Option<UVec2>,
+}
 
 impl SyncComponent<RenderApp> for Halved {
     type Target = MainPassResolutionOverride;
@@ -38,7 +40,7 @@ impl ExtractComponent<RenderApp> for Halved {
     type Out = MainPassResolutionOverride;
 
     fn extract_component(halved: QueryItem<'_, '_, Self::QueryData>) -> Option<Self::Out> {
-        halved.0.map(MainPassResolutionOverride)
+        halved.now.map(MainPassResolutionOverride)
     }
 }
 
@@ -50,11 +52,14 @@ impl Plugin for PassesPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "voxels.wesl");
         bevy::asset::embedded_asset!(app, "average.wesl");
+        bevy::asset::embedded_asset!(app, "ground.wesl");
         app.add_plugins((
             ExtractComponentPlugin::<Rays>::default(),
             ExtractComponentPlugin::<Look>::default(),
             ExtractComponentPlugin::<Halved>::default(),
             ExtractComponentPlugin::<Rest>::default(),
+            ExtractComponentPlugin::<Backdrop>::default(),
+            ExtractComponentPlugin::<MapView>::default(),
             ExtractResourcePlugin::<Textures>::default(),
             UniformComponentPlugin::<Rays>::default(),
         ));

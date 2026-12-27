@@ -15,11 +15,11 @@ use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
 
 use crate::camera::{EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE, Stir, View};
+use crate::map::Land;
 use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
 pub use crate::render::Look;
-use crate::render::PASSES;
 use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::viewer::Open;
@@ -80,7 +80,10 @@ impl Scene {
         let map = main_map(&recording);
         let source = Source::Map(PathBuf::new(), Arc::new(recording), map);
         world.write_message(Open(source));
-        while !stage.world().contains_resource::<Built>() {
+        // Without a map there is nothing to wait for but the voxels.
+        while !stage.world().contains_resource::<Built>()
+            || stage.world().resource::<Land>().is_reading()
+        {
             stage.update();
         }
         let world = stage.world();
@@ -212,9 +215,9 @@ impl Scene {
     fn count(&mut self) {
         let seen = std::mem::replace(&mut self.seen, Instant::now());
         let is_ours = |diagnostic: &&Diagnostic| {
-            let mut parts = diagnostic.path().components().skip(1);
-            parts.next().is_some_and(|name| PASSES.contains(&name))
-                && parts.next() == Some("elapsed_gpu")
+            // Parts of a pass have longer paths, and are in its time already.
+            let parts: Vec<&str> = diagnostic.path().components().collect();
+            matches!(parts[..], [_, _, "elapsed_gpu"])
         };
         let store = self.stage.world().resource::<DiagnosticsStore>();
         let ours = store.iter().filter(is_ours);

@@ -4197,6 +4197,7 @@ dependencies = [
  "icu_normalizer",
  "jiff",
  "lycan",
+ "lycan_map",
  "lycan_recording",
  "lycan_window",
  "rayon",

@@ -1,0 +1,703 @@
+//! Shows the map of the game, which has a camera and a picture of its own.
+//!
+//! The map stands still, so its picture is kept together with that of the voxels in `render/layer.rs`.
+
+use std::f32::consts::FRAC_PI_2;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilitySystems};
+use bevy::camera::{
+    CameraProjection, CameraUpdateSystems, Hdr, ImageRenderTarget, RenderTarget, SubCameraView,
+};
+use bevy::core_pipeline::prepass::DepthPrepass;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::image::{
+    ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
+};
+use bevy::light::CascadeShadowConfigBuilder;
+use bevy::light::cluster::ClusterConfig;
+use bevy::math::Vec3A;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::pbr::{ExtendedMaterial, MaterialExtension};
+use bevy::prelude::*;
+use bevy::render::RenderApp;
+use bevy::render::camera::TemporalJitter;
+use bevy::render::extract_component::ExtractComponent;
+use bevy::render::occlusion_culling::OcclusionCulling;
+use bevy::render::render_resource::{
+    AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat, TextureUsages,
+};
+use bevy::shader::ShaderRef;
+
+use crate::camera::SUN;
+use crate::recording::Opened;
+use crate::render::{Halved, Rest};
+use crate::stage::Wake;
+use crate::words::METERS;
+
+/// Keeps the map apart from everything that the other cameras draw.
+const MAP_LAYER: usize = 2;
+/// Is how many textures the shader of the ground has room for.
+const LAYERS: usize = 8;
+/// Is how far away the map can be seen in meters, which is much more than its size.
+const FAR: f32 = 10_000.0;
+/// Is the largest picture for which Bevy can tell what is hidden.
+const LARGEST: u32 = 4096;
+/// Is how far shadows reach in meters.
+const SHADOWS: f32 = 1200.0;
+/// Is how far sharper shadows reach in meters.
+const NEAR_SHADOWS: f32 = 60.0;
+/// Is how many frames after a map came its picture may still miss something.
+const FRESH: u32 = 3;
+
+/// Is the material of the painted ground.
+type Painted = ExtendedMaterial<StandardMaterial, Layers>;
+
+/// Are the textures of the ground, and which of them is where.
+#[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
+struct Layers {
+    #[uniform(100)]
+    repeats: Repeats,
+    #[texture(101, sample_type = "u_int")]
+    cover: Handle<Image>,
+    #[sampler(102)]
+    #[texture(103)]
+    layer_0: Handle<Image>,
+    #[texture(104)]
+    layer_1: Handle<Image>,
+    #[texture(105)]
+    layer_2: Handle<Image>,
+    #[texture(106)]
+    layer_3: Handle<Image>,
+    #[texture(107)]
+    layer_4: Handle<Image>,
+    #[texture(108)]
+    layer_5: Handle<Image>,
+    #[texture(109)]
+    layer_6: Handle<Image>,
+    #[texture(110)]
+    layer_7: Handle<Image>,
+}
+
+/// Is how often each texture repeats, in the form that shaders need.
+#[derive(Clone, Copy, Debug, ShaderType)]
+struct Repeats {
+    all: [Vec4; LAYERS / 4],
+}
+
+impl MaterialExtension for Layers {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://lycan_viewer/render/ground.wesl".into()
+    }
+}
+
+/// Adds everything that shows maps.
+#[derive(Debug)]
+pub(crate) struct MapPlugin;
+
+impl Plugin for MapPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(MaterialPlugin::<Painted>::default())
+            .init_resource::<Land>()
+            .add_systems(Startup, prepare)
+            .add_systems(Update, (open, receive).chain())
+            // The camera of a new picture only exists after everything else.
+            .add_systems(
+                PostUpdate,
+                aim.before(CameraUpdateSystems)
+                    .before(VisibilitySystems::VisibilityPropagate),
+            );
+    }
+}
+
+/// Is the map that is shown.
+#[derive(Debug, Default, Resource)]
+pub(crate) struct Land {
+    /// Is the name of the map, also while it is read or missing.
+    name: String,
+    /// Is only there while the map is read, and is never locked for long.
+    news: Option<Mutex<Receiver<Option<Box<Ready>>>>>,
+    /// Has all entities of the map.
+    root: Option<Entity>,
+    /// Has those that would only be in the way of a camera that looks at the map from outside.
+    outside: Option<Entity>,
+    /// Is where one can walk in meters.
+    low: Vec3,
+    high: Vec3,
+    /// Counts what the picture of the map depends on, and is 0 without a map.
+    version: u32,
+    /// Is how many more frames it counts up, because not everything arrives at once.
+    fresh: u32,
+}
+
+impl Land {
+    /// Returns whether the map is not there yet.
+    pub(crate) fn is_reading(&self) -> bool {
+        self.news.is_some()
+    }
+}
+
+/// Is the camera that draws the map for its parent.
+#[derive(Clone, Component, Copy, Debug, Default, ExtractComponent)]
+#[extract_app(RenderApp)]
+pub(crate) struct MapView {
+    /// Is the projection of the parent.
+    clip: Mat4,
+}
+
+/// Names the camera that draws the map for a view.
+#[derive(Clone, Component, Copy, Debug, ExtractComponent)]
+#[extract_app(RenderApp)]
+pub(crate) struct Backdrop {
+    pub(crate) camera: Entity,
+    /// Changes whenever the map looks different, and is 0 without one.
+    pub(crate) version: u32,
+}
+
+/// Is a copy of a projection, with which two cameras see exactly the same.
+#[derive(Clone, Debug)]
+struct Copied(Mat4);
+
+impl CameraProjection for Copied {
+    fn get_clip_from_view(&self) -> Mat4 {
+        self.0
+    }
+
+    fn get_clip_from_view_for_sub(&self, _: &SubCameraView) -> Mat4 {
+        self.0
+    }
+
+    fn update(&mut self, _: f32, _: f32) {}
+
+    fn far(&self) -> f32 {
+        FAR
+    }
+
+    fn get_frustum_corners(&self, z_near: f32, z_far: f32) -> [Vec3A; 8] {
+        let corner = |x: f32, y: f32, z: f32| {
+            let away = self.0.z_axis.w * z + self.0.w_axis.w;
+            let at = vec2(x, y) * away - self.0.z_axis.xy() * z - self.0.w_axis.xy();
+            Vec3A::new(at.x / self.0.x_axis.x, at.y / self.0.y_axis.y, z)
+        };
+        let corners =
+            |z| [(1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(x, y)| corner(x, y, z));
+        let ([a, b, c, d], [e, f, g, h]) = (corners(z_near), corners(z_far));
+        [a, b, c, d, e, f, g, h]
+    }
+}
+
+/// Is a map in the form that Bevy needs, which a thread prepares.
+#[derive(Debug)]
+struct Ready {
+    images: Vec<Image>,
+    /// Has the number of the texture of each material.
+    materials: Vec<(StandardMaterial, Option<usize>)>,
+    shapes: Vec<(Mesh, usize)>,
+    /// Has the number of the shape of each copy.
+    copies: Vec<(usize, Transform, bool)>,
+    ground: Option<Ground>,
+    low: Vec3,
+    high: Vec3,
+}
+
+#[derive(Debug)]
+struct Ground {
+    tiles: Vec<Mesh>,
+    cover: Image,
+    /// Are the numbers of the textures.
+    layers: [usize; LAYERS],
+    repeats: Repeats,
+}
+
+/// Creates the light for the map, which no figure gets.
+fn prepare(mut commands: Commands) {
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 5000.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            first_cascade_far_bound: NEAR_SHADOWS,
+            maximum_distance: SHADOWS,
+            ..default()
+        }
+        .build(),
+        Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
+        RenderLayers::layer(MAP_LAYER),
+    ));
+}
+
+/// Adds a camera for the map to one that draws everything else.
+///
+/// `order` has to be lower than that of the other one.
+pub(crate) fn add_camera(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    view: Entity,
+    order: isize,
+) {
+    // Nobody looks at this picture, because the pass for voxels takes what comes before it.
+    // Bevy would draw nothing without it.
+    let picture = images.add(empty_picture(UVec2::ONE));
+    let camera = commands
+        .spawn((
+            Camera3d {
+                depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
+                    | TextureUsages::TEXTURE_BINDING)
+                    .into(),
+                ..default()
+            },
+            Camera {
+                order,
+                is_active: false,
+                clear_color: Color::NONE.into(),
+                ..default()
+            },
+            RenderTarget::Image(picture.into()),
+            Projection::custom(Copied(Mat4::IDENTITY)),
+            MapView::default(),
+            (Hdr, Msaa::Off, DepthPrepass, OcclusionCulling),
+            // The colors have to stay as they are until the voxels are in front of them.
+            (Tonemapping::None, DebandDither::Disabled),
+            ClusterConfig::Single,
+            TemporalJitter::default(),
+            AmbientLight {
+                brightness: 900.0,
+                ..default()
+            },
+            RenderLayers::layer(MAP_LAYER),
+            ChildOf(view),
+        ))
+        .id();
+    commands
+        .entity(view)
+        .insert(Backdrop { camera, version: 0 });
+}
+
+/// Returns a picture without any pixels in memory.
+fn empty_picture(size: UVec2) -> Image {
+    let mut picture = Image::new_target_texture(size.x, size.y, TextureFormat::R8Unorm, None);
+    picture.data = None;
+    picture.copy_on_resize = false;
+    picture
+}
+
+/// Starts to read the map of a recording, unless it is there already.
+fn open(
+    mut commands: Commands,
+    mut land: ResMut<Land>,
+    opened: Option<Res<Opened>>,
+    wake: Option<Res<Wake>>,
+) {
+    let Some(opened) = opened.filter(|opened| opened.is_changed()) else {
+        return;
+    };
+    let name = opened.recording.maps().get(opened.map as usize);
+    let name = name.map_or("", String::as_str);
+    if land.name == name {
+        return;
+    }
+    if let Some(root) = land.root {
+        commands.entity(root).despawn();
+    }
+    let (sender, news) = mpsc::channel();
+    *land = Land {
+        name: name.to_owned(),
+        news: Some(Mutex::new(news)),
+        ..default()
+    };
+    let (name, wake) = (name.to_owned(), wake.map(|wake| wake.clone()));
+    thread::spawn(move || {
+        // Nobody waits any more when another map was opened meanwhile.
+        let _ = sender.send(read(&name).map(Box::new));
+        if let Some(Wake(wake)) = wake {
+            wake();
+        }
+    });
+}
+
+/// Reads a map, or returns nothing when it is not on this computer.
+fn read(name: &str) -> Option<Ready> {
+    match lycan_map::Map::open(name) {
+        Ok(Some(map)) => {
+            for problem in &map.problems {
+                warn!("A part of the map {name} is missing: {problem}");
+            }
+            Some(Ready::new(map))
+        }
+        Ok(None) => None,
+        Err(e) => {
+            warn!("Can't read the map {name}: {e}");
+            None
+        }
+    }
+}
+
+/// Puts a map into the world that was read meanwhile.
+fn receive(
+    mut commands: Commands,
+    mut land: ResMut<Land>,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut painted: ResMut<Assets<Painted>>,
+) {
+    let land = land.bypass_change_detection();
+    if land.fresh > 0 {
+        (land.fresh, land.version) = (land.fresh - 1, land.version + 1);
+    }
+    let Some(news) = &mut land.news else {
+        return;
+    };
+    let news = news.get_mut().unwrap_or_else(PoisonError::into_inner);
+    let ready = match news.try_recv() {
+        Err(TryRecvError::Empty) => return,
+        // A map that could not be read has the same effect as a missing one.
+        Err(TryRecvError::Disconnected) => None,
+        Ok(ready) => ready,
+    };
+    land.news = None;
+    let Some(ready) = ready else {
+        return;
+    };
+    let turn = Quat::from_rotation_x(-FRAC_PI_2);
+    let place = Transform::from_rotation(turn).with_scale(Vec3::splat(METERS));
+    let root = commands.spawn((place, Visibility::default())).id();
+    let outside = commands
+        .spawn((Transform::default(), Visibility::Hidden, ChildOf(root)))
+        .id();
+    let images_: Vec<_> = ready
+        .images
+        .into_iter()
+        .map(|image| images.add(image))
+        .collect();
+    let materials: Vec<_> = ready
+        .materials
+        .into_iter()
+        .map(|(material, texture)| {
+            materials.add(StandardMaterial {
+                base_color_texture: texture.map(|texture| images_[texture].clone()),
+                ..material
+            })
+        })
+        .collect();
+    let shapes: Vec<_> = ready
+        .shapes
+        .into_iter()
+        .map(|(mesh, material)| {
+            (
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(materials[material].clone()),
+            )
+        })
+        .collect();
+    let copies: Vec<_> = ready
+        .copies
+        .into_iter()
+        .map(|(shape, place, is_outside)| {
+            let parent = if is_outside { outside } else { root };
+            (
+                shapes[shape].clone(),
+                place,
+                NoCpuCulling,
+                RenderLayers::layer(MAP_LAYER),
+                ChildOf(parent),
+            )
+        })
+        .collect();
+    commands.spawn_batch(copies);
+    if let Some(ground) = ready.ground {
+        let layer = |i: usize| images_[ground.layers[i]].clone();
+        let material = painted.add(Painted {
+            base: rough(),
+            extension: Layers {
+                repeats: ground.repeats,
+                cover: images.add(ground.cover),
+                layer_0: layer(0),
+                layer_1: layer(1),
+                layer_2: layer(2),
+                layer_3: layer(3),
+                layer_4: layer(4),
+                layer_5: layer(5),
+                layer_6: layer(6),
+                layer_7: layer(7),
+            },
+        });
+        let tiles: Vec<_> = ground
+            .tiles
+            .into_iter()
+            .map(|tile| {
+                (
+                    Mesh3d(meshes.add(tile)),
+                    MeshMaterial3d(material.clone()),
+                    NoCpuCulling,
+                    RenderLayers::layer(MAP_LAYER),
+                    ChildOf(root),
+                )
+            })
+            .collect();
+        commands.spawn_batch(tiles);
+    }
+    (land.low, land.high) = (ready.low, ready.high);
+    (land.root, land.outside) = (Some(root), Some(outside));
+    (land.version, land.fresh) = (1, FRESH);
+}
+
+/// Lets each camera for the map see the same as its parent.
+fn aim(
+    land: Res<Land>,
+    mut images: ResMut<Assets<Image>>,
+    mut views: Query<(
+        &Camera,
+        &Projection,
+        &Transform,
+        &RenderTarget,
+        Option<&mut Halved>,
+        &mut Backdrop,
+    )>,
+    mut cameras: Query<
+        (
+            Entity,
+            &ChildOf,
+            &mut MapView,
+            &mut Projection,
+            &RenderTarget,
+            Has<OcclusionCulling>,
+        ),
+        Without<Backdrop>,
+    >,
+    mut visibilities: Query<&mut Visibility>,
+    mut commands: Commands,
+) {
+    for (entity, ChildOf(view), mut map, mut projection, picture, is_culled) in &mut cameras {
+        let Ok((camera, seen, place, target, halved, mut backdrop)) = views.get_mut(*view) else {
+            continue;
+        };
+        if backdrop.version != land.version {
+            backdrop.version = land.version;
+        }
+        let (RenderTarget::Image(target), RenderTarget::Image(picture)) = (target, picture) else {
+            continue;
+        };
+        let Some(full) = images.get(&target.handle).map(Image::size) else {
+            continue;
+        };
+        let mut seen = seen.clone();
+        let logical = full.as_vec2() / target.scale_factor;
+        seen.update(logical.x, logical.y);
+        let clip = match &camera.sub_camera_view {
+            Some(part) => seen.get_clip_from_view_for_sub(part),
+            None => seen.get_clip_from_view(),
+        };
+        let halved = halved.and_then(|mut halved| {
+            if halved.now != halved.next {
+                halved.now = halved.next;
+            }
+            halved.now
+        });
+        let size = halved.unwrap_or(full);
+        let is_resized = resize(&mut images, picture, size);
+        if is_resized || map.clip != clip {
+            map.clip = clip;
+            *projection = Projection::custom(Copied(clip));
+        }
+        let is_large = size.max_element() > LARGEST;
+        if is_large && is_culled {
+            commands.entity(entity).remove::<OcclusionCulling>();
+        }
+        // The map from above has no place for a camera to be in.
+        let is_inside = clip.w_axis.w == 0.0
+            && place.translation.cmpge(land.low).all()
+            && place.translation.cmple(land.high).all();
+        // shortcut: all views share this, until two of them look from different places at once.
+        let outside = land.outside.filter(|_| camera.is_active);
+        if let Some(mut outside) = outside.and_then(|entity| visibilities.get_mut(entity).ok()) {
+            outside.set_if_neq(match is_inside {
+                true => Visibility::Inherited,
+                false => Visibility::Hidden,
+            });
+        }
+    }
+}
+
+/// Gives a picture another size, and returns whether that changed anything.
+fn resize(images: &mut Assets<Image>, picture: &ImageRenderTarget, size: UVec2) -> bool {
+    if images.get(&picture.handle).map(Image::size) == Some(size) {
+        return false;
+    }
+    if let Some(mut picture) = images.get_mut(&picture.handle) {
+        picture.resize(size.to_extents());
+    }
+    true
+}
+
+/// Draws maps only for views that need a new picture of them.
+pub(crate) fn rest(
+    views: Query<(&Camera, &Rest), Without<MapView>>,
+    mut cameras: Query<(&ChildOf, &mut Camera), With<MapView>>,
+    land: Res<Land>,
+) {
+    for (ChildOf(view), mut camera) in &mut cameras {
+        let is_needed = |(view, rest): (&Camera, &Rest)| view.is_active && rest.needs_map;
+        let is_active = land.version > 0 && views.get(*view).is_ok_and(is_needed);
+        if camera.is_active != is_active {
+            camera.is_active = is_active;
+        }
+    }
+}
+
+/// Returns a material that does not shine, like almost everything outdoors.
+fn rough() -> StandardMaterial {
+    StandardMaterial {
+        perceptual_roughness: 1.0,
+        reflectance: 0.1,
+        ..default()
+    }
+}
+
+impl Ready {
+    fn new(map: lycan_map::Map) -> Self {
+        let materials = map.materials.iter().map(|material| {
+            let [red, green, blue, cover] = material.color;
+            let alpha_mode = match material.cutout {
+                Some(least) => AlphaMode::Mask(least),
+                None if cover < 1.0 => AlphaMode::Blend,
+                None => AlphaMode::Opaque,
+            };
+            let looks = StandardMaterial {
+                base_color: Color::linear_rgba(red, green, blue, cover),
+                alpha_mode,
+                double_sided: material.is_two_sided,
+                cull_mode: match material.is_two_sided {
+                    true => None,
+                    false => rough().cull_mode,
+                },
+                ..rough()
+            };
+            (looks, material.texture)
+        });
+        let copies = map.copies.iter().map(|copy| {
+            let place = Transform {
+                translation: Vec3::from_array(copy.place.to_array()),
+                rotation: Quat::from_array(copy.turn.to_array()),
+                scale: Vec3::from_array(copy.scale.to_array()),
+            };
+            (copy.shape, place, copy.is_outside)
+        });
+        // The lowest place becomes the one farthest to the south.
+        let [low, high] = [map.area.low, map.area.high];
+        Ready {
+            materials: materials.collect(),
+            copies: copies.collect(),
+            low: vec3(low.x, low.z, -high.y) * METERS,
+            high: vec3(high.x, high.z, -low.y) * METERS,
+            images: map.textures.into_iter().map(image).collect(),
+            shapes: map
+                .shapes
+                .into_iter()
+                .map(|shape| (mesh(shape.mesh), shape.material))
+                .collect(),
+            ground: map
+                .ground
+                .filter(|ground| !ground.layers.is_empty())
+                .map(Ground::new),
+        }
+    }
+}
+
+impl Ground {
+    fn new(ground: lycan_map::Ground) -> Self {
+        // shortcut: more textures than the shader knows look like the last one, until a map has them.
+        let layer = |i: usize| ground.layers[i.min(ground.layers.len() - 1)];
+        let mut repeats = [Vec4::ONE; LAYERS / 4];
+        for i in 0..LAYERS {
+            repeats[i / 4][i % 4] = layer(i).repeats;
+        }
+        let cover = ground.cover.iter().flat_map(|cover| cover.to_le_bytes());
+        Ground {
+            layers: std::array::from_fn(|i| layer(i).texture),
+            repeats: Repeats { all: repeats },
+            cover: Image::new(
+                UVec2::splat(ground.side).to_extents(),
+                TextureDimension::D2,
+                cover.collect(),
+                TextureFormat::R32Uint,
+                RenderAssetUsages::RENDER_WORLD,
+            ),
+            tiles: ground.tiles.into_iter().map(mesh).collect(),
+        }
+    }
+}
+
+/// Returns a texture for Bevy, which repeats and stays sharp at flat angles.
+fn image(texture: lycan_map::Texture) -> Image {
+    let [width, height] = texture.size;
+    let format = match texture.format {
+        lycan_map::Format::Bc1 => TextureFormat::Bc1RgbaUnormSrgb,
+        lycan_map::Format::Bc3 => TextureFormat::Bc3RgbaUnormSrgb,
+        lycan_map::Format::Bc7 => TextureFormat::Bc7RgbaUnormSrgb,
+        lycan_map::Format::Rgba8 => TextureFormat::Rgba8UnormSrgb,
+    };
+    let size = Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let mut image = Image::new_uninit(
+        size,
+        TextureDimension::D2,
+        format,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.data = Some(texture.data);
+    image.texture_descriptor.mip_level_count = texture.levels;
+    let repeat = ImageAddressMode::Repeat;
+    let linear = ImageFilterMode::Linear;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: repeat,
+        address_mode_v: repeat,
+        mag_filter: linear,
+        min_filter: linear,
+        mipmap_filter: linear,
+        anisotropy_clamp: 4,
+        ..default()
+    });
+    image
+}
+
+/// Returns a mesh for Bevy.
+fn mesh(from: lycan_map::Mesh) -> Mesh {
+    let places: Vec<[f32; 3]> = from
+        .positions
+        .iter()
+        .map(|place| place.to_array())
+        .collect();
+    let normals: Vec<[f32; 3]> = from
+        .normals
+        .iter()
+        .map(|normal| normal.to_array())
+        .collect();
+    let uvs: Vec<[f32; 2]> = from.uvs.iter().map(|uv| uv.to_array()).collect();
+    let indices = match from.positions.len() <= usize::from(u16::MAX) {
+        true => Indices::U16(from.indices.iter().map(|index| *index as u16).collect()),
+        false => Indices::U32(from.indices),
+    };
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_indices(indices);
+    if from.colors.is_empty() {
+        return mesh;
+    }
+    let colors: Vec<[f32; 4]> = from.colors.iter().map(|color| color.to_array()).collect();
+    mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+}

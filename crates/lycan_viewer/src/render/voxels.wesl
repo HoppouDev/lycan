@@ -32,6 +32,8 @@ struct Rays {
     step: f32,
     /// Is the time for a cubic meter at the level 0, and how often it doubles until the level 1.
     scale: vec2<f32>,
+    /// Is how far the fog goes on in the ground in meters, because time is counted at the feet.
+    deep: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -43,6 +45,9 @@ struct Rays {
 @group(0) @binding(6) var figures: texture_depth_2d;
 /// Has all colors in a row.
 @group(0) @binding(7) var viridis: texture_2d<f32>;
+/// Is the map in this frame, with a depth of 0 where there is nothing.
+@group(0) @binding(8) var map: texture_2d<f32>;
+@group(0) @binding(9) var map_depth: texture_depth_2d;
 
 /// Is the picture from the pass before, which has the voxels without people for the last pass.
 @group(1) @binding(0) var layer: texture_2d<f32>;
@@ -78,7 +83,7 @@ const BOUNCE: f32 = 0.5;
 /// Is how far the sky can be hidden by something in meters.
 const SKY_DISTANCE: f32 = 12.0;
 
-/// Is how much of a figure the surface hides.
+/// Is how much of a figure the surface or the map hides.
 const COVER: f32 = 0.6;
 
 struct Ray {
@@ -393,6 +398,33 @@ fn sight_aside(pixel: vec2<f32>) -> Sight {
     return sight((pixel + rays.aside) / view.main_pass_viewport.zw);
 }
 
+/// Is how bright and colorful the map is, so that everything else stands out.
+const MAP_LIGHT: f32 = 0.4;
+const MAP_COLOR: f32 = 0.5;
+
+/// Returns the nearest pixel that the map has.
+fn on_map(pixel: vec2<i32>) -> vec2<i32> {
+    return clamp(pixel, vec2<i32>(0), vec2<i32>(textureDimensions(map_depth)) - 1);
+}
+
+/// Returns the depth of the map at a pixel.
+fn depth_of_map(pixel: vec2<i32>) -> f32 {
+    return textureLoad(map_depth, on_map(pixel), 0);
+}
+
+/// Returns how far away something with this depth is straight ahead, in meters.
+fn distance_of(depth: f32) -> f32 {
+    return select(NOTHING, view.clip_from_view[3][2] / depth, depth > 0.0);
+}
+
+/// Puts light in front of the map.
+fn over_map(light: vec4<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    let color = textureLoad(map, on_map(vec2<i32>(pixel)), 0);
+    let gray = dot(color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let calm = mix(vec3<f32>(gray), color.rgb, MAP_COLOR) * MAP_LIGHT;
+    return light + (1.0 - light.a) * vec4<f32>(calm, color.a);
+}
+
 struct Surface {
     @location(0) color: vec4<f32>,
     @builtin(frag_depth) depth: f32,
@@ -402,11 +434,13 @@ struct Surface {
 @fragment
 fn surface(in: FullscreenVertexOutput) -> Surface {
     let sight = sight_aside(in.position.xy);
-    let start = come_out(sight.ray, sight.start, sight.end);
-    let hit = march(sight.ray, start, sight.end, STEP);
+    let behind = depth_of_map(vec2<i32>(in.position.xy));
+    let end = min(sight.end, distance_of(behind) / sight.away);
+    let start = come_out(sight.ray, sight.start, end);
+    let hit = march(sight.ray, start, end, STEP);
     if hit.at == NOTHING {
         // This counts for the average as well, which makes edges smooth.
-        return Surface(vec4<f32>(0.0), 0.0);
+        return Surface(over_map(vec4<f32>(0.0), in.position.xy), behind);
     }
     let at = refine(sight.ray, hit);
     let place = sight.ray.origin + sight.ray.direction * at;
@@ -444,9 +478,13 @@ fn show_surface(in: FullscreenVertexOutput) -> Surface {
 const SAME_OF_4: f32 = 4.0 / 255.0;
 const SAME_OF_2: f32 = 8.0 / 255.0;
 
+/// Is how much farther the map can be than between the rays around a pixel in meters, before it needs
+/// a ray of its own.
+const SAME_DISTANCE: f32 = 0.1;
+
 /// Returns the fog at a pixel by the rays around it, which are 2 pixels apart, unless they differ too
-/// much.
-fn blend(in: FullscreenVertexOutput, most: f32) -> vec4<f32> {
+/// much. In the picture of the map, those rays are `apart` pixels from each other.
+fn blend(in: FullscreenVertexOutput, most: f32, apart: i32) -> vec4<f32> {
     let pixel = vec2<i32>(in.position.xy);
     let low = pixel >> vec2<u32>(1u);
     let near = textureLoad(layer, low, 0);
@@ -463,6 +501,22 @@ fn blend(in: FullscreenVertexOutput, most: f32) -> vec4<f32> {
         discard;
     }
     let share = select(vec2<f32>(0.0), vec2<f32>(0.5), is_between);
+    // The depth of something flat changes evenly over the picture, unlike its distance.
+    let depths = vec4<f32>(
+        depth_of_map(low * apart),
+        depth_of_map((low + vec2<i32>(1, 0)) * apart),
+        depth_of_map((low + vec2<i32>(0, 1)) * apart),
+        depth_of_map((low + 1) * apart),
+    );
+    let across_low = mix(depths.xz, depths.yw, share.x);
+    let expected = mix(across_low.x, across_low.y, share.y);
+    let here = depth_of_map(pixel * (apart / 2));
+    let is_flat = abs(here - expected) * view.clip_from_view[3][2] <= SAME_DISTANCE * here * expected;
+    // Without any fog around it, there is none in front of something that is nearer.
+    let is_clear = highest.a == 0.0 && here >= min(min(depths.x, depths.y), min(depths.z, depths.w));
+    if !is_flat && !is_clear {
+        discard;
+    }
     return mix(mix(near, right, share.x), mix(below, across, share.x), share.y);
 }
 
@@ -472,13 +526,13 @@ fn blend(in: FullscreenVertexOutput, most: f32) -> vec4<f32> {
 /// them would take as long as those with a ray.
 @fragment
 fn blend_of_4(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return blend(in, SAME_OF_4);
+    return blend(in, SAME_OF_4, 4);
 }
 
 /// Fills the layer where no more rays are needed, and leaves out other pixels.
 @fragment
 fn blend_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return blend(in, SAME_OF_2);
+    return over_map(blend(in, SAME_OF_2, 2), in.position.xy);
 }
 
 /// Returns after which share of a step the rays of this frame look first.
@@ -489,7 +543,8 @@ fn first_share() -> f32 {
 
 /// Returns the fog behind a pixel in this frame of the layer.
 fn glow_aside(pixel: vec2<f32>) -> vec4<f32> {
-    return glow(sight_aside(pixel), first_share(), NOTHING);
+    let distance = distance_of(depth_of_map(vec2<i32>(pixel)));
+    return glow(sight_aside(pixel), first_share(), distance + rays.deep);
 }
 
 /// Draws the fog for every fourth pixel in both directions.
@@ -507,18 +562,27 @@ fn fog_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
 /// Draws the fog into the layer, where it is not filled yet.
 @fragment
 fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return glow_aside(in.position.xy);
+    return over_map(glow_aside(in.position.xy), in.position.xy);
 }
 
-/// Shows the fog, which ends where a figure is.
+/// Keeps the depth of the map for the last pass, which also draws when the map does not.
 @fragment
-fn show_fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+fn keep_depth(in: FullscreenVertexOutput) -> @builtin(frag_depth) f32 {
+    return depth_of_map(vec2<i32>(in.position.xy));
+}
+
+/// Shows the fog and the map, which end where a figure is.
+@fragment
+fn show_fog(in: FullscreenVertexOutput) -> Surface {
     let pixel = vec2<i32>(in.position.xy);
     let depth = textureLoad(figures, pixel, 0);
-    if depth > 0.0 {
-        return glow(sight(in.uv), 0.5, view.clip_from_view[3][2] / depth);
+    let behind = textureLoad(layer_depth, pixel, 0);
+    if depth > 0.0 && depth >= behind {
+        return Surface(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
     }
-    return textureLoad(layer, pixel, 0);
+    // Someone behind the map shines through, or nobody would know that they are there.
+    let cover = select(1.0, COVER, depth > 0.0);
+    return Surface(textureLoad(layer, pixel, 0) * cover, behind);
 }
 
 /// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.
@@ -592,7 +656,7 @@ fn flat(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Nothing is left of a column without any time, whose logarithm would be infinite.
     let level = log2(max(seconds, 1e-9) / rays.scale.x) / rays.scale.y;
     let cover = saturate((level - rays.least) / EDGE);
-    return vec4<f32>(color_of(level), 1.0) * cover;
+    return over_map(vec4<f32>(color_of(level), 1.0) * cover, in.position.xy);
 }
 
 /// Shows the columns behind figures, who stand on them like on a map.

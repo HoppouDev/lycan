@@ -20,6 +20,7 @@ mod diary;
 mod interface;
 mod keys;
 mod live;
+mod map;
 mod now;
 mod parts;
 mod people;

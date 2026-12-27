@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::colors::Rgb;
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::camera_controller::pan_orbit_camera::controller::MinimalPanOrbitCameraPlugin;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;
@@ -11,6 +12,7 @@ use lycan::session::Session;
 use lycan_recording::format::RECORDINGS;
 
 use crate::camera::{self, Click, Motion, Move, Pilot, Room, SUN, Stir, Touch, View};
+use crate::map::{self, MapPlugin};
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
@@ -61,7 +63,7 @@ pub(crate) fn first() -> Option<Source> {
 
 impl Plugin for ViewerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MinimalPanOrbitCameraPlugin, PassesPlugin))
+        app.add_plugins((MinimalPanOrbitCameraPlugin, PassesPlugin, MapPlugin))
             .init_resource::<Status>()
             .init_resource::<Settings>()
             .init_resource::<Playback>()
@@ -113,9 +115,10 @@ impl Plugin for ViewerPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (picture::go_on, camera::rest)
+                (picture::go_on, camera::rest, map::rest)
                     .chain()
-                    .after(TransformSystems::Propagate),
+                    .after(TransformSystems::Propagate)
+                    .before(VisibilitySystems::CheckVisibility),
             );
         match &self.source {
             Some(source) => {
@@ -293,6 +296,7 @@ fn show_voxels(
         least: level(settings.least),
         sun: SUN.normalize(),
         fog: FOG,
+        deep: settings.reach as f32 * shape.voxel,
         ..shape
     };
 }

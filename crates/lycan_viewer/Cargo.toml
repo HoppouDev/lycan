@@ -17,6 +17,7 @@ half.workspace = true
 icu_normalizer.workspace = true
 jiff.workspace = true
 lycan.workspace = true
+lycan_map.workspace = true
 lycan_recording.workspace = true
 lycan_window.workspace = true
 rayon.workspace = true

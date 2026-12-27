@@ -1,5 +1,6 @@
 //! Cuts meshes at the walls and the top of a box.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use glam::{Vec3, Vec4};
@@ -67,7 +68,7 @@ impl Area {
 
     /// Cuts a mesh into what is inside and what is not.
     ///
-    /// Solid shapes get a lid where the top cuts them, because one could look into them there.
+    /// Solid shapes get a lid where they are cut, because one could look into them there.
     pub(crate) fn cut(&self, mesh: &Mesh) -> [Mesh; 2] {
         let mut inside = mesh.clone();
         let mut outside = Mesh::default();
@@ -79,9 +80,7 @@ impl Area {
                     continue;
                 }
                 let [mut kept, removed] = halve(&inside, normal, distance);
-                if axis == Vec3::Z {
-                    close(&mut kept, distance);
-                }
+                close(&mut kept, normal, distance);
                 inside = kept;
                 outside.append(&removed);
             }
@@ -112,8 +111,11 @@ fn halve(mesh: &Mesh, normal: Vec3, distance: f32) -> [Mesh; 2] {
         let first = alone.unwrap_or(0);
         let [a, b, c] = [0, 1, 2].map(|i| corners[(first + i) % 3]);
         let mut between = |from: u32, to: u32| {
-            // Both triangles at an edge find the same place, whatever their direction is.
-            let edge = (from.min(to), from.max(to));
+            // All triangles at an edge need exactly the same place, whatever their direction is.
+            // Corners at the same place can have different numbers, so the place decides.
+            let at = |corner: u32| mesh.positions[corner as usize].to_array();
+            let is_first = at(from).partial_cmp(&at(to)) == Some(Ordering::Less);
+            let edge = if is_first { (from, to) } else { (to, from) };
             *new.entry(edge).or_insert_with(|| {
                 let [from, to] = [edge.0, edge.1].map(|corner| corner as usize);
                 all.mix([from, to], over[from] / (over[from] - over[to]))
@@ -126,11 +128,12 @@ fn halve(mesh: &Mesh, normal: Vec3, distance: f32) -> [Mesh; 2] {
     halves.map(|indices| all.part(indices))
 }
 
-/// Puts lids on all shapes that a cut opened at this height.
-fn close(mesh: &mut Mesh, height: f32) {
-    let is_cut = |place: Vec3| (place.z - height).abs() <= height.abs() * f32::EPSILON * 4.0;
+/// Puts lids on all shapes that a wall opened.
+fn close(mesh: &mut Mesh, normal: Vec3, distance: f32) {
+    let least = distance.abs() * f32::EPSILON * 4.0;
+    let is_cut = |place: Vec3| (place.dot(normal) - distance).abs() <= least;
     // Corners at the same place can differ in their texture.
-    let key = |place: Vec3| [place.x, place.y].map(f32::to_bits);
+    let key = |place: Vec3| place.to_array().map(f32::to_bits);
     let mut edges = Vec::new();
     let mut next: HashMap<_, Vec<_>> = HashMap::new();
     for corners in mesh.indices.as_chunks::<3>().0 {
@@ -184,18 +187,18 @@ fn close(mesh: &mut Mesh, height: f32) {
         corners.push(mesh, edge[0] as usize);
     }
     for (corners, middle) in &mut middles {
-        *middle = mesh.push_average(corners);
+        *middle = mesh.push_average(corners, normal);
     }
     for (edge, ring) in edges {
         let middle = middles[ring].1;
         let [a, b] = edge.map(|corner| {
             let from = mesh.part([corner]);
             let corner = mesh.push(&from, 0);
-            mesh.normals[corner as usize] = Vec3::Z;
+            mesh.normals[corner as usize] = normal;
             corner
         });
         let [from, to, center] = [a, b, middle].map(|corner| mesh.positions[corner as usize]);
-        match (to - from).cross(center - from).z > 0.0 {
+        match (to - from).cross(center - from).dot(normal) > 0.0 {
             true => mesh.indices.extend([a, b, middle]),
             false => mesh.indices.extend([b, a, middle]),
         }
@@ -217,12 +220,12 @@ impl Mesh {
         self.positions.len() as u32 - 1
     }
 
-    /// Adds the average of all corners of another mesh, which looks up, and returns its number.
-    fn push_average(&mut self, corners: &Mesh) -> u32 {
+    /// Adds the average of all corners of another mesh, and returns its number.
+    fn push_average(&mut self, corners: &Mesh, normal: Vec3) -> u32 {
         let share = 1.0 / corners.positions.len() as f32;
         self.positions
             .push(corners.positions.iter().sum::<Vec3>() * share);
-        self.normals.push(Vec3::Z);
+        self.normals.push(normal);
         self.uvs
             .push(corners.uvs.iter().sum::<glam::Vec2>() * share);
         if !self.colors.is_empty() {
@@ -260,6 +263,60 @@ mod tests {
                 assert!((b - a).cross(c - a).z > 0.0);
             }
         }
+    }
+
+    #[test]
+    fn a_trunk_at_the_corner_of_the_area_is_closed_on_both_sides() {
+        let box_ = Area {
+            high: Vec3::new(1.5, f32::INFINITY, 6.0),
+            ..Area::EVERYWHERE
+        };
+        // A shape can only be closed after a cut if it was closed before.
+        let mut trunk = tube(12, 10.0, 4.0);
+        close(&mut trunk, Vec3::NEG_Z, 0.0);
+        close(&mut trunk, Vec3::Z, 10.0);
+        let [inside, _] = box_.cut(&trunk);
+        for normal in [Vec3::X, Vec3::Z] {
+            let is_lid = |corners: &[u32; 3]| {
+                let mut corners = corners.iter().map(|corner| *corner as usize);
+                corners.all(|corner| inside.normals[corner] == normal)
+            };
+            let triangles = inside.indices.as_chunks::<3>().0;
+            assert!(triangles.iter().any(is_lid), "there is no lid to {normal}");
+        }
+    }
+
+    #[test]
+    fn a_seam_in_the_texture_does_not_keep_a_trunk_open() {
+        // Each triangle has corners of its own, in the opposite order for every second one.
+        let trunk = tube(12, 10.0, 3.7);
+        let mut loose = Mesh::default();
+        for (i, corners) in trunk.indices.as_chunks::<3>().0.iter().enumerate() {
+            let mut order = [0, 1, 2];
+            if i % 2 == 1 {
+                order.reverse();
+            }
+            let first = loose.positions.len() as u32;
+            for corner in order {
+                loose.push(&trunk, corners[corner] as usize);
+            }
+            let numbers = [0, 1, 2].map(|corner| if i % 2 == 1 { 2 - corner } else { corner });
+            loose.indices.extend(numbers.map(|number| first + number));
+        }
+        let box_ = Area {
+            high: Vec3::new(f32::INFINITY, f32::INFINITY, 6.3),
+            ..Area::EVERYWHERE
+        };
+        let [inside, _] = box_.cut(&loose);
+        let lid = |corners: &&[u32; 3]| {
+            corners
+                .iter()
+                .all(|corner| inside.positions[*corner as usize].z > 6.299)
+        };
+        assert_eq!(
+            inside.indices.as_chunks::<3>().0.iter().filter(lid).count(),
+            24
+        );
     }
 
     #[test]

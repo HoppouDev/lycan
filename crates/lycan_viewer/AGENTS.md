@@ -19,7 +19,7 @@ The running game is a recording in memory that is replaced about twice a second,
 Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
 Use `Opened::captures` for where people are, and `Opened::known` for a moment that the diary has to know.
 
-`render/layer.rs` keeps the voxels as a picture of their own, because sending rays takes far longer than everything else.
+`render/layer.rs` keeps the voxels and the map as a picture of their own, because sending rays takes far longer than everything else.
 Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
 People are drawn in front of that picture, and averaged once it is finished.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
@@ -30,6 +30,12 @@ While voxels grow, as in the running game, they are not averaged, because their 
 Rays jump over everything that is empty or below the least level, by what `volume/jumps.rs` packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
+`map.rs` shows the map of the game, which `lycan_map` reads in a thread.
+Each camera has a second one below it that draws only the map, with exactly the same projection and size.
+Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
+Rays end where the map is, and people behind it shine through as they do behind the surface.
+Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk.
+The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
 In 2D, `Pilot::is_flat` keeps the camera straight above with north up, and it has no perspective.
 There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
 Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
@@ -46,8 +52,9 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 | `camera.rs`, `picture.rs` | Move the camera, and save pictures |
 | `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
 | `parts/` | Fills one part of the window in each file |
+| `map.rs` | Shows the map of the game |
 | `volume/` | Turns time into voxels |
-| `render/` | Draws voxels with its own shaders |
+| `render/` | Draws voxels and the ground of the map with its own shaders |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs`, `words.rs`, `colors.rs` | Write times and names, and have the colors |
 
@@ -81,11 +88,11 @@ Tests must not read or change the settings of the user, so only `run` in `lib.rs
 
 ## Speed
 
-This measures how long the graphics card takes for voxels, so run it before and after a change to `render/`:
+This measures how long the graphics card takes for a frame, so run it before and after a change to `render/`:
 
 ```sh
 cargo bench -p lycan_viewer --bench render
 ```
 
 `RECORDING` can name the folder of a real recording, and `WGPU_ADAPTER_NAME` the graphics card.
-Give each new pass a span with its name in `PASSES`, or its time is missing.
+Give each new pass a span, or its time is missing.
