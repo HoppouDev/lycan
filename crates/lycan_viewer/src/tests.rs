@@ -10,7 +10,8 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
 use crate::camera::{Move, STILL, View, is_flat};
 use crate::playback::Playback;
-use crate::render::{Rays, Rest};
+use crate::render::{Look, Rays, Rest};
+use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::viewer::{Open, color};
@@ -262,4 +263,44 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
     let (camera, transform) = view.single(stage.world()).unwrap();
     assert!(!is_flat(camera));
     assert!(transform.forward().dot(Vec3::NEG_Y) < 0.9);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn someone_in_front_of_the_fog_hides_it() {
+    let place = Vec3::Y;
+    let front = [(2, vec3(0.0, 0.2, 3.0))];
+    // Someone stands behind for long, and someone else comes to the front at the end.
+    // Someone runs past in the distance, whose short time gets the first color.
+    let people: Vec<_> = (0..=200)
+        .map(|i| [(0, place), (1, vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0))])
+        .collect();
+    let captures: Vec<(u64, u32, &[(i32, Vec3)])> = (0..)
+        .zip(&people)
+        .map(|(i, people)| (i * 50, 0, &people[..]))
+        .chain([
+            (20_000, 0, &front[..]),
+            (20_050, 0, &front[..]),
+            (30_000, 0, &[][..]),
+        ])
+        .collect();
+    let mut stage = open(crate::steps::tests::recording(&captures));
+    stage.world().resource_mut::<Settings>().look = Look::Fog;
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    run_until(&mut stage, |world| !is_drawing(world));
+    // Time is at the feet of whoever stands behind, and the body of the other person is before it.
+    let eye = Transform::from_translation(vec3(0.0, 1.0, 9.0)).looking_to(Vec3::NEG_Z, Vec3::Y);
+    let world = stage.world();
+    let mut view = world.query_filtered::<&mut Transform, With<View>>();
+    *view.single_mut(world).unwrap() = eye;
+    let [with, without] = [20_020.0, 30_000.0].map(|moment| {
+        stage.world().resource_mut::<Playback>().moment = moment;
+        stage.update();
+        run_until(&mut stage, is_at_rest);
+        let picture = take_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    });
+    let yellow = |color: Srgba| color.red.min(color.green) - color.blue;
+    assert!(yellow(without) > 0.2, "{without:?} is no fog");
+    assert!(yellow(with) < 0.1, "{with:?} is not the figure");
 }
