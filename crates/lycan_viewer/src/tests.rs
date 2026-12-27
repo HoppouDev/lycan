@@ -440,6 +440,24 @@ fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn cut_trees_come_and_go_while_the_camera_rests() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let crown = [(Vec3::ZERO, Vec3::splat(6.0), true)];
+    stage.world().insert_resource(Land::of(&crown));
+    let eye = Transform::from_xyz(0.0, 0.0, 15.0).looking_to(Vec3::NEG_Z, Vec3::Y);
+    put_camera(stage.world(), eye);
+    let mut shoot = |cuts_trees| {
+        stage.world().resource_mut::<Settings>().cuts_trees = cuts_trees;
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let [cut, whole, again] = [true, false, true].map(&mut shoot);
+    assert!(difference(cut, whole) > 0.05, "no crown appears");
+    assert!(difference(cut, again) < 0.02, "the crown stays");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn water_colors_what_is_below_it() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let mut shoot = |has_water| {

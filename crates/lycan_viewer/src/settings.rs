@@ -58,6 +58,8 @@ pub(crate) struct Settings {
     pub(crate) text: f32,
     /// Shows the map of the game, if it is on this computer.
     pub(crate) has_map: bool,
+    /// Leaves out what hides the map from outside, such as crowns of trees.
+    pub(crate) cuts_trees: bool,
     /// Draws at most 30 pictures in a second while another window has the focus.
     pub(crate) is_calm: bool,
 }
@@ -88,6 +90,7 @@ impl Default for Settings {
             picture: PictureSize::default(),
             text: 1.0,
             has_map: true,
+            cuts_trees: true,
             is_calm: true,
         }
     }

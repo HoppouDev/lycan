@@ -81,6 +81,8 @@ pub struct Map {
     ///
     /// Shapes are cut at its sides, so that each copy is either inside or outside.
     pub area: Area,
+    /// Points to the sun, if the map has one.
+    pub sun: Option<Vec3>,
     /// Says what is left out because it is broken or missing.
     pub problems: Vec<String>,
 }
@@ -120,6 +122,7 @@ impl Map {
                     .collect(),
             });
         }
+        map.sun = scene.sun;
         map.area = area(scene.bounds, map.ground.as_ref());
         let mut models = HashMap::new();
         for object in &scene.objects {

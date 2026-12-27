@@ -524,6 +524,7 @@ impl Interface {
         settings.reach = memory.reach;
         settings.least = memory.least;
         settings.has_map = memory.has_map;
+        settings.cuts_trees = memory.cuts_trees;
         settings.is_calm = memory.is_calm;
     }
 
@@ -544,6 +545,7 @@ impl Interface {
             reach: settings.reach,
             least: settings.least,
             has_map: settings.has_map,
+            cuts_trees: settings.cuts_trees,
             is_calm: settings.is_calm,
         }
     }

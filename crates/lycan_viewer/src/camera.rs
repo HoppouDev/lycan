@@ -27,7 +27,7 @@ use crate::volume::{Built, Voxels};
 /// Is how many frames of people are averaged, after which their edges don't get any smoother.
 pub(crate) const STILL: u32 = 16;
 
-/// Points to the sun, which is high enough to light most ways.
+/// Points to the sun without a map that has one, high enough to light most ways.
 pub(crate) const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
 
 /// Is how high the eyes of a player are in meters.

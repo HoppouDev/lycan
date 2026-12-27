@@ -37,6 +37,8 @@ pub(crate) struct Scene {
     pub(crate) ground: Option<(String, Affine3A)>,
     /// Are the corners of the area where one can walk.
     pub(crate) bounds: Option<[Vec3; 2]>,
+    /// Points to the sun.
+    pub(crate) sun: Option<Vec3>,
 }
 
 impl Scene {
@@ -150,6 +152,10 @@ impl Walk<'_> {
         if kind == "Sandbox.Terrain" {
             let ground = path(&component["Storage"]).map(|name| (name.to_owned(), place));
             self.scene.ground = ground.or(self.scene.ground.take());
+        }
+        if kind == "Sandbox.DirectionalLight" {
+            // Its light goes forward, which is x in the game.
+            self.scene.sun = (-place.transform_vector3(Vec3::X)).try_normalize();
         }
         let Some(model) = path(&component["Model"]).filter(|_| SHOWN.contains(&kind)) else {
             return;
@@ -313,6 +319,9 @@ mod tests {
                 }]},
                 { "Enabled": false, "Components": [model("d", "d.vmdl")] },
                 { "Components": [model("e", "models/dev/box.vmdl")] },
+                { "Rotation": "0,0.70710677,0,0.70710677", "Components": [
+                    { "__type": "Sandbox.DirectionalLight" },
+                ]},
             ],
             "SceneProperties": { "NavMesh": {
                 "CustomBounds": true, "Bounds": { "Mins": "-1,-2,-3", "Maxs": "1,2,3" },
@@ -340,6 +349,8 @@ mod tests {
         );
         let plant = scene.objects[2].place.transform_point3(Vec3::X);
         assert!(plant.abs_diff_eq(Vec3::new(8.0, 6.0, 7.0), 1e-4), "{plant}");
+        // Its light goes straight down.
+        assert!(scene.sun.unwrap().abs_diff_eq(Vec3::Z, 1e-4));
         assert_eq!(
             scene.bounds,
             Some([Vec3::new(-1.0, -2.0, -3.0), Vec3::new(1.0, 2.0, 3.0)])

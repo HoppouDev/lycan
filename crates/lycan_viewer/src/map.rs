@@ -122,6 +122,7 @@ impl Plugin for MapPlugin {
                 .before(camera::rest)
                 .before(VisibilitySystems::VisibilityPropagate),
         )
+        .add_systems(PostUpdate, shine.before(TransformSystems::Propagate))
         .add_systems(
             PostUpdate,
             water::flow.after(camera::rest).before(AssetEventSystems),
@@ -149,9 +150,16 @@ pub(crate) struct Land {
     version: u32,
     /// Is how many more frames it counts up, because not everything arrives at once.
     fresh: u32,
+    /// Points to the sun of the map.
+    sun: Option<Vec3>,
 }
 
 impl Land {
+    /// Returns where the sun is, which lights people and voxels as well.
+    pub(crate) fn sun(&self) -> Vec3 {
+        self.sun.unwrap_or(SUN).normalize()
+    }
+
     /// Returns whether the map is not there yet.
     pub(crate) fn is_reading(&self) -> bool {
         self.news.is_some()
@@ -264,6 +272,7 @@ struct Ready {
     ground: Option<Ground>,
     low: Vec3,
     high: Vec3,
+    sun: Option<Vec3>,
 }
 
 #[derive(Debug)]
@@ -508,8 +517,17 @@ fn receive(
         commands.spawn_batch(tiles);
     }
     (land.low, land.high) = (ready.low, ready.high);
+    land.sun = ready.sun;
     (land.root, land.outside) = (Some(root), Some(outside));
     (land.version, land.fresh) = (1, FRESH);
+}
+
+/// Turns all lights to where the sun of the map is.
+fn shine(land: Res<Land>, mut lights: Query<&mut Transform, With<DirectionalLight>>) {
+    let place = Transform::from_translation(land.sun()).looking_at(Vec3::ZERO, Vec3::Y);
+    for mut light in &mut lights {
+        light.set_if_neq(place);
+    }
 }
 
 /// Lets each camera for the map see the same as its parent.
@@ -549,7 +567,11 @@ fn aim(
     };
     // The mouse finds no hidden map either.
     show(land.root, settings.has_map);
-    let version = if settings.has_map { land.version } else { 0 };
+    // The same map looks different with and without its trees.
+    let version = match settings.has_map {
+        true => land.version * 2 - u32::from(settings.cuts_trees && land.version > 0),
+        false => 0,
+    };
     for (entity, ChildOf(view), mut map, mut projection, picture, is_culled) in &mut cameras {
         let Ok((camera, seen, place, target, halved, mut backdrop)) = views.get_mut(*view) else {
             continue;
@@ -591,8 +613,9 @@ fn aim(
             && place.translation.cmpge(land.low).all()
             && place.translation.cmple(land.high).all();
         // shortcut: all views share this, until two of them look from different places at once.
-        if camera.is_active {
-            show(land.outside, is_inside);
+        // A camera that rests needs it too when the setting changes.
+        if camera.is_active || settings.is_changed() {
+            show(land.outside, is_inside || !settings.cuts_trees);
         }
     }
 }
@@ -683,6 +706,7 @@ impl Ready {
             copies: copies.collect(),
             low: vec3(low.x, low.z, -high.y) * METERS,
             high: vec3(high.x, high.z, -low.y) * METERS,
+            sun: map.sun.map(|sun| vec3(sun.x, sun.z, -sun.y)),
             waters,
             images: images
                 .map(|(number, texture)| image(texture, !plain.contains(&number)))
@@ -821,6 +845,7 @@ pub(crate) mod tests {
                 ground: None,
                 low: Vec3::splat(-10.0),
                 high: Vec3::splat(10.0),
+                sun: None,
             };
             let (sender, news) = mpsc::channel();
             sender.send(Ok(Box::new(ready))).unwrap();

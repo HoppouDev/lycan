@@ -68,6 +68,7 @@ pub(super) fn show_settings(
     show.set_least_text(about(settings.least).into());
     show.set_is_above(pilot.is_flat);
     show.set_has_map(settings.has_map);
+    show.set_cuts_trees(settings.cuts_trees);
     show.set_map_problem(land.problem().into());
     show.set_is_calm(settings.is_calm);
 }

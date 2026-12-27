@@ -11,8 +11,8 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
 use lycan_recording::format::RECORDINGS;
 
-use crate::camera::{self, Click, Motion, Move, Pilot, Room, SUN, Stir, Touch, View};
-use crate::map::{self, MapPlugin};
+use crate::camera::{self, Click, Motion, Move, Pilot, Room, Stir, Touch, View};
+use crate::map::{self, Land, MapPlugin};
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
@@ -282,6 +282,7 @@ fn show_voxels(
     built: Option<Res<Built>>,
     opened: Option<Res<recording::Opened>>,
     playback: Res<Playback>,
+    land: Res<Land>,
     view: Single<(&Camera, &mut Rays, &mut Look, &mut Rest), With<View>>,
 ) {
     let (camera, mut rays, mut look, mut rest) = view.into_inner();
@@ -294,7 +295,7 @@ fn show_voxels(
     let shape = built.map_or_else(Rays::default, |built| built.rays(is_flat));
     *rays = Rays {
         least: level(settings.least),
-        sun: SUN.normalize(),
+        sun: land.sun(),
         fog: FOG,
         deep: settings.reach as f32 * shape.voxel,
         ..shape

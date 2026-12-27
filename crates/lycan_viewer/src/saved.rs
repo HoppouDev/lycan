@@ -26,6 +26,7 @@ pub(crate) struct Memory {
     pub(crate) reach: usize,
     pub(crate) least: f32,
     pub(crate) has_map: bool,
+    pub(crate) cuts_trees: bool,
     pub(crate) is_calm: bool,
 }
 
@@ -43,6 +44,7 @@ impl Default for Memory {
             reach: settings.reach,
             least: settings.least,
             has_map: settings.has_map,
+            cuts_trees: settings.cuts_trees,
             is_calm: settings.is_calm,
         }
     }

@@ -143,6 +143,16 @@ export component Appearance inherits Card {
                 }
             }
 
+            if Show.has-map : SwitchRow {
+                text: "Cut trees";
+                tooltip: "Leaves out crowns and far scenery, which hide the map from outside";
+                checked <=> Show.cuts-trees;
+
+                toggled => {
+                    Do.act(Action.cut, 0);
+                }
+            }
+
             SwitchRow {
                 text: "Grow while playing";
                 tooltip: Do.tip("Voxels end at the shown moment", Action.grow, 0);

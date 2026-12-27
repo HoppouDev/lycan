@@ -127,6 +127,7 @@ impl Controls<'_, '_> {
             Action::Dismiss => *self.status = Status::Idle,
             Action::Leave => self.leave(),
             Action::Map => self.settings.has_map = !self.settings.has_map,
+            Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
             Action::NextLook | Action::Look | Action::Detail | Action::Reach | Action::Least => {
                 self.act_on_voxels(action, value);
             }
