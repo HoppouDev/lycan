@@ -75,6 +75,57 @@ export component Appearance inherits Card {
                 }
             }
 
+            SwitchRow {
+                text: "People";
+                tooltip: "Figures of everyone who is there";
+                checked <=> Show.has-people;
+
+                toggled => {
+                    Do.act(Action.people, 0);
+                }
+            }
+
+            if Show.has-people : SwitchRow {
+                text: "Names";
+                tooltip: "Names above the figures";
+                checked <=> Show.has-names;
+
+                toggled => {
+                    Do.act(Action.names, 0);
+                }
+            }
+
+            SwitchRow {
+                text: "Trails";
+                tooltip: "The way that everyone took";
+                checked <=> Show.has-trails;
+
+                toggled => {
+                    Do.act(Action.trails, 0);
+                }
+            }
+
+            SwitchRow {
+                text: "Map";
+                hint: Show.map-problem;
+                tooltip: Do.tip("Trees, rocks and water of the game", Action.map, 0);
+                checked <=> Show.has-map;
+
+                toggled => {
+                    Do.act(Action.map, 0);
+                }
+            }
+
+            if Show.has-map : SwitchRow {
+                text: "Cut trees";
+                tooltip: "Leaves out crowns and far scenery, which hide the map from outside";
+                checked <=> Show.cuts-trees;
+
+                toggled => {
+                    Do.act(Action.cut, 0);
+                }
+            }
+
             if Show.has-voxels : VerticalLayout {
                 spacing: 12px;
 
@@ -153,57 +204,6 @@ export component Appearance inherits Card {
                     toggled => {
                         Do.act(Action.grow, 0);
                     }
-                }
-            }
-
-            SwitchRow {
-                text: "People";
-                tooltip: "Figures of everyone who is there";
-                checked <=> Show.has-people;
-
-                toggled => {
-                    Do.act(Action.people, 0);
-                }
-            }
-
-            if Show.has-people : SwitchRow {
-                text: "Names";
-                tooltip: "Names above the figures";
-                checked <=> Show.has-names;
-
-                toggled => {
-                    Do.act(Action.names, 0);
-                }
-            }
-
-            SwitchRow {
-                text: "Trails";
-                tooltip: "The way that everyone took";
-                checked <=> Show.has-trails;
-
-                toggled => {
-                    Do.act(Action.trails, 0);
-                }
-            }
-
-            SwitchRow {
-                text: "Map";
-                hint: Show.map-problem;
-                tooltip: Do.tip("Trees, rocks and water of the game", Action.map, 0);
-                checked <=> Show.has-map;
-
-                toggled => {
-                    Do.act(Action.map, 0);
-                }
-            }
-
-            if Show.has-map : SwitchRow {
-                text: "Cut trees";
-                tooltip: "Leaves out crowns and far scenery, which hide the map from outside";
-                checked <=> Show.cuts-trees;
-
-                toggled => {
-                    Do.act(Action.cut, 0);
                 }
             }
 
