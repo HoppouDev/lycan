@@ -8,7 +8,7 @@ use bevy::camera::RenderTarget;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::camera::{Move, STILL, View, is_flat};
+use crate::camera::{Move, Pilot, STILL, View, is_flat};
 use crate::playback::Playback;
 use crate::render::{Look, Rays, Rest};
 use crate::settings::Settings;
@@ -41,6 +41,13 @@ fn run_until(stage: &mut Stage, is_done: impl Fn(&mut World) -> bool) {
 fn is_at_rest(world: &mut World) -> bool {
     let mut view = world.query_filtered::<&Rest, With<View>>();
     view.single(world).unwrap().frame >= STILL / 2
+}
+
+/// Puts the camera somewhere, and ends its way to anywhere else.
+fn put_camera(world: &mut World, eye: Transform) {
+    *world.resource_mut::<Pilot>() = Pilot::default();
+    let mut view = world.query_filtered::<&mut Transform, With<View>>();
+    *view.single_mut(world).unwrap() = eye;
 }
 
 /// Takes a picture of the view.
@@ -152,9 +159,10 @@ fn people_far_away_are_drawn_less_often_than_near_ones() {
         let world = stage.world();
         let mut playback = world.resource_mut::<Playback>();
         (playback.moment, playback.is_playing) = (2000.0, true);
-        let mut view = world.query_filtered::<&mut Transform, With<View>>();
-        *view.single_mut(world).unwrap() =
-            Transform::from_translation(middle + Vec3::Z * distance).looking_at(middle, Vec3::Y);
+        put_camera(
+            world,
+            Transform::from_translation(middle + Vec3::Z * distance).looking_at(middle, Vec3::Y),
+        );
         // The voxels have to be finished first.
         for _ in 0..200 {
             stage.pass(FRAME);
@@ -193,8 +201,7 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     stage.world().resource_mut::<Playback>().moment = 20_000.0;
     let eye = Transform::from_translation(place + vec3(1.0, 1.0, 3.0)).looking_at(place, Vec3::Y);
     let world = stage.world();
-    let mut view = world.query_filtered::<&mut Transform, With<View>>();
-    *view.single_mut(world).unwrap() = eye;
+    put_camera(world, eye);
     stage.update();
     run_until(&mut stage, is_at_rest);
     let picture = take_picture(&mut stage);
@@ -330,8 +337,7 @@ fn someone_in_front_of_the_fog_hides_it() {
     // Time is at the feet of whoever stands behind, and the body of the other person is before it.
     let eye = Transform::from_translation(vec3(0.0, 1.0, 9.0)).looking_to(Vec3::NEG_Z, Vec3::Y);
     let world = stage.world();
-    let mut view = world.query_filtered::<&mut Transform, With<View>>();
-    *view.single_mut(world).unwrap() = eye;
+    put_camera(world, eye);
     let [with, without] = [20_020.0, 30_000.0].map(|moment| {
         stage.world().resource_mut::<Playback>().moment = moment;
         stage.update();
