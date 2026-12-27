@@ -193,6 +193,7 @@ pub(crate) fn look(
     mut last: Local<Option<f64>>,
 ) {
     let Some(opened) = opened else {
+        crowd.set_if_neq(Crowd::default());
         return;
     };
     if opened.is_changed() || *last != Some(playback.moment) {
@@ -446,6 +447,24 @@ mod tests {
         assert!(moved(perspective, Vec3::NEG_Y * HEIGHT / 2.0) > SEEN);
         let still = someone(near);
         assert_eq!(shift(perspective, 1000.0, &still, &still), 0.0);
+    }
+
+    #[test]
+    fn nobody_is_there_without_a_recording() {
+        let mut app = App::new();
+        let someone = Someone {
+            player: 3,
+            place: Vec3::ZERO,
+            yaw: 0.0,
+        };
+        app.init_resource::<Playback>()
+            .insert_resource(Crowd {
+                people: vec![someone],
+                trails: vec![Vec::new()],
+            })
+            .add_systems(Update, look);
+        app.update();
+        assert_eq!(*app.world().resource::<Crowd>(), Crowd::default());
     }
 
     #[test]
