@@ -266,14 +266,19 @@ fn present(recording: &Recording, map: u32) -> Vec<(u16, f32)> {
     present
 }
 
+/// Returns how many people were on a map at a unix time in milliseconds, and nobody in a gap.
+pub(crate) fn count(recording: &Recording, map: u32, time: u64) -> u32 {
+    let (capture, _) = recording.capture(recording.find(time));
+    let is_near = capture.map == map && time.saturating_sub(capture.unix_ms) <= GAP;
+    if is_near { capture.players } else { 0 }
+}
+
 /// Returns how many people were on a map in the middle of each part of the time.
 fn online(recording: &Recording, map: u32, length: u32) -> Vec<f32> {
     let begin = recording.capture(0).0.unix_ms;
     let players = |part: usize| {
         let time = begin + (part as u64 * 2 + 1) * u64::from(length) / (2 * GRAPH as u64);
-        let (capture, _) = recording.capture(recording.find(time));
-        let is_near = capture.map == map && time.saturating_sub(capture.unix_ms) <= GAP;
-        if is_near { capture.players as f32 } else { 0.0 }
+        count(recording, map, time) as f32
     };
     (0..GRAPH).map(players).collect()
 }
@@ -318,6 +323,9 @@ mod tests {
         assert_eq!(main_map(&opened.recording), 1);
         assert_eq!((opened.begin, opened.length), (0, 29_900));
         assert_eq!((opened.online[10], opened.online[GRAPH - 1]), (0.0, 2.0));
+        let counts = [5_000, 10_000, 30_900, 31_000];
+        let counts = counts.map(|time| count(&opened.recording, 1, time));
+        assert_eq!(counts, [0, 2, 2, 0]);
         let times: Vec<f32> = opened
             .present
             .iter()

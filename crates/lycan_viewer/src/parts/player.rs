@@ -11,7 +11,7 @@ use slint::{ComponentHandle, SharedString};
 use super::{Front, model};
 use crate::people::Chosen;
 use crate::playback::Playback;
-use crate::recording::{GRAPH, Opened};
+use crate::recording::{GRAPH, Opened, count};
 use crate::settings::Settings;
 use crate::text::{EXACT, SHORT, date};
 
@@ -90,10 +90,10 @@ pub(super) fn show_time(
     show.set_speed(speed.unwrap_or_default() as i32);
     if let Some(moment) = hovered.0 {
         let time: SharedString = at(moment, EXACT);
-        let index = opened.recording.find(opened.begin + u64::from(moment));
-        let (capture, _) = opened.recording.capture(index);
+        let unix_ms = opened.begin + u64::from(moment);
+        let people = count(&opened.recording, opened.map, unix_ms);
         show.set_hovered(moment as f32 / length);
-        show.set_hover_text(format!("{time}, {} online", capture.players).into());
+        show.set_hover_text(format!("{time}, {people} online").into());
     }
 }
 
