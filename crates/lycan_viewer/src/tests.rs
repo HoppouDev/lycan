@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use bevy::camera::RenderTarget;
 use bevy::diagnostic::DiagnosticsStore;
+use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
+use bevy::render::RenderApp;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
@@ -647,4 +649,53 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     stage.world().resource_mut::<Motion>().has_focus = false;
     stage.update();
     assert!(!is_map_drawn(&mut stage), "it goes on without the focus");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn shadows_are_only_drawn_again_when_they_change() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is between the ground and the sun, and hidden together with the trees.
+    let crown = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), true);
+    let light = lycan_map::Light {
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        sun_color: [1.0; 3],
+        sky_color: [0.2; 3],
+        ..default()
+    };
+    let land = Land::of(&[ground, crown]).lit(light, [0.1; 3]);
+    stage.world().insert_resource(land);
+    stage.world().resource_mut::<Motion>().has_focus = true;
+    let eye = Transform::from_xyz(0.0, 12.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    let mut shoot = |cuts_trees, eye| {
+        stage.world().resource_mut::<Settings>().cuts_trees = cuts_trees;
+        put_camera(stage.world(), eye);
+        let mut drawn = 0;
+        for _ in 0..60 {
+            stage.update();
+            let render = stage.app().sub_app_mut(RenderApp).world_mut();
+            let mut parts = render.query::<&ViewLightEntities>();
+            drawn += parts
+                .iter(render)
+                .filter(|parts| !parts.lights.is_empty())
+                .count();
+        }
+        let picture = take_picture(&mut stage);
+        (color_at(&picture, picture.size() / 2), drawn)
+    };
+    let (shady, _) = shoot(false, eye);
+    let (sunny, once) = shoot(true, eye);
+    let (again, twice) = shoot(false, eye);
+    let (moved, more) = shoot(false, eye.with_translation(vec3(0.0, 13.0, 0.0)));
+    assert!(difference(shady, sunny) > 0.1, "{shady:?} is not {sunny:?}");
+    for color in [again, moved] {
+        assert!(
+            difference(shady, color) < 0.02,
+            "{color:?} is not {shady:?}"
+        );
+    }
+    for drawn in [once, twice, more] {
+        assert!((1..10).contains(&drawn), "they are drawn {drawn} times");
+    }
 }

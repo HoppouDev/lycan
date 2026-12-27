@@ -2,6 +2,7 @@
 
 mod average;
 mod layer;
+mod shadows;
 mod voxels;
 
 use bevy::camera::MainPassResolutionOverride;
@@ -72,12 +73,15 @@ impl Plugin for PassesPlugin {
             return;
         };
         render
+            .init_resource::<shadows::Kept>()
             .add_systems(RenderStartup, (voxels::prepare, average::prepare))
             .add_systems(
                 Render,
                 (
                     // The shader gets the number of the frame together with everything else.
                     layer::prepare.in_set(RenderSystems::PrepareViews),
+                    shadows::leave_out.in_set(RenderSystems::PrepareViews),
+                    shadows::check.in_set(RenderSystems::Cleanup),
                     average::create_sums.in_set(RenderSystems::PrepareResources),
                 ),
             )
