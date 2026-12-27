@@ -148,6 +148,7 @@ pub(super) fn arrange(
     playback: Res<Playback>,
     time: Res<Time<Real>>,
     mut list: ResMut<List>,
+    mut last: Local<Option<(u64, u32)>>,
 ) {
     let Some(opened) = opened else {
         return;
@@ -169,9 +170,12 @@ pub(super) fn arrange(
         .filter(|listed| listed.name.contains(&list.search))
         .collect();
     people.sort_by(|a, b| a.name.cmp(&b.name));
+    // The running game is replaced all the time, but stays the same recording.
+    let shown = Some((opened.begin, opened.map));
+    let is_other = std::mem::replace(&mut *last, shown) != shown;
     let is_early = time.elapsed().saturating_sub(list.sorted) < CALM;
     let changes_often = list.sort == Sort::Distance && playback.is_playing;
-    let keeps_ranks = changes_often && is_early && !list.is_stale && !opened.is_changed();
+    let keeps_ranks = changes_often && is_early && !list.is_stale && !is_other;
     if !keeps_ranks {
         list.sorted = time.elapsed();
     }
@@ -290,7 +294,13 @@ pub(super) fn show_events(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
     use super::*;
+    use crate::now::Person;
+    use crate::steps::tests::recording;
+    use crate::words::{Activity, Away};
 
     fn listed(player: u16, away: Option<f32>, total: f32) -> Listed {
         Listed {
@@ -343,6 +353,44 @@ mod tests {
         assert_eq!(list.order, [1, 2]);
         list.arrange(moved, false);
         assert_eq!(list.order, [2, 1]);
+    }
+
+    #[test]
+    fn a_running_game_that_grows_keeps_the_order() {
+        let away = |meters| Person {
+            activity: Activity::Moving(1.0),
+            away: Some(Away {
+                meters,
+                direction: 0.0,
+            }),
+            place: Vec3::ZERO,
+            facing: 0.0,
+        };
+        let open = |begin| {
+            let people = [(1, Vec3::ZERO), (2, Vec3::ONE)];
+            let recording = recording(&[(begin, 0, &people), (begin + 100, 0, &people)]);
+            Opened::new(PathBuf::new(), Arc::new(recording), 0, None).unwrap()
+        };
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .init_resource::<Playback>()
+            .insert_resource(List {
+                sort: Sort::Distance,
+                ..default()
+            })
+            .add_systems(Update, arrange);
+        app.world_mut().resource_mut::<Playback>().is_playing = true;
+        let mut order = |begin, meters: [f32; 2]| {
+            let mut now = Now::default();
+            now.people
+                .extend([(1, away(meters[0])), (2, away(meters[1]))]);
+            app.insert_resource(open(begin)).insert_resource(now);
+            app.update();
+            app.world().resource::<List>().order.clone()
+        };
+        assert_eq!(order(1000, [2.0, 5.0]), [1, 2]);
+        assert_eq!(order(1000, [7.0, 5.0]), [1, 2]);
+        assert_eq!(order(2000, [7.0, 5.0]), [2, 1]);
     }
 
     #[test]
