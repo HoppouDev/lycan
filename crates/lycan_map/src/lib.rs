@@ -5,11 +5,13 @@
 
 #![forbid(unsafe_code)]
 
+mod cut;
 mod find;
 mod ground;
 mod kv3;
 mod material;
 mod model;
+mod pieces;
 mod resource;
 mod scene;
 mod texture;
@@ -19,6 +21,7 @@ use std::collections::HashMap;
 use glam::{Quat, Vec3};
 use rayon::prelude::*;
 
+pub use crate::cut::Area;
 use crate::find::Folders;
 use crate::ground::Heights;
 pub use crate::ground::{Ground, Layer};
@@ -26,6 +29,7 @@ pub use crate::material::Material;
 use crate::material::Paint;
 pub use crate::model::Mesh;
 use crate::model::Part;
+use crate::pieces::{Group, arrange};
 pub use crate::resource::Error;
 use crate::resource::Resource;
 use crate::scene::Scene;
@@ -40,6 +44,9 @@ pub struct Shape {
     pub material: usize,
 }
 
+/// Is how many inches are left over the highest ground, which is enough for a person with a name.
+const HEADROOM: f32 = 140.0;
+
 /// Is where a shape stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Copy {
@@ -51,6 +58,8 @@ pub struct Copy {
     pub turn: Quat,
     /// Is how much larger it is on each axis.
     pub scale: Vec3,
+    /// Says whether it is outside of [`Map::area`].
+    pub is_outside: bool,
 }
 
 /// Has everything that stands on a map and never moves.
@@ -66,8 +75,10 @@ pub struct Map {
     pub textures: Vec<Texture>,
     /// Is the painted ground, if there is one.
     pub ground: Option<Ground>,
-    /// Are the corners of the area where one can walk, if the map says so.
-    pub bounds: Option<[Vec3; 2]>,
+    /// Is where one can walk, up to a bit over the highest ground.
+    ///
+    /// Shapes are cut at its sides, so that each copy is either inside or outside.
+    pub area: Area,
     /// Says what is left out because it is broken or missing.
     pub problems: Vec<String>,
 }
@@ -90,8 +101,24 @@ impl Map {
     fn read(folders: &Folders, name: &str) -> Result<Map, Error> {
         let mut map = Map::default();
         let scene = Scene::open(folders, name, &mut map.problems)?;
-        map.bounds = scene.bounds;
         let mut names = Names::default();
+        if let Some((name, place)) = &scene.ground {
+            let ground = Heights::open(folders, name, *place);
+            map.ground = map.check(name, ground).map(|ground| Ground {
+                tiles: ground.tiles,
+                side: ground.side,
+                cover: ground.cover,
+                layers: ground
+                    .layers
+                    .into_iter()
+                    .map(|(texture, repeats)| Layer {
+                        texture: names.texture(texture),
+                        repeats,
+                    })
+                    .collect(),
+            });
+        }
+        map.area = area(scene.bounds, map.ground.as_ref());
         let mut models = HashMap::new();
         for object in &scene.objects {
             // Objects with another material are models of their own.
@@ -110,6 +137,7 @@ impl Map {
                 model::read(&Resource::open(&path)?)
             })
             .collect();
+        let mut jobs = Vec::new();
         for (((name, material), places), parts) in models.into_iter().zip(read) {
             let parts = map.check(name, parts).unwrap_or_default();
             for mut part in parts {
@@ -118,45 +146,34 @@ impl Map {
                     continue;
                 };
                 paint.dress(&mut part.mesh);
-                map.add(
-                    Shape {
-                        mesh: part.mesh,
-                        material: *number,
-                    },
-                    &places,
-                );
+                jobs.push((part.mesh, *number, places.clone()));
             }
         }
-        if let Some((name, place)) = &scene.ground {
-            let ground = Heights::open(folders, name, *place);
-            map.ground = map.check(name, ground).map(|ground| Ground {
-                tiles: ground.tiles,
-                side: ground.side,
-                cover: ground.cover,
-                layers: ground
-                    .layers
-                    .into_iter()
-                    .map(|(texture, repeats)| Layer {
-                        texture: names.texture(texture),
-                        repeats,
-                    })
-                    .collect(),
-            });
+        let arranged: Vec<_> = jobs
+            .into_par_iter()
+            .map(|(mesh, material, places)| (arrange(&mesh, &places, &map.area), material))
+            .collect();
+        for (groups, material) in arranged {
+            for group in groups {
+                map.add(group, material);
+            }
         }
         map.read_textures(folders, &names.textures);
         Ok(map)
     }
 
-    fn add(&mut self, shape: Shape, places: &[glam::Affine3A]) {
-        let number = self.shapes.len();
-        self.shapes.push(shape);
-        self.copies.extend(places.iter().map(|place| {
-            let (scale, turn, place) = place.to_scale_rotation_translation();
+    fn add(&mut self, group: Group, material: usize) {
+        let shape = self.shapes.len();
+        let mesh = group.mesh;
+        self.shapes.push(Shape { mesh, material });
+        self.copies.extend(group.places.iter().map(|at| {
+            let (scale, turn, place) = at.turn.to_scale_rotation_translation();
             Copy {
-                shape: number,
+                shape,
                 place,
                 turn,
                 scale,
+                is_outside: at.is_outside,
             }
         }));
     }
@@ -201,6 +218,21 @@ impl Map {
                 })
         });
     }
+}
+
+/// Returns the part of a map where people can be.
+fn area(bounds: Option<[Vec3; 2]>, ground: Option<&Ground>) -> Area {
+    let mut area = Area::EVERYWHERE;
+    if let Some([low, high]) = bounds {
+        area.low = low.with_z(f32::NEG_INFINITY);
+        area.high = high.with_z(f32::INFINITY);
+    }
+    let heights = ground.into_iter().flat_map(|ground| &ground.tiles);
+    let heights = heights.flat_map(|tile| tile.positions.iter().map(|place| place.z));
+    if let Some(top) = heights.max_by(f32::total_cmp) {
+        area.high.z = top + HEADROOM;
+    }
+    area
 }
 
 /// Gives each material and texture a number.

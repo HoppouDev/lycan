@@ -13,6 +13,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `scene.rs` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
 | `model.rs`, `material.rs`, `texture.rs` | Read meshes, how they look, and their colors |
 | `ground.rs` | Reads the painted ground, and gives it fewer triangles |
+| `pieces.rs` | Takes merged meshes apart, finds copies among their pieces, and splits large shapes |
+| `cut.rs` | Cuts meshes at the edge of the area where one can walk |
 
 ## Rules
 
