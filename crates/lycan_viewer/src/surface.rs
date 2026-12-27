@@ -1,10 +1,11 @@
 //! Has the material for everything on the map but its ground and its water.
 
 use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    AsBindGroup, CompareFunction, Face, RenderPipelineDescriptor, ShaderType,
+    SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
 use lycan_map::Kind;
@@ -290,6 +291,19 @@ impl Material for Surface {
             if let Some(fragment) = &mut descriptor.fragment {
                 fragment.shader_defs.push(name.into());
             }
+        }
+        // The pass for the depth has cut all holes already, so only its pixels are left to color.
+        let is_for_depth = descriptor
+            .vertex
+            .shader_defs
+            .contains(&"PREPASS_PIPELINE".into());
+        let blend = key.mesh_key & MeshPipelineKey::BLEND_RESERVED_BITS;
+        if let Some(depth) = &mut descriptor.depth_stencil
+            && !is_for_depth
+            && blend == MeshPipelineKey::BLEND_OPAQUE
+        {
+            depth.depth_compare = Some(CompareFunction::Equal);
+            depth.depth_write_enabled = Some(false);
         }
         Ok(())
     }

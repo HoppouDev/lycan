@@ -137,6 +137,14 @@ fn outside(in: VertexOutput) -> f32 {
     return 0.0;
 }
 
+/// Leaves out a pixel of the depth, which the pass for the color leaves out as well.
+///
+/// That pass only draws where the depth is the same, so it can skip hidden pixels before this.
+fn leave_out() {
+    @if(PREPASS_PIPELINE)
+    discard;
+}
+
 /// Returns the color of a place, and leaves out those that are not covered.
 fn painted(in: VertexOutput) -> vec4<f32> {
     var uv = in.uv;
@@ -155,7 +163,7 @@ fn painted(in: VertexOutput) -> vec4<f32> {
         let height = length * textureSample(extra, repeating, uv).r;
         let is_beside = distance(fract(strand) * 2.0, vec2<f32>(1.0)) + far * look.strands.w > look.strands.z;
         if is_beside || height < look.ends.x + far * look.ends.y {
-            discard;
+            leave_out();
         }
         color = vec4<f32>(color.rgb * sqrt(far + 0.3), 1.0);
     }
@@ -163,12 +171,12 @@ fn painted(in: VertexOutput) -> vec4<f32> {
         let hair = textureSample(noise, repeating, in.uv * look.strands.x).r;
         let share = select(far, pow(far, 2.2), look.strands.w > 0.5);
         if mix(hair, 1.0, look.strands.z) < share {
-            discard;
+            leave_out();
         }
         color = vec4<f32>(color.rgb * mix(1.0, hair, look.strands.y), 1.0);
     }
     if color.a < look.least {
-        discard;
+        leave_out();
     }
     return color;
 }
