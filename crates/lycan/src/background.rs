@@ -96,6 +96,14 @@ impl Recorder {
         Some(Recorder { pid, folder: None })
     }
 
+    /// Returns the recorder that [`start`] just started, which may have failed already.
+    pub(crate) fn of(child: &Child) -> Self {
+        Recorder {
+            pid: child.id(),
+            folder: None,
+        }
+    }
+
     /// Returns whether it still records.
     pub fn is_running(&self) -> bool {
         is_recorder(self.pid)

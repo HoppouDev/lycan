@@ -102,9 +102,9 @@ impl Control {
         self.started = Some(SystemTime::now());
         match background::start() {
             Ok(child) => {
+                self.recorder = Some(Recorder::of(&child));
                 self.child = Some(child);
                 self.state = State::Waiting;
-                self.recorder = Recorder::find();
             }
             Err(e) => self.state = State::failed(e.to_string()),
         }
@@ -142,5 +142,27 @@ impl Control {
             // This only frees its number, so nothing depends on the result.
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    #[test]
+    fn a_recorder_that_fails_at_once_is_told() {
+        let mut child = Command::new("true").spawn().unwrap();
+        child.wait().unwrap();
+        let mut control = Control {
+            state: State::Waiting,
+            recorder: Some(Recorder::of(&child)),
+            child: Some(child),
+            started: Some(SystemTime::now()),
+        };
+        assert!(control.update());
+        assert!(matches!(control.state, State::Failed { .. }));
+        assert!(!control.is_active());
     }
 }
