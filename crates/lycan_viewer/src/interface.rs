@@ -11,6 +11,7 @@ use bevy::prelude::Message;
 use lycan::control::{Control, State};
 use lycan_window::{Action, Do, MainWindow, Note, Offer as Shown, Show};
 use slint::platform::WindowEvent;
+use slint::winit_030::WinitWindowAccessor;
 use slint::{
     CloseRequestResponse, ComponentHandle, LogicalSize, RenderingState, SharedString, Timer,
     TimerMode, Weak,
@@ -37,7 +38,8 @@ use crate::words::clock;
 /// Are the text sizes that can be set, as factors.
 const SIZES: [f32; 7] = [0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0];
 
-/// Is the longest time between two looks at where people are.
+/// Is the longest time between two looks at where people are, and the shortest one between two
+/// pictures while the program should be calm.
 const FRAME: Duration = Duration::from_millis(33);
 /// Is the time between two looks at the recorder.
 const LOOK: Duration = Duration::from_secs(1);
@@ -406,16 +408,19 @@ impl Desk {
     /// Asks for the next frame as soon as it may look different. `begin` is when this one began.
     fn plan(self: &Rc<Self>, window: &MainWindow, stage: &mut Stage, begin: Instant) {
         let window = window.window();
+        let has_focus = window.with_winit_window(|window| window.has_focus());
         let is_awake = stage.is_awake();
         let world = stage.world();
-        if is_awake {
+        let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
+        world.resource_mut::<Motion>().is_calm = is_calm;
+        if is_awake && !is_calm {
             window.request_redraw();
             return;
         }
         if !is_awake && !world.resource::<Playback>().is_playing {
             return;
         }
-        let next = world.resource::<Motion>().next;
+        let next = world.resource::<Motion>().next.filter(|_| !is_calm);
         let wait = next.map_or(FRAME, |next| next.min(FRAME));
         let desk = Rc::downgrade(self);
         let wait = wait.saturating_sub(begin.elapsed());
@@ -518,6 +523,7 @@ impl Interface {
         settings.detail = memory.detail;
         settings.reach = memory.reach;
         settings.least = memory.least;
+        settings.is_calm = memory.is_calm;
     }
 
     /// Returns what the next start has to know.
@@ -536,6 +542,7 @@ impl Interface {
             detail: settings.detail,
             reach: settings.reach,
             least: settings.least,
+            is_calm: settings.is_calm,
         }
     }
 

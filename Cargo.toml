@@ -55,6 +55,7 @@ slint = {
     "renderer-femtovg-wgpu",
     "std",
     "unstable-wgpu-30",
+    "unstable-winit-030",
   ]
 }
 slint-build = "~1.19.1"

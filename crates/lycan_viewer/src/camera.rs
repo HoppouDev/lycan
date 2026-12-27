@@ -71,6 +71,8 @@ pub(crate) struct Stir(pub(crate) bool);
 pub(crate) struct Motion {
     /// Is how long it takes until anyone has moved far enough to see it, while people move at all.
     pub(crate) next: Option<Duration>,
+    /// Is set while the program draws less often than it could.
+    pub(crate) is_calm: bool,
 }
 
 /// Is what the mouse does to the view, with places in pixels from its upper left corner.
@@ -881,7 +883,8 @@ pub(crate) fn rest(
     }
     // People alone never lower the resolution, because they never rest while the game goes on.
     // The time since the view rested says nothing about how fast it is.
-    let is_paced = is_new && rest.frame == 0;
+    // Neither does it while the program waits between frames on purpose.
+    let is_paced = is_new && rest.frame == 0 && !motion.is_calm;
     let is_slow = is_paced && pace.is_slow(time.delta_secs());
     let half = seen.size.map(|side| side.div_ceil(2));
     let was_halved = halved.0.is_some();

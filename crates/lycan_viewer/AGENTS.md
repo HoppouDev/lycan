@@ -25,6 +25,7 @@ People are drawn in front of that picture, and averaged once it is finished.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
 People only count as moving once someone in the view got half a pixel farther, which `people::watch` finds out.
 `Desk::plan` in `interface.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
+It also keeps the program at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 Rays jump over everything that is empty or below the least level, by what `volume/jumps.rs` packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.

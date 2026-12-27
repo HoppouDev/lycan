@@ -61,6 +61,7 @@ pub(super) fn show_settings(front: NonSend<Front>, settings: Res<Settings>, pilo
     show.set_least(step(settings.least));
     show.set_least_text(about(settings.least).into());
     show.set_is_above(pilot.is_flat);
+    show.set_is_calm(settings.is_calm);
 }
 
 /// Writes the times next to the colors.

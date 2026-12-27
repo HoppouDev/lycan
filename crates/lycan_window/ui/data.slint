@@ -48,6 +48,8 @@ export enum Action {
     move-start,
     move-end,
     grow,
+    // Draws less often while another window has the focus.
+    calm,
     go-back,
 
     // Both stop when they are on already, unless the number is 1.
@@ -278,6 +280,7 @@ export global Show {
     in property <Span> range;
     in property <string> range-text;
     in-out property <bool> is-growing;
+    in-out property <bool> is-calm;
     in property <[string]> speeds;
     in property <int> speed;
     // Is the time under the mouse, from 0 to 1.

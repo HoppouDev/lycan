@@ -171,6 +171,7 @@ impl Controls<'_, '_> {
             Action::MoveEnd => set_end(&mut self.settings, End::Stop, asked, length),
             Action::Whole => self.settings.time = 0..u32::MAX,
             Action::Grow => self.settings.grows = !self.settings.grows,
+            Action::Calm => self.settings.is_calm = !self.settings.is_calm,
             _ => {}
         }
     }

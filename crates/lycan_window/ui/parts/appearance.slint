@@ -141,6 +141,16 @@ export component Appearance inherits Card {
                     Do.act(Action.grow, 0);
                 }
             }
+
+            SwitchRow {
+                text: "30 fps in the background";
+                tooltip: "Leaves more to the game while another window has the focus";
+                checked <=> Show.is-calm;
+
+                toggled => {
+                    Do.act(Action.calm, 0);
+                }
+            }
         }
     }
 }

@@ -56,6 +56,8 @@ pub(crate) struct Settings {
     pub(crate) picture: PictureSize,
     /// Is the size of all text and controls, as a factor.
     pub(crate) text: f32,
+    /// Draws at most 30 pictures in a second while another window has the focus.
+    pub(crate) is_calm: bool,
 }
 
 impl Settings {
@@ -83,6 +85,7 @@ impl Default for Settings {
             speed: 1.0,
             picture: PictureSize::default(),
             text: 1.0,
+            is_calm: true,
         }
     }
 }
