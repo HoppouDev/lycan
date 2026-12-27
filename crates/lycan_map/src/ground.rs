@@ -11,6 +11,7 @@ use rayon::prelude::*;
 use crate::find::Folders;
 use crate::model::Mesh;
 use crate::resource::{Error, Reader, Resource, blob};
+use crate::texture::Content;
 
 /// Is how many cells a tile has on each side, so that hidden parts of the ground can be left out.
 const TILE: usize = 32;
@@ -20,6 +21,8 @@ const ERROR: f32 = 2.0;
 const REPEAT: f32 = 32.0;
 /// Is the most samples on a side, so that a broken file can't take all of the memory.
 const MOST: u64 = 8192;
+/// Is how sharply layers meet in the game, if the map does not say it.
+const SHARPNESS: f32 = 0.87;
 /// Marks a sample without any ground.
 const HOLE: u32 = 1 << 18;
 
@@ -35,17 +38,38 @@ pub struct Ground {
     /// The lowest 5 bits have the number of a layer, the next 5 bits that of another one on top,
     /// and the next 8 bits how much that one covers.
     pub cover: Vec<u32>,
-    /// Are the textures that cover it.
+    /// Is what covers it.
     pub layers: Vec<Layer>,
+    /// Is how sharply layers meet along their bumps from 0 to 1, or nothing if they only fade.
+    pub sharpness: Option<f32>,
 }
 
-/// Is a texture that covers parts of the ground.
+/// Is what covers parts of the ground, with numbers of textures.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Layer {
-    /// Is the number of the texture.
-    pub texture: usize,
-    /// Is how often it repeats from one side of the ground to the other.
+pub struct Layer<T = usize> {
+    /// Has the color, and the roughness instead of how much it covers.
+    pub colors: T,
+    /// Has x and y of the direction, the height, and how much light arrives in dark corners.
+    pub bumps: T,
+    /// Is how often both repeat from one side of the ground to the other.
     pub repeats: f32,
+    /// Is multiplied with x and z of the direction, so that bumps get steeper below 1.
+    pub flatness: f32,
+    /// Is multiplied with the height where layers meet.
+    pub height: f32,
+}
+
+impl<T> Layer<T> {
+    /// Returns the same layer with other textures, unless one of them is missing.
+    pub(crate) fn with<U>(self, mut find: impl FnMut(T, Content) -> Option<U>) -> Option<Layer<U>> {
+        Some(Layer {
+            colors: find(self.colors, Content::Colors)?,
+            bumps: find(self.bumps, Content::Numbers)?,
+            repeats: self.repeats,
+            flatness: self.flatness,
+            height: self.height,
+        })
+    }
 }
 
 /// Is the ground as it is in its file.
@@ -54,8 +78,8 @@ pub(crate) struct Heights {
     pub(crate) tiles: Vec<Mesh>,
     pub(crate) side: u32,
     pub(crate) cover: Vec<u32>,
-    /// Are the names of textures, and how often they repeat.
-    pub(crate) layers: Vec<(String, f32)>,
+    pub(crate) layers: Vec<Layer<String>>,
+    pub(crate) sharpness: Option<f32>,
 }
 
 impl Heights {
@@ -113,6 +137,9 @@ impl Heights {
                 .collect(),
             place,
         };
+        let settings = &json["MaterialSettings"];
+        let is_sharp = settings["HeightBlendEnabled"].as_bool().unwrap_or(true);
+        let sharpness = settings["HeightBlendSharpness"].as_f64();
         let layers = json["Materials"].as_array().into_iter().flatten();
         let layers = layers
             .map(|layer| read_layer(folders, layer["Path"].as_str().unwrap_or_default(), size));
@@ -121,20 +148,26 @@ impl Heights {
             side: side as u32,
             cover: grid.cover,
             layers: layers.collect::<Result<_, _>>()?,
+            sharpness: is_sharp.then(|| sharpness.map_or(SHARPNESS, |sharpness| sharpness as f32)),
         })
     }
 }
 
-/// Returns the name of the texture of a layer, and how often it repeats over the whole ground.
-fn read_layer(folders: &Folders, name: &str, size: f32) -> Result<(String, f32), Error> {
+/// Reads a layer of ground with this size.
+fn read_layer(folders: &Folders, name: &str, size: f32) -> Result<Layer<String>, Error> {
     let path = folders
         .path(name)
         .ok_or(Error::Missing("layer of the ground"))?;
-    let scale = Resource::open(&path)?.json()?["UVScale"]
-        .as_f64()
-        .unwrap_or(1.0) as f32;
-    let texture = format!("{}_tmat_bcr.generated.vtex", name.trim_suffix(".tmat"));
-    Ok((texture, size / REPEAT / scale.max(f32::EPSILON)))
+    let json = Resource::open(&path)?.json()?;
+    let number = |name: &str| json[name].as_f64().unwrap_or(1.0) as f32;
+    let texture = |what| format!("{}_tmat_{what}.generated.vtex", name.trim_suffix(".tmat"));
+    Ok(Layer {
+        colors: texture("bcr"),
+        bumps: texture("nho"),
+        repeats: size / REPEAT / number("UVScale").max(f32::EPSILON),
+        flatness: 1.0 / number("NormalStrength").max(f32::EPSILON),
+        height: number("HeightBlendStrength"),
+    })
 }
 
 fn inflate(packed: &[u8], size: usize) -> Result<Vec<u8>, Error> {
@@ -266,6 +299,7 @@ mod tests {
         let json = json!({
             "Resolution": SIDE, "TerrainSize": 6500.0, "TerrainHeight": 500.0,
             "Materials": [{ "Path": "sand.tmat" }],
+            "MaterialSettings": { "HeightBlendSharpness": 0.5 },
         });
         let bytes = file(
             &[
@@ -277,7 +311,7 @@ mod tests {
         fs::write(folder.join("a.terrain_c"), bytes).unwrap();
         fs::write(
             folder.join("sand.tmat_c"),
-            file(&[("DATA", b"{\"UVScale\":2}")], b""),
+            file(&[("DATA", b"{\"UVScale\":2,\"NormalStrength\":4}")], b""),
         )
         .unwrap();
         let place = Affine3A::from_translation(Vec3::new(0.0, 0.0, 10.0));
@@ -287,8 +321,15 @@ mod tests {
         assert_eq!(ground.tiles.len(), 4);
         assert_eq!(
             ground.layers,
-            [("sand_tmat_bcr.generated.vtex".to_owned(), 6500.0 / 64.0)]
+            [Layer {
+                colors: "sand_tmat_bcr.generated.vtex".to_owned(),
+                bumps: "sand_tmat_nho.generated.vtex".to_owned(),
+                repeats: 6500.0 / 64.0,
+                flatness: 0.25,
+                height: 1.0,
+            }]
         );
+        assert_eq!(ground.sharpness, Some(0.5));
         assert!(ground.cover.iter().all(|cover| *cover == 3));
         let triangles: usize = ground.tiles.iter().map(Mesh::len).sum();
         assert!(triangles < 2 * 64 * 64 / 4, "{triangles} triangles");

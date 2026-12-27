@@ -119,11 +119,11 @@ impl Map {
                 layers: ground
                     .layers
                     .into_iter()
-                    .map(|(texture, repeats)| Layer {
-                        texture: names.texture(texture, Content::Colors),
-                        repeats,
+                    .filter_map(|layer| {
+                        layer.with(|name, content| Some(names.texture(name, content)))
                     })
                     .collect(),
+                sharpness: ground.sharpness,
             });
         }
         map.light = scene.light;
@@ -223,16 +223,12 @@ impl Map {
         }
         // The ground names its layers by their order, so it needs all of them.
         self.ground.take_if(|ground| {
-            ground
-                .layers
-                .iter_mut()
-                .any(|layer| match numbers[layer.texture] {
-                    Some(number) => {
-                        layer.texture = number;
-                        false
-                    }
-                    None => true,
-                })
+            let layers = ground.layers.iter();
+            let layers = layers.map(|layer| layer.with(|texture, _| numbers[texture]));
+            let layers: Option<Vec<_>> = layers.collect();
+            let is_broken = layers.is_none();
+            ground.layers = layers.unwrap_or_default();
+            is_broken
         });
     }
 }

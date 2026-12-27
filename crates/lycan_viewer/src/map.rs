@@ -22,7 +22,7 @@ use bevy::light::cluster::ClusterConfig;
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::math::Vec3A;
 use bevy::mesh::{Indices, PrimitiveTopology};
-use bevy::pbr::{ExtendedMaterial, MaterialExtension, ScreenSpaceTransmission};
+use bevy::pbr::ScreenSpaceTransmission;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
@@ -64,41 +64,57 @@ const FRESH: u32 = 3;
 const UNREADABLE: &str = "Its files can't be read";
 
 /// Is the material of the painted ground.
-type Painted = ExtendedMaterial<StandardMaterial, Layers>;
-
-/// Are the textures of the ground, and which of them is where.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
-struct Layers {
-    #[uniform(100)]
-    repeats: Repeats,
-    #[texture(101, sample_type = "u_int")]
+struct Painted {
+    #[uniform(0)]
+    paint: Paint,
+    #[texture(1, sample_type = "u_int")]
     cover: Handle<Image>,
-    #[sampler(102)]
-    #[texture(103)]
-    layer_0: Handle<Image>,
-    #[texture(104)]
-    layer_1: Handle<Image>,
-    #[texture(105)]
-    layer_2: Handle<Image>,
-    #[texture(106)]
-    layer_3: Handle<Image>,
-    #[texture(107)]
-    layer_4: Handle<Image>,
-    #[texture(108)]
-    layer_5: Handle<Image>,
-    #[texture(109)]
-    layer_6: Handle<Image>,
-    #[texture(110)]
-    layer_7: Handle<Image>,
+    #[sampler(2)]
+    #[texture(3)]
+    color_0: Handle<Image>,
+    #[texture(4)]
+    color_1: Handle<Image>,
+    #[texture(5)]
+    color_2: Handle<Image>,
+    #[texture(6)]
+    color_3: Handle<Image>,
+    #[texture(7)]
+    color_4: Handle<Image>,
+    #[texture(8)]
+    color_5: Handle<Image>,
+    #[texture(9)]
+    color_6: Handle<Image>,
+    #[texture(10)]
+    color_7: Handle<Image>,
+    #[texture(11)]
+    bumps_0: Handle<Image>,
+    #[texture(12)]
+    bumps_1: Handle<Image>,
+    #[texture(13)]
+    bumps_2: Handle<Image>,
+    #[texture(14)]
+    bumps_3: Handle<Image>,
+    #[texture(15)]
+    bumps_4: Handle<Image>,
+    #[texture(16)]
+    bumps_5: Handle<Image>,
+    #[texture(17)]
+    bumps_6: Handle<Image>,
+    #[texture(18)]
+    bumps_7: Handle<Image>,
 }
 
-/// Is how often each texture repeats, in the form that shaders need.
+/// Has what the shader needs to know about each layer of the ground.
 #[derive(Clone, Copy, Debug, ShaderType)]
-struct Repeats {
-    all: [Vec4; LAYERS / 4],
+struct Paint {
+    /// Are how often each layer repeats, how flat its bumps are, and how high.
+    layers: [Vec4; LAYERS],
+    /// Is how sharply layers meet, or below 0 if they only fade.
+    sharpness: f32,
 }
 
-impl MaterialExtension for Layers {
+impl Material for Painted {
     fn fragment_shader() -> ShaderRef {
         "embedded://lycan_viewer/render/ground.wesl".into()
     }
@@ -292,9 +308,8 @@ struct Ready {
 struct Ground {
     tiles: Vec<Mesh>,
     cover: Image,
-    /// Are the numbers of the textures.
-    layers: [usize; LAYERS],
-    repeats: Repeats,
+    layers: [lycan_map::Layer; LAYERS],
+    paint: Paint,
 }
 
 /// Creates the light for the map, which no figure gets.
@@ -487,21 +502,27 @@ fn receive(
     commands.spawn_batch(solid);
     commands.spawn_batch(wet);
     if let Some(ground) = ready.ground {
-        let layer = |i: usize| images_[ground.layers[i]].clone();
+        let color = |i: usize| images_[ground.layers[i].colors].clone();
+        let bumps = |i: usize| images_[ground.layers[i].bumps].clone();
         let material = painted.add(Painted {
-            base: StandardMaterial::default(),
-            extension: Layers {
-                repeats: ground.repeats,
-                cover: images.add(ground.cover),
-                layer_0: layer(0),
-                layer_1: layer(1),
-                layer_2: layer(2),
-                layer_3: layer(3),
-                layer_4: layer(4),
-                layer_5: layer(5),
-                layer_6: layer(6),
-                layer_7: layer(7),
-            },
+            paint: ground.paint,
+            cover: images.add(ground.cover),
+            color_0: color(0),
+            color_1: color(1),
+            color_2: color(2),
+            color_3: color(3),
+            color_4: color(4),
+            color_5: color(5),
+            color_6: color(6),
+            color_7: color(7),
+            bumps_0: bumps(0),
+            bumps_1: bumps(1),
+            bumps_2: bumps(2),
+            bumps_3: bumps(3),
+            bumps_4: bumps(4),
+            bumps_5: bumps(5),
+            bumps_6: bumps(6),
+            bumps_7: bumps(7),
         });
         let tiles: Vec<_> = ground
             .tiles
@@ -703,14 +724,14 @@ impl Ground {
     fn new(ground: lycan_map::Ground) -> Self {
         // shortcut: more textures than the shader knows look like the last one, until a map has them.
         let layer = |i: usize| ground.layers[i.min(ground.layers.len() - 1)];
-        let mut repeats = [Vec4::ONE; LAYERS / 4];
-        for i in 0..LAYERS {
-            repeats[i / 4][i % 4] = layer(i).repeats;
-        }
+        let layers = std::array::from_fn(layer);
         let cover = ground.cover.iter().flat_map(|cover| cover.to_le_bytes());
         Ground {
-            layers: std::array::from_fn(|i| layer(i).texture),
-            repeats: Repeats { all: repeats },
+            layers,
+            paint: Paint {
+                layers: layers.map(|layer| vec4(layer.repeats, layer.flatness, layer.height, 0.0)),
+                sharpness: ground.sharpness.unwrap_or(-1.0),
+            },
             cover: Image::new(
                 UVec2::splat(ground.side).to_extents(),
                 TextureDimension::D2,
