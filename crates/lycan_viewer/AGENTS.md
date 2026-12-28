@@ -14,6 +14,8 @@ Both run in one thread, and Bevy only goes on when something changed or the map 
 2. `act.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
 3. The systems in `viewer.rs` update the view, and those in `parts` write the result into the window.
 
+### Camera
+
 `W`, `A`, `S` and `D` move the camera for as long as they are held, so they don't become an `Action` for `act.rs`.
 `Desk::listen` notes in `Driving` which keys are held, and `camera::drive` flies where the camera looks, or moves the map in 2D.
 The wheel sets how fast in `Flight`, but it zooms in 2D and while the camera follows someone.
@@ -21,10 +23,18 @@ While a button is held in 3D, the mouse looks around on the spot, or around whoe
 `Desk::hold` locks and hides it for that, and then only `Ear` hears how it moves, because Slint gets no places any more.
 X11 can't lock it, so there the places have to do.
 
+In 2D, `Pilot::dimensions` keeps the camera straight above with north up, and it has no perspective.
+There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
+The mouse and the scale take the nearer of voxels and `Terrain::hit`.
+
+### Recordings
+
 `workshop/` reads recordings, follows the running game and builds voxels, all in the background.
 The running game is a recording in memory that is replaced about twice a second, so everything that works with a recording also works live.
 Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
 Use `Opened::captures` for where people are, and `Opened::known` for a moment that the diary has to know.
+
+### Rest
 
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
@@ -32,33 +42,40 @@ People only count as moving once someone in the view got half a pixel farther, w
 `Desk::plan` in `interface.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
 It also keeps the program at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
+
+### Map
+
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
 While the window has the focus, `Rest::is_live` lets the map go on.
-`flow` in `map.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
+`clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
-The mouse and the scale take the nearer of voxels and `Terrain::hit`.
+
+### Layers
+
 Each layer of the view has a switch in `Settings`, such as `has_voxels` and `has_people`.
 Hidden voxels are an empty box for `Rays`, because their pass also draws the map.
 `Settings::has_map` hides everything of it, and then only the sun is another one than without a map.
-In 2D, `Pilot::is_flat` keeps the camera straight above with north up, and it has no perspective.
-There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
 
 ## Files
 
 | Files | Job |
 | --- | --- |
 | `main.rs`, `lib.rs`, `stage.rs`, `interface.rs` | Start the program, run Bevy without a window, and connect it with Slint |
-| `viewer.rs` | Lists the Bevy systems in their order, and opens recordings |
+| `viewer.rs` | Lists the Bevy systems in their order |
+| `opening.rs` | Opens recordings, and shows what the workshop made of them |
+| `voxels.rs` | Orders voxels, and says how the view shows them |
 | `recording/` | Has the opened recording, with sums and a diary of who was there when |
 | `workshop/` | Reads recordings, follows the running game, and builds voxels in the background |
 | `playback/` | Moves through a recording, and tells where everyone is and was |
 | `people/` | Knows who is there, who is chosen, and what everyone does |
 | `figures/` | Draws people and their trails |
 | `view.rs`, `wake.rs` | Have what the camera and all that it shows share, and let threads wake up the program |
-| `camera.rs`, `picture.rs` | Move the camera, and save pictures |
+| `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
+| `picture.rs` | Saves pictures |
 | `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
 | `parts/` | Fills one part of the window in each file |
-| `map.rs` | Reads the map of the game, and lets its water and wind move |
+| `map.rs` | Reads the map of the game |
+| `clock.rs` | Lets water and wind move |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs` | Writes times and names |
 

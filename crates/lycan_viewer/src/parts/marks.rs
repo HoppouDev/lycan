@@ -10,7 +10,7 @@ use slint::{ComponentHandle, Model};
 use super::{Front, fill};
 use crate::camera::{Click, Followed, Move};
 use crate::figures::{HEIGHT, RADIUS};
-use crate::people::{Chosen, Crowd, Selection};
+use crate::people::{Chosen, Crowd};
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 use crate::view::View;
@@ -388,13 +388,7 @@ pub(super) fn click(
         let figure = || settings.has_people.then(figure).flatten();
         let player = mark.map(|mark| mark.people[0]).or_else(figure);
         match (player, click.again) {
-            (Some(player), None) => {
-                let selection = match click.adds {
-                    true => Selection::Toggle,
-                    false => Selection::Replace,
-                };
-                chosen.click(player, selection, &mut settings);
-            }
+            (Some(player), None) => chosen.click(player, click.selection, &mut settings),
             (Some(player), Some(_)) => {
                 chosen.add(player);
                 settings.viewpoint = Viewpoint::Follow;

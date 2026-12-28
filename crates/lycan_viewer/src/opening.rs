@@ -1,0 +1,135 @@
+//! Opens recordings, and shows what the workshop made of them.
+
+use bevy::prelude::*;
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use lycan_recording::Moment;
+use lycan_render::Textures;
+
+use crate::camera::{Move, Pilot, Stir};
+use crate::people::Chosen;
+use crate::picture::Painter;
+use crate::playback::Playback;
+use crate::recording::Opened;
+use crate::settings::{Settings, Viewpoint};
+use crate::status::Status;
+use crate::wake::Wake;
+use crate::workshop::{Built, News, Source, Workshop};
+
+/// Says what to do when there is nothing to open.
+pub(crate) const NOTHING: &str =
+    "There are no recordings yet. Press R to start one, or L to watch the running game.";
+
+/// Asks to open a recording.
+#[derive(Debug, Message)]
+pub(crate) struct Open(pub(crate) Source);
+
+/// Shows nothing any more, because no recording is left.
+pub(crate) fn close(world: &mut World) {
+    world.remove_resource::<Workshop>();
+    world.remove_resource::<Built>();
+    world.remove_resource::<Opened>();
+    world.insert_resource(Status::Problem(NOTHING.to_owned()));
+}
+
+/// Starts to read a recording.
+pub(crate) fn open(
+    mut commands: Commands,
+    mut asked: MessageReader<Open>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    wake: Option<Res<Wake>>,
+    painters: Query<Entity, With<Painter>>,
+    mut status: ResMut<Status>,
+) {
+    let Some(Open(source)) = asked.read().last() else {
+        return;
+    };
+    let wake = wake.map(|wake| wake.clone());
+    let wake = move || {
+        if let Some(Wake(wake)) = &wake {
+            wake();
+        }
+    };
+    let text = match source {
+        Source::Live => {
+            // The game may take long to appear, and the last recording would look like it.
+            commands.remove_resource::<Built>();
+            commands.remove_resource::<Opened>();
+            for painter in &painters {
+                commands.entity(painter).despawn();
+            }
+            "Looking for the game"
+        }
+        _ => "Opening the recording",
+    };
+    *status = Status::Working(text.to_owned());
+    commands.insert_resource(Workshop::open(
+        source.clone(),
+        device.clone(),
+        queue.clone(),
+        wake,
+    ));
+}
+
+/// Takes what the background thread finished.
+pub(crate) fn receive(
+    mut commands: Commands,
+    workshop: Option<ResMut<Workshop>>,
+    mut settings: ResMut<Settings>,
+    mut playback: ResMut<Playback>,
+    mut chosen: ResMut<Chosen>,
+    mut stir: ResMut<Stir>,
+    mut pilot: ResMut<Pilot>,
+    mut status: ResMut<Status>,
+    painters: Query<Entity, With<Painter>>,
+    mut moves: MessageWriter<Move>,
+    mut is_framed: Local<bool>,
+) {
+    let Some(mut workshop) = workshop else {
+        return;
+    };
+    while let Some(news) = workshop.bypass_change_detection().news() {
+        match news {
+            News::Opened(opened) => {
+                *status = Status::Idle;
+                // A picture can't go on without its recording.
+                painters
+                    .iter()
+                    .for_each(|painter| commands.entity(painter).despawn());
+                *playback = Playback::start(&opened);
+                workshop.bypass_change_detection().start_over();
+                *chosen = Chosen::default();
+                settings.time = Moment::BEGIN..Moment::MAX;
+                settings.let_go();
+                *is_framed = false;
+                commands.remove_resource::<Built>();
+                commands.insert_resource(opened);
+            }
+            News::Grown(opened, ticket) => {
+                // The game is there again.
+                if matches!(*status, Status::Working(_)) {
+                    *status = Status::Idle;
+                }
+                commands.insert_resource(opened);
+                drop(ticket);
+            }
+            News::Waiting(text) => *status = Status::Working(text),
+            News::Failed(why) => *status = Status::Problem(why),
+            News::Built(built) => {
+                if !std::mem::replace(&mut *is_framed, true) {
+                    *pilot = pilot.start_over();
+                    moves.write(Move::Start);
+                } else if playback.is_live
+                    && pilot.shows_everything
+                    && settings.viewpoint == Viewpoint::Free
+                {
+                    // The running game reaches more of the map over time.
+                    moves.write(Move::Everything);
+                }
+                stir.0 = true;
+                commands.insert_resource::<Textures>(built.textures.clone());
+                commands.insert_resource(*built);
+            }
+        }
+    }
+}

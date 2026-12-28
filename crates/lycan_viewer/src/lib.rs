@@ -15,10 +15,12 @@
 
 mod act;
 mod camera;
+mod clock;
 mod figures;
 mod interface;
 mod keys;
 mod map;
+mod opening;
 mod parts;
 mod people;
 mod picture;
@@ -34,6 +36,7 @@ mod tests;
 mod text;
 mod view;
 mod viewer;
+mod voxels;
 mod wake;
 mod workshop;
 
@@ -48,7 +51,7 @@ use crate::interface::{Ear, Interface};
 use crate::recording::MapChoice;
 use crate::saved::Store;
 use crate::stage::Stage;
-use crate::viewer::first;
+use crate::viewer::{ViewerPlugin, first};
 use crate::workshop::Source;
 
 /// Runs the program with the arguments from the command line until its window closes.
@@ -62,7 +65,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         return Ok(recorder::record()?);
     }
     let source = argument.map(|folder| Source::Folder(PathBuf::from(folder), MapChoice::Longest));
-    let stage = Stage::new(source.or_else(first), ());
+    let stage = Stage::new(ViewerPlugin {
+        source: source.or_else(first),
+    });
     let ear = Ear::default();
     slint::BackendSelector::new()
         .require_wgpu_30(stage.graphics())

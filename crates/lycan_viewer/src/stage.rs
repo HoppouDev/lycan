@@ -22,8 +22,6 @@ use crate::camera;
 use crate::playback::Playback;
 use crate::status::Status;
 use crate::view::View;
-use crate::viewer::ViewerPlugin;
-use crate::workshop::Source;
 
 /// Has the 3D world.
 pub(crate) struct Stage {
@@ -54,12 +52,10 @@ fn run_on_one_thread(world: &mut World) {
 }
 
 impl Stage {
-    /// Prepares everything, and opens a recording or the running game with the first update.
-    ///
-    /// `more` are plugins that only some callers need.
-    pub(crate) fn new<M>(source: Option<Source>, more: impl Plugins<M>) -> Self {
+    /// Prepares the world with these plugins, and the camera that draws it.
+    pub(crate) fn new<M>(plugins: impl Plugins<M>) -> Self {
         let mut app = App::new();
-        app.add_plugins((
+        app.add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
                     primary_window: None,
@@ -68,9 +64,8 @@ impl Stage {
                 })
                 // The picture has to be finished when Slint draws it.
                 .disable::<PipelinedRenderingPlugin>(),
-            ViewerPlugin { source },
-        ))
-        .add_plugins(more)
+        )
+        .add_plugins(plugins)
         .insert_resource(RenderErrorHandler(|_, world, _| {
             report(world);
             RenderErrorPolicy::StopRendering

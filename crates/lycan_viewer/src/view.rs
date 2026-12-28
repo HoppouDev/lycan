@@ -10,6 +10,38 @@ pub(crate) const VIEW_LAYER: usize = 1;
 /// As in most games, a wider window shows more at its sides, and not less above.
 pub(crate) const REACH: f32 = 9.0 / 16.0;
 
+/// Says how a view shows the world.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum Dimensions {
+    /// Is a map, seen straight from above with north up and without perspective.
+    Two,
+    #[default]
+    Three,
+}
+
+impl Dimensions {
+    /// Returns what a camera shows now.
+    pub(crate) fn of(camera: &Camera) -> Self {
+        match camera.clip_from_view().w_axis.w == 1.0 {
+            true => Dimensions::Two,
+            false => Dimensions::Three,
+        }
+    }
+
+    /// Returns the other one.
+    pub(crate) fn other(self) -> Self {
+        match self {
+            Dimensions::Two => Dimensions::Three,
+            Dimensions::Three => Dimensions::Two,
+        }
+    }
+
+    /// Returns whether it is a map in 2D.
+    pub(crate) fn is_flat(self) -> bool {
+        self == Dimensions::Two
+    }
+}
+
 /// Is the camera that the user moves.
 #[derive(Component, Debug)]
 pub(crate) struct View;
@@ -27,13 +59,11 @@ pub(crate) fn deep() -> Projection {
     })
 }
 
-/// Returns whether a camera has no perspective.
-pub(crate) fn is_flat(camera: &Camera) -> bool {
-    camera.clip_from_view().w_axis.w == 1.0
-}
-
 /// Returns how many meters the view shows from top to bottom, for what is this far away.
 pub(crate) fn height(camera: &Camera, distance: f32) -> f32 {
-    let far = if is_flat(camera) { 1.0 } else { distance };
+    let far = match Dimensions::of(camera) {
+        Dimensions::Two => 1.0,
+        Dimensions::Three => distance,
+    };
     2.0 * far / camera.clip_from_view().y_axis.y
 }

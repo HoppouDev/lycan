@@ -1,0 +1,104 @@
+//! Creates the camera and its light.
+
+use bevy::anti_alias::fxaa::Fxaa;
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{Hdr, RenderTarget, SubCameraView};
+use bevy::camera_controller::pan_orbit_camera::prelude::*;
+use bevy::core_pipeline::prepass::DepthPrepass;
+use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::light::cluster::ClusterConfig;
+use bevy::prelude::*;
+use bevy::render::camera::TemporalJitter;
+use bevy::render::view::NoIndirectDrawing;
+use lycan_render::{HIGH, Halved, Look, Rays, Rest, SUN, add_camera, colors};
+
+use crate::view::{VIEW_LAYER, View, deep};
+
+/// Returns everything that a camera for voxels needs.
+pub(crate) fn camera(
+    image: Handle<Image>,
+    order: isize,
+    sub_camera_view: Option<SubCameraView>,
+) -> impl Bundle {
+    (
+        Camera3d::default(),
+        Camera {
+            order,
+            sub_camera_view,
+            clear_color: colors::color(colors::NIGHT).into(),
+            ..default()
+        },
+        RenderTarget::Image(image.into()),
+        Hdr,
+        Msaa::Off,
+        DepthPrepass,
+        // There are no lamps, and too few figures to let the graphics card pick them.
+        ClusterConfig::Single,
+        NoIndirectDrawing,
+        // Other curves would change the colors, which the legend explains.
+        Tonemapping::Linear,
+        TemporalJitter::default(),
+        RenderLayers::layer(VIEW_LAYER),
+    )
+}
+
+/// Creates the camera and the light for figures.
+pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
+    world.spawn((
+        DirectionalLight {
+            illuminance: 1800.0,
+            ..default()
+        },
+        Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
+        RenderLayers::layer(VIEW_LAYER),
+    ));
+    let controller = PanOrbitCamera {
+        perspective: projections::PerspectiveSettings {
+            near_clip_limits: 0.05..1.0,
+            ..default()
+        },
+        orthographic: projections::OrthographicSettings {
+            near_clip_limits: HIGH..HIGH,
+            ..default()
+        },
+        zoom_limits: zoom::ZoomLimits {
+            min_size_per_pixel: 0.001,
+            max_size_per_pixel: 5.0,
+            zoom_through_objects: true,
+        },
+        ..default()
+    };
+    let view = world.spawn((
+        View,
+        camera(picture, -1, None),
+        deep(),
+        Transform::default(),
+        controller,
+        Rays::default(),
+        Look::default(),
+        Rest::new(Look::default().frames()),
+        Halved::default(),
+        Fxaa::default(),
+    ));
+    let view = view.id();
+    world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
+        add_camera(&mut world.commands(), &mut images, view, -3);
+    });
+    world.flush();
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+
+    #[test]
+    fn the_view_is_90_degrees_wide() {
+        let mut projection = deep();
+        projection.update(1600.0, 900.0);
+        let edge = projection
+            .get_clip_from_view()
+            .project_point3(vec3(1.0, 0.0, -1.0));
+        assert!((edge.x - 1.0).abs() < 1e-5, "{edge}");
+    }
+}

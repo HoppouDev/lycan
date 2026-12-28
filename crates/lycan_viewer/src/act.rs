@@ -217,7 +217,7 @@ impl Controls<'_, '_> {
     fn look(&mut self, action: Action, value: i32) {
         let viewpoint = match action {
             // A map never looks to the side, so it only follows them.
-            Action::Eyes if !self.pilot.is_flat => Viewpoint::Eyes,
+            Action::Eyes if !self.pilot.dimensions.is_flat() => Viewpoint::Eyes,
             _ => Viewpoint::Follow,
         };
         if self.settings.viewpoint == viewpoint && value == 0 {

@@ -26,9 +26,11 @@ use slint::{
 use crate::act::{PICTURES, next};
 use crate::camera::{Drive, Motion, Pilot, Room, SLIP, Touch};
 use crate::keys::{self, Driving, Held, Wish};
+use crate::opening::{Open, close};
 use crate::parts::marks::{self, Mouse};
 use crate::parts::people::Search;
 use crate::parts::{attach, model};
+use crate::people::Selection;
 use crate::picture::{Saved, show_folder};
 use crate::playback::Playback;
 use crate::recording::{MapChoice, Offer, Opened, offers, throw_away};
@@ -37,7 +39,6 @@ use crate::settings::{PictureSize, Settings};
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::text::{clock, date, long};
-use crate::viewer::{Open, close};
 use crate::wake::Wake;
 use crate::workshop::Source;
 
@@ -143,7 +144,7 @@ impl Desk {
                 self.key.set(None);
                 driving.release_all();
                 if self.is_held.get() {
-                    self.release(false);
+                    self.release(Selection::Replace);
                 }
             }
             WinitEvent::ModifiersChanged(held) => self.is_fast.set(held.state().shift_key()),
@@ -443,7 +444,13 @@ impl Desk {
 
     /// Holds the mouse, so that no edge of the screen stops it, unless a map moves with it.
     fn hold(&self, window: &MainWindow) {
-        let is_flat = self.stage.borrow_mut().world().resource::<Pilot>().is_flat;
+        let is_flat = self
+            .stage
+            .borrow_mut()
+            .world()
+            .resource::<Pilot>()
+            .dimensions
+            .is_flat();
         if is_flat {
             return;
         }
@@ -458,8 +465,8 @@ impl Desk {
         self.is_held.set(is_held == Some(true));
     }
 
-    /// Ends what the mouse does while a button is pressed. `adds` is for a click.
-    fn release(&self, adds: bool) {
+    /// Ends what the mouse does while a button is pressed.
+    fn release(&self, selection: Selection) {
         self.pressed.set(None);
         if self.is_held.replace(false)
             && let Some(window) = self.window.upgrade()
@@ -470,7 +477,7 @@ impl Desk {
                 window.set_cursor_visible(true);
             });
         }
-        self.tell(Touch::Release { adds });
+        self.tell(Touch::Release(selection));
     }
 
     /// Shows who is below the mouse, or moves the camera with it.
@@ -727,7 +734,12 @@ fn listen_to_mouse(window: &MainWindow, desk: &Rc<Desk>) {
     let shared = Rc::clone(desk);
     window.on_left(move || shared.point(None));
     let shared = Rc::clone(desk);
-    window.on_released(move |adds| shared.release(adds));
+    window.on_released(move |adds| {
+        shared.release(match adds {
+            true => Selection::Toggle,
+            false => Selection::Replace,
+        });
+    });
     let shared = Rc::clone(desk);
     window.on_scrolled(move |x, y, by| {
         let place = vec2(x, y);

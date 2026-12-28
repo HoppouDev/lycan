@@ -19,13 +19,14 @@ use lycan_render::{Land, Look, MapView, Rays, Rest, STILL, colors};
 
 use crate::camera::{Drive, EYES, Motion, Move, Pilot, Stir, Touch};
 use crate::map::Reading;
-use crate::people::Chosen;
+use crate::opening::Open;
+use crate::people::{Chosen, Selection};
 use crate::playback::Playback;
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Stage;
 use crate::status::Status;
-use crate::view::{View, is_flat};
-use crate::viewer::Open;
+use crate::view::{Dimensions, View};
+use crate::viewer::ViewerPlugin;
 use crate::workshop::{Built, Source};
 
 /// Is the size of the view that nobody sees.
@@ -85,7 +86,7 @@ fn color_at(picture: &Image, pixel: UVec2) -> Srgba {
 
 /// Opens a recording that is not in a file.
 fn open(recording: lycan_recording::Recording) -> Stage {
-    let mut stage = Stage::new(None, RenderDiagnosticsPlugin);
+    let mut stage = Stage::new((ViewerPlugin { source: None }, RenderDiagnosticsPlugin));
     let source = Source::Map(PathBuf::new(), Arc::new(recording), MapId::default());
     stage.world().write_message(Open(source));
     stage.resize(VIEW, 1.0);
@@ -299,7 +300,7 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
     let world = stage.world();
     let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
     let (camera, transform) = view.single(world).unwrap();
-    assert!(is_flat(camera));
+    assert!(Dimensions::of(camera).is_flat());
     assert!(transform.forward().dot(Vec3::NEG_Y) > 0.9999);
     assert!(transform.up().dot(Vec3::NEG_Z) > 0.9999);
     let on_view = |place| camera.world_to_viewport(transform, place).unwrap();
@@ -316,7 +317,7 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
     stage.update();
     run_until(&mut stage, |world| !is_drawing(world));
     let (camera, transform) = view.single(stage.world()).unwrap();
-    assert!(!is_flat(camera));
+    assert!(!Dimensions::of(camera).is_flat());
     assert!(transform.forward().dot(Vec3::NEG_Y) < 0.9);
 }
 
@@ -333,7 +334,7 @@ fn the_mouse_looks_around_on_the_spot_and_the_wheel_only_changes_the_speed() {
     world.write_message(Touch::Press { place, picks: true });
     world.write_message(Touch::Move(place + Vec2::X * 10.0));
     world.write_message(Touch::Turn(vec2(200.0, 0.0)));
-    world.write_message(Touch::Release { adds: false });
+    world.write_message(Touch::Release(Selection::Replace));
     world.write_message(Touch::Scroll { place, by: 60.0 });
     stage.update();
     let after = *view.single(stage.world()).unwrap();

@@ -1,14 +1,14 @@
 //! Saves pictures of the view that are larger and smoother than the screen.
 
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::{fs, io};
 
 use bevy::camera::SubCameraView;
+use bevy::image::IntoDynamicImageError;
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::TextureFormat;
@@ -35,8 +35,21 @@ pub(crate) struct TakePicture(pub(crate) PictureSize);
 #[derive(Debug, Message)]
 pub(crate) struct Cancel;
 
+/// Is why a picture can't be saved.
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error("can't create the folder {PICTURES}: {0}")]
+    Folder(#[source] io::Error),
+    #[error("every name for it is taken")]
+    NoName,
+    #[error("the graphics card sent no colors: {0}")]
+    Colors(#[from] IntoDynamicImageError),
+    #[error("{0}")]
+    File(#[source] Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// Is the camera of a picture that is not finished yet.
-#[derive(Component, Debug)]
+#[derive(Clone, Component, Debug)]
 pub(crate) struct Painter {
     image: Handle<Image>,
     path: PathBuf,
@@ -45,8 +58,8 @@ pub(crate) struct Painter {
 /// Hears from the threads that write files, because a large picture takes seconds.
 #[derive(Debug, Resource)]
 pub(crate) struct Saved {
-    sender: Sender<Result<PathBuf, String>>,
-    receiver: Mutex<Receiver<Result<PathBuf, String>>>,
+    sender: Sender<Result<PathBuf, Error>>,
+    receiver: Mutex<Receiver<Result<PathBuf, Error>>>,
     /// Has the threads that may still write.
     writers: Vec<JoinHandle<()>>,
 }
@@ -121,10 +134,9 @@ pub(crate) fn start(
     let path = match free_path(Path::new(PICTURES), &name) {
         Ok(path) => path,
         Err(e) => {
-            let text = format!(
-                "Can't create the folder {PICTURES}: {e}. Start the viewer from a folder that you can write to."
-            );
-            *status = Status::Problem(text);
+            *status = Status::Problem(format!(
+                "Can't save the picture: {e}. Start the viewer from a folder that you can write to."
+            ));
             return;
         }
     };
@@ -146,14 +158,14 @@ pub(crate) fn start(
 }
 
 /// Returns a path in `folder` that no file has yet, and creates the folder.
-fn free_path(folder: &Path, name: &str) -> io::Result<PathBuf> {
-    fs::create_dir_all(folder)?;
+fn free_path(folder: &Path, name: &str) -> Result<PathBuf, Error> {
+    fs::create_dir_all(folder).map_err(Error::Folder)?;
     let more = (2..).map(|number| format!("{name} ({number}).png"));
     std::iter::once(format!("{name}.png"))
         .chain(more)
         .map(|name| folder.join(name))
         .find(|path| !path.exists())
-        .ok_or_else(|| io::Error::other("there is no free name"))
+        .ok_or(Error::NoName)
 }
 
 /// Opens the folder with the pictures in the file manager.
@@ -201,44 +213,53 @@ pub(crate) fn go_on(
     jitter.offset = shake(rest.frame, camera.clip_from_view());
     *status = Status::Painting(rest.share(left));
     if left == 0 {
-        let path = painter.path.clone();
-        let image = painter.image.clone();
-        commands.spawn(Screenshot::image(image.clone())).observe(
-            move |captured: On<ScreenshotCaptured>,
-                  mut commands: Commands,
-                  mut images: ResMut<Assets<Image>>,
-                  painters: Query<(), With<Painter>>,
-                  mut saved: ResMut<Saved>,
-                  mut status: ResMut<Status>,
-                  wake: Option<Res<Wake>>| {
-                // It may have been canceled while the picture was on its way.
-                if !painters.contains(entity) {
-                    return;
-                }
-                commands.entity(entity).despawn();
-                images.remove(&image);
-                *status = Status::Working("Saving the picture".to_owned());
-                let wake = wake.map(|wake| wake.clone());
-                let (picture, path, sender) =
-                    (captured.image.clone(), path.clone(), saved.sender.clone());
-                saved.writers.retain(|writer| !writer.is_finished());
-                saved.writers.push(thread::spawn(move || {
-                    // The app may be closed by now, and then nobody reads this.
-                    let _ = sender.send(save(picture, &path).map(|()| path));
-                    if let Some(Wake(wake)) = wake {
-                        wake();
-                    }
-                }));
-            },
-        );
+        commands
+            .spawn(Screenshot::image(painter.image.clone()))
+            .observe(keep(entity, painter.clone()));
+    }
+}
+
+/// Returns what saves the picture of a camera as soon as the graphics card sends it.
+fn keep(
+    entity: Entity,
+    painter: Painter,
+) -> impl Fn(
+    On<ScreenshotCaptured>,
+    Commands,
+    ResMut<Assets<Image>>,
+    Query<(), With<Painter>>,
+    ResMut<Saved>,
+    ResMut<Status>,
+    Option<Res<Wake>>,
+) {
+    move |captured, mut commands, mut images, painters, mut saved, mut status, wake| {
+        // It may have been canceled while the picture was on its way.
+        if !painters.contains(entity) {
+            return;
+        }
+        commands.entity(entity).despawn();
+        images.remove(&painter.image);
+        *status = Status::Working("Saving the picture".to_owned());
+        let wake = wake.map(|wake| wake.clone());
+        let (picture, path) = (captured.image.clone(), painter.path.clone());
+        let sender = saved.sender.clone();
+        saved.writers.retain(|writer| !writer.is_finished());
+        saved.writers.push(thread::spawn(move || {
+            // The app may be closed by now, and then nobody reads this.
+            let _ = sender.send(save(picture, &path).map(|()| path));
+            if let Some(Wake(wake)) = wake {
+                wake();
+            }
+        }));
     }
 }
 
 /// Writes a picture into a file.
-fn save(picture: Image, path: &Path) -> Result<(), String> {
-    let picture = picture.try_into_dynamic().map_err(|e| e.to_string())?;
+fn save(picture: Image, path: &Path) -> Result<(), Error> {
+    let picture = picture.try_into_dynamic()?;
     // The view has no transparent parts.
-    picture.to_rgb8().save(path).map_err(|e| e.to_string())
+    let saved = picture.to_rgb8().save(path);
+    saved.map_err(|e| Error::File(e.into()))
 }
 
 /// Tells where a picture was saved.

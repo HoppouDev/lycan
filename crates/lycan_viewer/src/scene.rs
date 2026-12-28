@@ -19,13 +19,14 @@ pub use lycan_render::Look;
 
 use crate::camera::{EYES, FOLLOW_DISTANCE, Motion, Move, Pilot, SIDE, Stir};
 use crate::map::Reading;
+use crate::opening::Open;
 use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
 use crate::settings::{Detail, Settings};
 use crate::stage::Stage;
 use crate::view::View;
-use crate::viewer::Open;
+use crate::viewer::ViewerPlugin;
 use crate::workshop::{Built, Source};
 
 /// Is the size of the view, which is a window that fills a common screen.
@@ -90,7 +91,7 @@ impl Scene {
     /// Opens the main map of a recording in its middle, and builds the finest voxels.
     #[must_use]
     pub fn new(recording: Recording) -> Self {
-        let mut stage = Stage::new(None, RenderDiagnosticsPlugin);
+        let mut stage = Stage::new((ViewerPlugin { source: None }, RenderDiagnosticsPlugin));
         stage.resize(VIEW, 1.0);
         let world = stage.world();
         world.resource_mut::<Settings>().detail = Detail::Fine;

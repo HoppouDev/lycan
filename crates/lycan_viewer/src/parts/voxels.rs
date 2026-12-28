@@ -69,7 +69,7 @@ pub(super) fn show_settings(
     show.set_reach(settings.reach as f32);
     show.set_least(step(settings.least));
     show.set_least_text(about(settings.least).into());
-    show.set_is_above(pilot.is_flat);
+    show.set_is_above(pilot.dimensions.is_flat());
     show.set_has_voxels(settings.has_voxels);
     show.set_has_people(settings.has_people);
     show.set_has_names(settings.has_names);
@@ -96,7 +96,7 @@ pub(super) fn show_legend(
         show.set_hottest("".into());
         return;
     }
-    let look = match pilot.is_flat {
+    let look = match pilot.dimensions.is_flat() {
         true => Look::Flat,
         false => settings.look,
     };
@@ -109,7 +109,11 @@ pub(super) fn show_legend(
     }
     let [cold, hot] = [cold, hot].map(|level| about(density(level)));
     show.set_coldest(cold.into());
-    let unit = if pilot.is_flat { "m\u{b2}" } else { "m\u{b3}" };
+    let unit = if pilot.dimensions.is_flat() {
+        "m\u{b2}"
+    } else {
+        "m\u{b3}"
+    };
     show.set_hottest(format!("{hot} per {unit}").into());
 }
 
