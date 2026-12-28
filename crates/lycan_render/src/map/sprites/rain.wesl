@@ -61,8 +61,6 @@ const PEAK: f32 = 0.41;
 const SHEET: f32 = 6.0;
 const RIPPLE_TIME: f32 = 0.75;
 const RIPPLE_SIZE: f32 = 103.0;
-/// Is which share of drops on water leaves a ring, because the game only has 10 at once.
-const RIPPLES: u32 = 20u;
 
 struct Corner {
     @builtin(position) position: vec4<f32>,
@@ -157,6 +155,11 @@ fn find(slot: u32, eye: vec3<f32>, found: ptr<function, Drop>) -> bool {
     return f32(slot) < count && end.x > -1e8;
 }
 
+/// Returns how large a ring is after a share of its time, which grows fast at first.
+fn grown(share: f32) -> f32 {
+    return share * (1.8867 + share * (0.3411 * share - 1.2277));
+}
+
 /// Returns the drop itself.
 fn falling(drop: Drop, eye: vec3<f32>) -> Sprite {
     let seed = drop.seed;
@@ -203,11 +206,11 @@ fn splashing(drop: Drop, share: ptr<function, f32>) -> Sprite {
 }
 
 /// Returns the ring that a drop leaves on water.
-fn rippling(drop: Drop, slot: u32) -> Sprite {
+fn rippling(drop: Drop) -> Sprite {
     let share = (drop.time - drop.hit) / RIPPLE_TIME;
-    let size = saturate(share) * RIPPLE_SIZE;
-    let is_there = drop.is_on_water && slot % RIPPLES == 0u && look.has_ripple == 1u;
-    let alpha = saturate(share / 0.1) * saturate((1.0 - share) / 0.9) * 0.45;
+    let size = grown(saturate(share)) * RIPPLE_SIZE;
+    let is_there = drop.is_on_water && look.has_ripple == 1u;
+    let alpha = saturate(share / 0.1) * (1.0 - smoothstep(0.1, 1.0, share)) * 0.45;
     return Sprite(
         drop.end + vec3<f32>(0.0, 0.0, 1.0),
         vec3<f32>(size, 0.0, 0.0),
@@ -238,7 +241,7 @@ fn vertex(@location(0) corner: vec3<f32>) -> Corner {
             out.uv = (out.uv + vec2<f32>(frame % SHEET, floor(frame / SHEET))) / SHEET;
         }
         case RIPPLE: {
-            sprite = rippling(drop, slot);
+            sprite = rippling(drop);
         }
         default: {
             sprite = falling(drop, eye);

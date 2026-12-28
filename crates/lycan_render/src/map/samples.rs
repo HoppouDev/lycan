@@ -177,7 +177,8 @@ impl Land {
 
     /// Returns the same map below a green sky, with these weathers by their names.
     ///
-    /// Mist is everywhere, clouds and drops are white, and rain ends in the middle of the height.
+    /// Mist is everywhere, and clouds, drops and rings are white.
+    /// Rain ends on water in the middle of the height.
     /// A single drop of red dew is 3 m above the middle.
     pub fn in_air(self, kinds: &[(&str, Air)]) -> Self {
         self.with(|ready| {
@@ -212,14 +213,14 @@ impl Land {
                 weather.rain = Some(Rain {
                     drop: ready.images.len(),
                     splash: None,
-                    ripple: None,
+                    ripple: Some(ready.images.len()),
                     drips: Vec::new(),
                 });
                 ready.images.push(pixel([255; 4]));
                 let corners = [[-9e3, -9e3], [9e3, -9e3], [0.0, 9e3]];
                 ready
                     .heights
-                    .fill(corners.map(|[x, y]| vec3(x, y, 0.0)), false);
+                    .fill(corners.map(|[x, y]| vec3(x, y, 0.0)), true);
             }
         })
     }

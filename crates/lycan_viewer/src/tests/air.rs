@@ -176,6 +176,36 @@ fn rain_falls_without_being_blended_away() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn every_drop_leaves_a_ring_on_water() {
+    // Only rings have the color of the light, because drops are not lit.
+    let rainy = Air {
+        rain: 500.0,
+        sky_color: Vec3::X,
+        ..default()
+    };
+    let mut stage = below(BLACK, &[("rain", rainy)]);
+    stage.world().resource_mut::<Motion>().has_focus = true;
+    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+    put_camera(stage.world(), eye);
+    for _ in 0..60 {
+        stage.update();
+    }
+    let shares = [(); 4].map(|()| {
+        stage.pass(Duration::from_millis(700));
+        let picture = take_picture(&mut stage);
+        let size = picture.size();
+        let below = (size.y / 2..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+        let colors = below.map(|pixel| color_at(&picture, pixel));
+        let rings = colors.filter(|color| color.red > 0.2 && color.blue < 0.1);
+        rings.count() as f32 / (size.x * size.y / 2) as f32
+    });
+    // About 375 rings of up to 2.6 m are there at once, on a square with a side of 135 m.
+    let share = shares.iter().sum::<f32>() / 4.0;
+    assert!((0.01..0.1).contains(&share), "rings cover {shares:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn dew_grows_when_rain_ends() {
     let bright = |rain| Air {
         sky_color: Vec3::ONE,
