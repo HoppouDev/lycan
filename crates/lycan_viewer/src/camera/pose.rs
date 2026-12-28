@@ -99,7 +99,8 @@ impl Pose {
 
 /// Looks further up by an angle, but never beyond straight up or down.
 pub(super) fn tilted(turn: Quat, angle: f32) -> Quat {
-    let now = (turn * Vec3::NEG_Z).y.clamp(-1.0, 1.0).asin();
+    // The height of the direction can't tell apart what is before and beyond straight up.
+    let now = (turn * Vec3::NEG_Z).y.atan2((turn * Vec3::Y).y);
     let by = (now + angle).clamp(-FRAC_PI_2, FRAC_PI_2) - now;
     turn * Quat::from_rotation_x(by)
 }
@@ -189,6 +190,21 @@ mod tests {
         let back = below.tilted(FRAC_PI_2);
         assert!(back.turn.angle_between(pose.turn) < 0.001);
         assert_eq!(back.center, pose.center);
+    }
+
+    #[test]
+    fn uneven_steps_never_tilt_beyond_straight_up_or_down() {
+        for way in [1.0, -1.0] {
+            let mut turn = Quat::IDENTITY;
+            for step in 0..2000 {
+                // A hand never moves evenly, and sometimes goes back a little.
+                let uneven = (step as f32 * 1.7).sin();
+                turn = Quat::from_rotation_y(uneven * 0.05) * turn;
+                turn = tilted(turn, (uneven + 0.7) * 0.05 * way).normalize();
+                let up = (turn * Vec3::Y).y;
+                assert!(up > -1e-4, "it is on its head after {step} steps");
+            }
+        }
     }
 
     #[test]
