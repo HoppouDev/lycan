@@ -33,7 +33,6 @@ pub mod scene;
 mod settings;
 mod stage;
 mod status;
-mod steps;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -51,6 +50,7 @@ use std::path::PathBuf;
 use lycan::{background, recorder};
 
 use crate::interface::{Ear, Interface};
+use crate::recording::MapChoice;
 use crate::saved::Store;
 use crate::stage::Stage;
 use crate::viewer::first;
@@ -66,7 +66,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if argument.as_deref() == Some(OsStr::new(background::RECORD)) {
         return recorder::record();
     }
-    let source = argument.map(|folder| Source::Folder(PathBuf::from(folder), None));
+    let source = argument.map(|folder| Source::Folder(PathBuf::from(folder), MapChoice::Longest));
     let stage = Stage::new(source.or_else(first), ());
     let ear = Ear::default();
     slint::BackendSelector::new()

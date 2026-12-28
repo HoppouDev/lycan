@@ -30,17 +30,16 @@ pub(super) fn show_title(front: NonSend<Front>, opened: Option<Res<Opened>>) {
     let Some(opened) = opened.filter(|opened| opened.is_changed()) else {
         return;
     };
-    let maps = opened.recording.maps();
-    let map = maps.get(opened.map as usize).map_or("", String::as_str);
-    if let Some(live) = &opened.live {
-        let place = live.server.as_ref();
+    let map = opened.map_name();
+    if opened.live.is_some() {
+        let place = opened.server();
         let place = place.map(|place| format!(" on {}", readable(&place.name)));
         show.set_title("Live".into());
         show.set_subtitle(format!("{map}{}", place.unwrap_or_default()).into());
         return;
     }
     show.set_title(date(opened.begin, "Recording of %-d %B, %H:%M").into());
-    show.set_subtitle(format!("{map}, {}", long(opened.length.into())).into());
+    show.set_subtitle(format!("{map}, {}", long(opened.end.since_begin())).into());
 }
 
 /// Shows the [`Status`].

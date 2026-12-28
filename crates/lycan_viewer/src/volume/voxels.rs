@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy::math::{IVec3, UVec3, Vec2, Vec3};
 use half::f16;
 use half::slice::HalfFloatSliceExt;
-use lycan_recording::Recording;
+use lycan_recording::{MapId, Recording};
 use rayon::prelude::*;
 
 use super::area::Area;
@@ -98,7 +98,7 @@ struct Sum {
 
 impl Voxels {
     /// Finds all stays on a map, but does not count them yet.
-    pub(crate) fn new(recording: &Recording, map: u32, area: &Area, voxel: f32) -> Self {
+    pub(crate) fn new(recording: &Recording, map: MapId, area: &Area, voxel: f32) -> Self {
         let grid = Grid::new(area, voxel);
         let (tree, stays) = Stays::find(recording, map, area, &grid);
         let count = tree.places.len();
@@ -321,8 +321,10 @@ fn store(
 mod tests {
     use bevy::math::vec3;
 
+    use lycan_recording::Moment;
+    use lycan_recording::samples::recording;
+
     use super::*;
-    use crate::steps::tests::recording;
 
     /// Returns someone who stands still for 10 seconds, and someone else who runs past.
     fn build_all() -> (Recording, Voxels) {
@@ -338,14 +340,14 @@ mod tests {
             .zip(&players)
             .map(|(i, players)| (i * 50, 0, &players[..]));
         let recording = recording(&captures.collect::<Vec<_>>());
-        let area = Area::find(&recording, 0).unwrap();
-        let voxels = Voxels::new(&recording, 0, &area, 0.125);
+        let area = Area::find(&recording, MapId::default()).unwrap();
+        let voxels = Voxels::new(&recording, MapId::default(), &area, 0.125);
         (recording, voxels)
     }
 
     fn everything() -> Choice {
         Choice {
-            time: 0..u32::MAX,
+            time: Moment::BEGIN..Moment::MAX,
             players: None,
         }
     }
@@ -377,15 +379,15 @@ mod tests {
     fn an_update_equals_a_fresh_build_and_only_touches_changes() {
         let (recording, mut voxels) = build_all();
         let part = Choice {
-            time: 0..5000,
+            time: Moment::BEGIN..Moment::from_millis(5000),
             players: None,
         };
         voxels.build(&part, 3);
         let updated = voxels.build(&everything(), 3);
         assert_eq!(voxels.build(&everything(), 3).changed, [0; 0]);
 
-        let area = Area::find(&recording, 0).unwrap();
-        let mut fresh = Voxels::new(&recording, 0, &area, 0.125);
+        let area = Area::find(&recording, MapId::default()).unwrap();
+        let mut fresh = Voxels::new(&recording, MapId::default(), &area, 0.125);
         let build = fresh.build(&everything(), 3);
         assert_eq!(updated.voxels, build.voxels);
         assert_eq!(updated.columns, build.columns);
@@ -403,7 +405,7 @@ mod tests {
         let highest = voxels.corners.iter().copied().fold(f16::ZERO, f16::max);
         assert!(highest.to_f32() >= hot - 0.01);
         let nobody = Choice {
-            time: 0..0,
+            time: Moment::BEGIN..Moment::BEGIN,
             players: None,
         };
         let build = voxels.build(&nobody, 3);

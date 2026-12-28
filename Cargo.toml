@@ -35,7 +35,7 @@ colorous = { version = "1.0.16", default-features = false }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 # The painted ground of a map is packed with it.
 flate2 = "1.1.11"
-glam = { version = "0.34.4", default-features = false, features = ["bytemuck", "f64", "i32", "std"] }
+glam = { version = "0.33.12", default-features = false, features = ["bytemuck", "f64", "i32", "std", "u32"] }
 half = { version = "2.7.1", features = ["bytemuck"] }
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # Knows the time zone of the computer, which the standard library does not.

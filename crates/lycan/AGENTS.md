@@ -13,7 +13,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `server.rs` | Reads the server and who is connected |
 | `game.rs` | Finds things by their names in the game's code |
 | `types/` | Mirrors the game's classes as they lie in memory |
-| `tape.rs` | Turns players into captures, in a file or in memory |
+| `ids.rs` | Gives players and maps their ids, and turns players into captures |
+| `tape.rs` | Writes captures to the files of a recording |
 | `clock.rs` | Tells the time for captures, which never goes back |
 | `recorder.rs` | Records until the program is stopped |
 | `background.rs` | Starts, finds and stops recorders, which are processes of their own |

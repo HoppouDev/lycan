@@ -40,6 +40,7 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 use lycan_map::Light;
+use lycan_recording::METERS;
 
 use crate::camera::{self, SUN};
 use crate::recording::Opened;
@@ -48,7 +49,6 @@ use crate::settings::Settings;
 use crate::stage::Wake;
 use crate::surface::Surface;
 use crate::water::{self, Water};
-use crate::words::METERS;
 
 /// Keeps the map apart from everything that the other cameras draw.
 const MAP_LAYER: usize = 2;
@@ -438,8 +438,7 @@ fn open(
     let Some(opened) = opened.filter(|opened| opened.is_changed()) else {
         return;
     };
-    let name = opened.recording.maps().get(opened.map as usize);
-    let name = name.map_or("", String::as_str);
+    let name = opened.map_name();
     if land.name == name {
         return;
     }

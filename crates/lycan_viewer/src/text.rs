@@ -1,7 +1,10 @@
 //! Writes times for people.
 
+use std::time::Duration;
+
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use lycan_recording::UnixTime;
 
 /// Is the format of a time that doesn't need seconds.
 pub(crate) const SHORT: &str = "%H:%M";
@@ -26,8 +29,8 @@ pub(crate) fn about(seconds: f32) -> String {
 }
 
 /// Writes how long something is, such as `10 h 49 min`.
-pub(crate) fn long(milliseconds: u64) -> String {
-    let seconds = milliseconds / 1000;
+pub(crate) fn long(time: Duration) -> String {
+    let seconds = time.as_secs();
     match (seconds / 3600, seconds / 60 % 60, seconds % 60) {
         (0, 0, seconds) => format!("{seconds} s"),
         (0, minutes @ ..FEW_MINUTES, seconds @ 1..) => format!("{minutes} min {seconds} s"),
@@ -37,9 +40,9 @@ pub(crate) fn long(milliseconds: u64) -> String {
     }
 }
 
-/// Writes a unix time in milliseconds as a date and time where this computer is.
-pub(crate) fn date(unix_ms: u64, format: &str) -> String {
-    let time = Timestamp::from_millisecond(unix_ms as i64).unwrap_or_default();
+/// Writes a date and time where this computer is.
+pub(crate) fn date(time: UnixTime, format: &str) -> String {
+    let time = Timestamp::from_millisecond(time.as_millis() as i64).unwrap_or_default();
     time.to_zoned_datetime(TimeZone::system())
         .strftime(format)
         .to_string()
@@ -60,7 +63,8 @@ mod tests {
 
     #[test]
     fn a_long_time_has_two_units_at_most() {
-        let times = [5, 60, 99, 754, 3600, 38_947].map(|seconds| long(seconds * 1000));
+        let times =
+            [5, 60, 99, 754, 3600, 38_947].map(|seconds| long(Duration::from_secs(seconds)));
         assert_eq!(
             times,
             ["5 s", "1 min", "1 min 39 s", "12 min", "1 h", "10 h 49 min"]

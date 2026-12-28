@@ -11,7 +11,12 @@
 //! A capture is a [`Capture`] and then an [`Entry`] for each player.
 //! While nobody is in a game there are no captures, which leaves a gap in the times.
 
-use bytemuck::{Pod, Zeroable};
+use bytemuck::{Pod, Zeroable, cast_ref};
+use glam::Vec3;
+
+use crate::id::{MapId, PlayerId};
+use crate::place::place;
+use crate::time::UnixTime;
 
 /// Is the folder with all recordings.
 pub const RECORDINGS: &str = "positions";
@@ -23,35 +28,113 @@ pub const MAPS: &str = "maps.txt";
 pub const NAMES: &str = "players.txt";
 
 /// Tells a [`Capture`] from an [`Entry`], which starts with an id that is never negative.
-pub const MARKER: i32 = -1;
+const MARKER: i32 = -1;
 
 /// Starts a capture.
-// It is packed because padding before the time would make it longer than an entry.
+///
+/// It is packed because padding before the time would make it longer than an entry.
 #[repr(C, packed(4))]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Capture {
     /// Is always [`MARKER`].
-    pub marker: i32,
+    marker: i32,
     /// Is the unix time in milliseconds, right after the players were read.
-    pub unix_ms: u64,
+    unix_ms: u64,
     /// Counts the entries that follow.
-    pub players: u32,
+    players: u32,
     /// Is the map's line in `maps.txt`.
-    pub map: u32,
+    map: u32,
+}
+
+impl Capture {
+    /// Creates the start of a capture with this many players.
+    pub(crate) fn new(time: UnixTime, map: MapId, players: u32) -> Self {
+        Capture {
+            marker: MARKER,
+            unix_ms: time.as_millis(),
+            players,
+            map: map.into(),
+        }
+    }
+
+    /// Returns the capture that starts in a slot, if one does.
+    pub(crate) fn starting(slot: &Entry) -> Option<&Self> {
+        let capture: &Capture = cast_ref(slot);
+        (capture.marker == MARKER).then_some(capture)
+    }
+
+    /// Returns when the players were read.
+    #[inline]
+    pub fn time(&self) -> UnixTime {
+        UnixTime::from_millis(self.unix_ms)
+    }
+
+    /// Counts the entries that follow.
+    #[inline]
+    pub fn players(&self) -> u32 {
+        self.players
+    }
+
+    /// Returns the map that everyone was on.
+    #[inline]
+    pub fn map(&self) -> MapId {
+        MapId::from({ self.map })
+    }
 }
 
 /// Holds one player.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Entry {
     /// Is the player's line in `players.txt`, which is 0 for the player at this computer.
-    pub player: i32,
+    player: i32,
     /// Is at the player's feet in game units, which are inches.
-    pub x: f32,
+    x: f32,
     /// Points to the left of `x`.
-    pub y: f32,
+    y: f32,
     /// Points up.
-    pub z: f32,
+    z: f32,
     /// Is where the player faces in degrees from -180 to 180, with 0 along +x and 90 along +y.
-    pub r: f32,
+    r: f32,
+}
+
+impl Entry {
+    /// Creates the entry of a player at a place in game units, who faces `yaw` degrees.
+    pub fn new(player: PlayerId, position: Vec3, yaw: f32) -> Self {
+        let [x, y, z] = position.to_array();
+        Entry {
+            // An id has fewer bits, so it is never negative here.
+            player: player.index() as i32,
+            x,
+            y,
+            z,
+            r: yaw,
+        }
+    }
+
+    /// Returns the same entry for another id of the player.
+    #[must_use]
+    pub fn with_player(self, player: PlayerId) -> Self {
+        Entry {
+            player: player.index() as i32,
+            ..self
+        }
+    }
+
+    /// Returns whose entry this is, unless a recording was broken or has too many people.
+    #[inline]
+    pub fn player(&self) -> Option<PlayerId> {
+        PlayerId::new(self.player.try_into().ok()?)
+    }
+
+    /// Returns where the player's feet are in meters, with y up.
+    #[inline]
+    pub fn place(&self) -> Vec3 {
+        place(Vec3::new(self.x, self.y, self.z))
+    }
+
+    /// Returns where the player faces in degrees from -180 to 180, with 0 along +x of the game.
+    pub fn yaw(&self) -> f32 {
+        self.r
+    }
 }

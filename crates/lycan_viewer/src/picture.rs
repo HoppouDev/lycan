@@ -23,7 +23,6 @@ use crate::render::{Look, Rays, Rest};
 use crate::settings::PictureSize;
 use crate::stage::Wake;
 use crate::status::Status;
-use crate::text::date;
 
 /// Is the folder for pictures.
 const PICTURES: &str = "pictures";
@@ -118,8 +117,7 @@ pub(crate) fn start(
         let height = seen.logical_viewport_size().unwrap_or_default().y;
         flat.scale *= height / size.y as f32;
     }
-    let shown = opened.begin + playback.moment as u64;
-    let name = date(shown, "lycan %Y-%m-%d %H-%M-%S");
+    let name = opened.date(playback.moment.into(), "lycan %Y-%m-%d %H-%M-%S");
     let path = match free_path(Path::new(PICTURES), &name) {
         Ok(path) => path,
         Err(e) => {

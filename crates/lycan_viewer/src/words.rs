@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use unicode_width::UnicodeWidthStr;
 
-/// Is the length of a game unit in meters, because the game measures in inches.
-pub(crate) const METERS: f32 = 0.0254;
 /// Is slower than anyone walks in meters per second, but above what swaying and rounding cause.
 pub(crate) const MOVING: f32 = 0.2;
 /// Is from how many people on they are only counted, such as after the server restarted.
@@ -52,12 +50,9 @@ pub(crate) fn joined(name: &str) -> String {
     format!("{name} joined")
 }
 
-/// Tells that someone went, and how long they were there if that is known.
-pub(crate) fn left(name: &str, after: Option<Duration>) -> String {
-    match after {
-        Some(time) => format!("{name} left after {}", clock(time)),
-        None => format!("{name} left"),
-    }
+/// Tells that someone went.
+pub(crate) fn left(name: &str) -> String {
+    format!("{name} left")
 }
 
 /// Returns a name, or a note when it only has characters that nobody can see.

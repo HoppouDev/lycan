@@ -12,6 +12,8 @@ use bevy::render::RenderApp;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
+use lycan_recording::samples::recording;
+use lycan_recording::{MapId, PlayerId};
 
 use crate::camera::{Drive, EYES, Motion, Move, Pilot, STILL, Stir, Touch, View, is_flat};
 use crate::map::{Land, MapView};
@@ -82,7 +84,7 @@ fn color_at(picture: &Image, pixel: UVec2) -> Srgba {
 /// Opens a recording that is not in a file.
 fn open(recording: lycan_recording::Recording) -> Stage {
     let mut stage = Stage::new(None, RenderDiagnosticsPlugin);
-    let source = Source::Map(PathBuf::new(), Arc::new(recording), 0);
+    let source = Source::Map(PathBuf::new(), Arc::new(recording), MapId::default());
     stage.world().write_message(Open(source));
     stage.resize(VIEW, 1.0);
     stage
@@ -91,7 +93,7 @@ fn open(recording: lycan_recording::Recording) -> Stage {
 #[test]
 #[ignore = "needs a graphics card"]
 fn the_view_still_draws_after_its_size_changed() {
-    let mut stage = open(crate::steps::tests::recording(&[
+    let mut stage = open(recording(&[
         (0, 0, &[(0, Vec3::ZERO)]),
         (50, 0, &[(0, Vec3::ZERO)]),
     ]));
@@ -123,20 +125,20 @@ fn nothing_is_drawn_while_time_goes_on_until_someone_moves() {
         .zip(&people)
         .map(|(i, people)| (i * 50, 0, &people[..]))
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
+    let mut stage = open(recording(&captures));
     run_until(&mut stage, |world| world.contains_resource::<Built>());
     let go_to = |stage: &mut Stage, moment| {
         stage.world().resource_mut::<Playback>().moment = moment;
         stage.update();
     };
     // The camera goes to everyone first.
-    go_to(&mut stage, 0.0);
+    go_to(&mut stage, Duration::ZERO);
     run_until(&mut stage, |world| !is_drawing(world));
     for step in 1..100 {
-        go_to(&mut stage, f64::from(step) * 90.0);
+        go_to(&mut stage, Duration::from_millis(90) * step);
         assert!(!is_drawing(stage.world()), "it draws after step {step}");
     }
-    go_to(&mut stage, 15_000.0);
+    go_to(&mut stage, Duration::from_secs(15));
     assert!(is_drawing(stage.world()));
 
     // Only people are averaged again, because the voxels would take many more frames.
@@ -158,14 +160,14 @@ fn people_far_away_are_drawn_less_often_than_near_ones() {
         .zip(&people)
         .map(|(i, people)| (i * 50, 0, &people[..]))
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
+    let mut stage = open(recording(&captures));
     run_until(&mut stage, |world| world.contains_resource::<Built>());
     run_until(&mut stage, |world| !is_drawing(world));
     let mut count = |distance: f32| {
         let middle = vec3(10.0, 0.0, 0.0);
         let world = stage.world();
         let mut playback = world.resource_mut::<Playback>();
-        (playback.moment, playback.is_playing) = (2000.0, true);
+        (playback.moment, playback.is_playing) = (Duration::from_secs(2), true);
         put_camera(
             world,
             Transform::from_translation(middle + Vec3::Z * distance).looking_at(middle, Vec3::Y),
@@ -199,12 +201,12 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
         .map(|(i, people)| (i * 50, 0, &people[..]))
         .chain([(20_000, 0, &[][..])])
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
+    let mut stage = open(recording(&captures));
     run_until(&mut stage, |world| world.contains_resource::<Built>());
 
     // The camera goes to everything first, and must not do that after it was put somewhere.
     run_until(&mut stage, is_at_rest);
-    stage.world().resource_mut::<Playback>().moment = 20_000.0;
+    stage.world().resource_mut::<Playback>().moment = Duration::from_secs(20);
     let eye = Transform::from_translation(place + vec3(1.0, 1.0, 3.0)).looking_at(place, Vec3::Y);
     let world = stage.world();
     put_camera(world, eye);
@@ -275,10 +277,10 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
         .map(|(i, people)| (i * 50, 0, &people[..]))
         .chain([(20_000, 0, &[][..])])
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
+    let mut stage = open(recording(&captures));
     run_until(&mut stage, |world| world.contains_resource::<Built>());
     run_until(&mut stage, |world| !is_drawing(world));
-    stage.world().resource_mut::<Playback>().moment = 20_000.0;
+    stage.world().resource_mut::<Playback>().moment = Duration::from_secs(20);
     let moves = [
         Move::Above,
         Move::Turn(45.0),
@@ -349,8 +351,8 @@ fn held_keys_move_the_camera_out_of_eyes_until_they_are_released() {
     let place = vec3(3.0, 1.0, -2.0);
     let mut stage = open_with_someone_at(place);
     run_until(&mut stage, is_at_rest);
-    stage.world().resource_mut::<Playback>().moment = 5_000.0;
-    stage.world().resource_mut::<Chosen>().pick(0);
+    stage.world().resource_mut::<Playback>().moment = Duration::from_secs(5);
+    stage.world().resource_mut::<Chosen>().pick(PlayerId::YOU);
     stage.world().resource_mut::<Settings>().viewpoint = Viewpoint::Eyes;
     stage.update();
     stage.update();
@@ -399,7 +401,7 @@ fn someone_in_front_of_the_fog_hides_it() {
             (30_000, 0, &[][..]),
         ])
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
+    let mut stage = open(recording(&captures));
     stage.world().resource_mut::<Settings>().look = Look::Fog;
     run_until(&mut stage, |world| world.contains_resource::<Built>());
     run_until(&mut stage, |world| !is_drawing(world));
@@ -407,7 +409,8 @@ fn someone_in_front_of_the_fog_hides_it() {
     let eye = Transform::from_translation(vec3(0.0, 1.0, 9.0)).looking_to(Vec3::NEG_Z, Vec3::Y);
     let world = stage.world();
     put_camera(world, eye);
-    let [with, without] = [20_020.0, 30_000.0].map(|moment| {
+    let [with, without] = [20_020, 30_000].map(|moment| {
+        let moment = Duration::from_millis(moment);
         stage.world().resource_mut::<Playback>().moment = moment;
         stage.update();
         run_until(&mut stage, is_at_rest);
@@ -430,7 +433,7 @@ fn open_with_someone_at(place: Vec3) -> Stage {
         .map(|(i, people)| (i * 50, 0, &people[..]))
         .chain([(20_000, 0, &[][..])])
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
+    let mut stage = open(recording(&captures));
     stage.world().resource_mut::<Settings>().look = Look::Fog;
     run_until(&mut stage, |world| {
         world.contains_resource::<Built>() && !world.resource::<Land>().is_reading()
@@ -482,7 +485,7 @@ fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
         take_last_picture(&mut stage)
     };
     let wall = [(vec3(0.0, 1.0, 5.0), vec3(6.0, 6.0, 1.0), false)];
-    let [there, gone] = [7500.0, 20_000.0];
+    let [there, gone] = [7500, 20_000].map(Duration::from_millis);
     let without = shoot(gone, None, true);
     let wall = shoot(gone, Some(Land::of(&wall)), true);
     let person = shoot(there, None, true);
@@ -676,8 +679,8 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
         .zip(&people)
         .map(|(i, people)| (i * 50, 0, &people[..]))
         .collect();
-    let mut stage = open(crate::steps::tests::recording(&captures));
-    stage.world().resource_mut::<Playback>().moment = 0.0;
+    let mut stage = open(recording(&captures));
+    stage.world().resource_mut::<Playback>().moment = Duration::ZERO;
     run_until(&mut stage, |world| world.contains_resource::<Built>());
     run_until(&mut stage, |world| !is_drawing(world));
     let shapes = [(Vec3::ZERO, Vec3::splat(4.0), false)];
@@ -693,7 +696,7 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     run_until(&mut stage, |world| !is_drawing(world));
     let mut drawn = 0;
     for step in 1..100 {
-        stage.world().resource_mut::<Playback>().moment = f64::from(step) * 100.0;
+        stage.world().resource_mut::<Playback>().moment = Duration::from_millis(100) * step;
         stage.update();
         drawn += u32::from(is_drawing(stage.world()));
         assert!(!is_map_drawn(&mut stage), "it is drawn after step {step}");

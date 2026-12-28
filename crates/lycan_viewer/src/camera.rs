@@ -4,7 +4,6 @@ use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 use crate::colors;
-use crate::words::METERS;
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, RenderTarget, SubCameraView};
@@ -16,9 +15,10 @@ use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
 use bevy::render::view::NoIndirectDrawing;
 use bevy::window::RequestRedraw;
+use lycan_recording::{METERS, PlayerId};
 
 use crate::map::{self, Backdrop, Terrain};
-use crate::people::{Chosen, Crowd, VIEW_LAYER, YOU};
+use crate::people::{Chosen, Crowd, VIEW_LAYER};
 use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
@@ -255,7 +255,7 @@ pub(crate) struct Pilot {
     /// Is false after the camera went somewhere else.
     pub(crate) shows_everything: bool,
     /// Is who was followed in the last frame, and where they were.
-    person: Option<(u16, Vec3)>,
+    person: Option<(PlayerId, Vec3)>,
     /// Is where the camera was before it went into someone's eyes.
     before: Option<Transform>,
 }
@@ -430,7 +430,7 @@ pub(crate) fn plan(
         }
         let slope = slope(room.0, size);
         let everything = |is_flat| everything(built.places(), is_flat, slope);
-        let person = crowd.find(chosen.last().unwrap_or(YOU));
+        let person = crowd.find(chosen.last().unwrap_or(PlayerId::YOU));
         let person = person.map(|person| (person, person.place + Vec3::Y * EYES));
         let distance = match (settings.viewpoint, person) {
             (Viewpoint::Follow, Some((_, eyes))) => transform.translation.distance(eyes),
@@ -876,13 +876,13 @@ pub(crate) struct Followed<'w> {
 
 impl Followed<'_> {
     /// Returns whose eyes the camera looks out of.
-    pub(crate) fn eyes(&self) -> Option<u16> {
+    pub(crate) fn eyes(&self) -> Option<PlayerId> {
         (self.settings.viewpoint == Viewpoint::Eyes).then(|| self.player())
     }
 
     /// Returns whom the camera follows, which is the player who recorded when nobody is chosen.
-    pub(crate) fn player(&self) -> u16 {
-        self.chosen.last().unwrap_or(YOU)
+    pub(crate) fn player(&self) -> PlayerId {
+        self.chosen.last().unwrap_or(PlayerId::YOU)
     }
 
     /// Returns where they are, if there is such a person.

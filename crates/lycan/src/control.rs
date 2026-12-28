@@ -83,7 +83,9 @@ impl Control {
             _ => None,
         };
         // A viewer that was opened later only knows when the recording began.
-        let began = saved.as_ref().map(|saved| UNIX_EPOCH + saved.started);
+        let began = saved
+            .as_ref()
+            .map(|saved| UNIX_EPOCH + saved.started.since_epoch());
         let reason = self.started.take().or(began).and_then(background::failure);
         self.state = match (reason, saved) {
             (Some(reason), saved) => State::Failed { reason, saved },

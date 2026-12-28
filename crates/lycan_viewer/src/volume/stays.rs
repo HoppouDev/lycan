@@ -1,22 +1,25 @@
 //! Tells who was in which voxel, when and for how long.
 
 use std::ops::Range;
+use std::time::Duration;
 
 use bevy::math::{IVec3, UVec3, Vec3};
 use bevy::platform::collections::HashMap;
-use lycan_recording::Recording;
+use lycan_recording::steps::{Piece, parts, steps};
+use lycan_recording::{MapId, Moment, PlayerId, Recording};
 use rayon::prelude::*;
 
 use super::area::Area;
 use super::tree::{CUBE, SIDE, Tree, index};
-use crate::steps::{Piece, parts, steps};
 
-/// Is the time in milliseconds after which a stay is split.
+/// Is the time after which a stay is split.
 ///
 /// A time range takes or leaves whole ones.
-const LONGEST: f32 = 5000.0;
-/// Is how many units of a stay's length make a millisecond, so that fast people still count.
-const UNITS: f32 = 10.0;
+const LONGEST: Duration = Duration::from_secs(5);
+/// Is the unit of a stay's length, which is so short that fast people still count.
+const UNIT: Duration = Duration::from_micros(100);
+/// Is how many of them make a second.
+const UNITS: f32 = 10_000.0;
 
 /// Says how to divide a part of the world into voxels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,25 +56,24 @@ impl Grid {
 struct Stay {
     /// Is the number of the brick times [`CUBE`], and then the voxel in it.
     voxel: u32,
-    /// Is in milliseconds since the first capture.
-    start: u32,
-    player: u16,
-    /// Is in parts of a millisecond, as [`UNITS`] says.
+    start: Moment,
+    player: PlayerId,
+    /// Is how many times it took a [`UNIT`].
     length: u16,
 }
 
 /// Says which stays count.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Choice {
-    /// Is in milliseconds since the first capture.
-    pub(crate) time: Range<u32>,
+    /// Is the part of the recording in which they start.
+    pub(crate) time: Range<Moment>,
     /// Tells for each player whether they count, or nothing when everyone does.
     pub(crate) players: Option<Vec<bool>>,
 }
 
 impl Choice {
     fn takes(&self, stay: &Stay) -> bool {
-        let is_chosen = |players: &Vec<bool>| players.get(usize::from(stay.player)) == Some(&true);
+        let is_chosen = |players: &Vec<bool>| players.get(stay.player.index()) == Some(&true);
         self.time.contains(&stay.start) && self.players.as_ref().is_none_or(is_chosen)
     }
 }
@@ -86,7 +88,12 @@ pub(crate) struct Stays {
 
 impl Stays {
     /// Finds the bricks that people were in, and their stays.
-    pub(crate) fn find(recording: &Recording, map: u32, area: &Area, grid: &Grid) -> (Tree, Self) {
+    pub(crate) fn find(
+        recording: &Recording,
+        map: MapId,
+        area: &Area,
+        grid: &Grid,
+    ) -> (Tree, Self) {
         let tree = Tree::new(grid.blocks, &visited(recording, map, area, grid));
         let mut list: Vec<Stay> = parts(recording)
             .into_par_iter()
@@ -110,7 +117,7 @@ impl Stays {
         seconds.fill(0.0);
         let stays = &self.list[self.starts[brick]..self.starts[brick + 1]];
         for stay in stays.iter().filter(|stay| choice.takes(stay)) {
-            seconds[stay.voxel as usize % CUBE] += f32::from(stay.length) / (UNITS * 1000.0);
+            seconds[stay.voxel as usize % CUBE] += f32::from(stay.length) / UNITS;
         }
     }
 }
@@ -120,16 +127,16 @@ impl Stays {
 /// `each` gets the player with each piece, or without one when a player left the area.
 fn pieces_inside(
     recording: &Recording,
-    map: u32,
+    map: MapId,
     part: Range<usize>,
     area: &Area,
     size: f32,
-    mut each: impl FnMut(u16, Option<Piece>),
+    mut each: impl FnMut(PlayerId, Option<Piece>),
 ) {
     // People stay in a cube for a while, which spares looking it up each time.
     let mut last = vec![(IVec3::MAX, false); recording.names().len()];
     steps(recording, map, part, |step| {
-        let last = &mut last[usize::from(step.player)];
+        let last = &mut last[step.player.index()];
         for piece in step.pieces(size) {
             let cube = piece.middle.floor().as_ivec3();
             if last.0 != cube {
@@ -141,7 +148,7 @@ fn pieces_inside(
 }
 
 /// Returns the lowest and the highest voxel with any time in it, for each brick that has some.
-fn visited(recording: &Recording, map: u32, area: &Area, grid: &Grid) -> Vec<[IVec3; 2]> {
+fn visited(recording: &Recording, map: MapId, area: &Area, grid: &Grid) -> Vec<[IVec3; 2]> {
     let add = |bricks: &mut HashMap<IVec3, [IVec3; 2]>, [low, high]: [IVec3; 2]| {
         let visited = bricks.entry(low >> SIDE.ilog2()).or_insert([low, high]);
         *visited = [visited[0].min(low), visited[1].max(high)];
@@ -170,19 +177,19 @@ fn visited(recording: &Recording, map: u32, area: &Area, grid: &Grid) -> Vec<[IV
 struct Open {
     voxel: IVec3,
     brick: usize,
-    start: u32,
-    length: f32,
+    start: Moment,
+    length: Duration,
 }
 
 impl Open {
-    fn close(self, player: u16) -> Stay {
+    fn close(self, player: PlayerId) -> Stay {
         let voxel = self.voxel.rem_euclid(IVec3::splat(SIDE as i32));
         let voxel = index(voxel.as_uvec3(), UVec3::splat(SIDE as u32));
         Stay {
             voxel: (self.brick * CUBE) as u32 + voxel,
             start: self.start,
             player,
-            length: (self.length * UNITS).round() as u16,
+            length: self.length.div_duration_f64(UNIT).round() as u16,
         }
     }
 }
@@ -190,7 +197,7 @@ impl Open {
 /// Returns the stays in a part of the recording.
 fn part_stays(
     recording: &Recording,
-    map: u32,
+    map: MapId,
     part: Range<usize>,
     area: &Area,
     grid: &Grid,
@@ -199,7 +206,7 @@ fn part_stays(
     let mut stays = Vec::new();
     let mut open: Vec<Option<Open>> = vec![None; recording.names().len()];
     pieces_inside(recording, map, part, area, grid.voxel, |player, piece| {
-        let open = &mut open[usize::from(player)];
+        let open = &mut open[player.index()];
         let voxel = piece.map(|piece| grid.voxel(piece.middle));
         if let (Some(stay), Some(piece)) = (&mut *open, piece)
             && Some(stay.voxel) == voxel
@@ -223,7 +230,7 @@ fn part_stays(
             length: piece.length,
         });
     });
-    let rest = (0..).zip(open);
+    let rest = recording.players().zip(open);
     stays.extend(rest.filter_map(|(player, stay)| Some(stay?.close(player))));
     stays
 }
@@ -232,8 +239,9 @@ fn part_stays(
 mod tests {
     use bevy::math::vec3;
 
+    use lycan_recording::samples::recording;
+
     use super::*;
-    use crate::steps::tests::recording;
 
     /// Returns the seconds of a choice in all voxels.
     fn seconds(stays: &Stays, tree: &Tree, choice: &Choice) -> f32 {
@@ -264,11 +272,14 @@ mod tests {
     #[test]
     fn a_choice_counts_its_time_and_people_only() {
         let recording = walk();
-        let area = Area::find(&recording, 0).unwrap();
+        let area = Area::find(&recording, MapId::default()).unwrap();
         for voxel in [0.25, 0.125, 0.0625] {
             let grid = Grid::new(&area, voxel);
-            let (tree, stays) = Stays::find(&recording, 0, &area, &grid);
-            let count = |time, players| seconds(&stays, &tree, &Choice { time, players });
+            let (tree, stays) = Stays::find(&recording, MapId::default(), &area, &grid);
+            let count = |time: Range<u32>, players| {
+                let time = Moment::from_millis(time.start)..Moment::from_millis(time.end);
+                seconds(&stays, &tree, &Choice { time, players })
+            };
             // A time range takes or leaves whole stays, so its ends are not exact.
             let near = |a: f32, b: f32| assert!((a - b).abs() < 0.5, "{a} is not {b} at {voxel}");
             near(count(0..u32::MAX, None), 40.0);
@@ -283,15 +294,15 @@ mod tests {
     #[test]
     fn time_is_where_people_were() {
         let recording = walk();
-        let area = Area::find(&recording, 0).unwrap();
+        let area = Area::find(&recording, MapId::default()).unwrap();
         let grid = Grid::new(&area, 0.125);
-        let (tree, stays) = Stays::find(&recording, 0, &area, &grid);
+        let (tree, stays) = Stays::find(&recording, MapId::default(), &area, &grid);
         let place = vec3(0.3, 0.3, 5.3);
         let voxel = grid.voxel(place);
         let brick = tree.find(voxel >> 3).unwrap();
         let mut seconds = [0.0; CUBE];
         let choice = Choice {
-            time: 0..u32::MAX,
+            time: Moment::BEGIN..Moment::MAX,
             players: None,
         };
         stays.add_up(brick, &choice, &mut seconds);
@@ -303,7 +314,7 @@ mod tests {
     #[test]
     fn a_grid_has_room_around_the_area() {
         let recording = walk();
-        let area = Area::find(&recording, 0).unwrap();
+        let area = Area::find(&recording, MapId::default()).unwrap();
         for voxel in [0.25, 0.125, 0.0625] {
             let grid = Grid::new(&area, voxel);
             let brick = voxel * SIDE as f32;

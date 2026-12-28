@@ -1,13 +1,12 @@
 //! Finds the part of a map to build voxels for.
 
-use crate::words::METERS;
 use bevy::math::{IVec3, Vec3, ivec3};
 use bevy::platform::collections::HashSet;
-use lycan_recording::Recording;
 use lycan_recording::area::{BLOCK, shared, span};
+use lycan_recording::format::Capture;
+use lycan_recording::steps::{parts, steps};
+use lycan_recording::{METERS, MapId, PlayerId, Recording};
 use rayon::prelude::*;
-
-use crate::steps::{parts, steps};
 
 /// Is the share of everyone who has to have been in a cube of 1 m.
 ///
@@ -33,7 +32,7 @@ pub(crate) struct Area {
 
 impl Area {
     /// Finds the area of a map, or nothing when nobody was there.
-    pub(crate) fn find(recording: &Recording, map: u32) -> Option<Self> {
+    pub(crate) fn find(recording: &Recording, map: MapId) -> Option<Self> {
         let mut cubes = visits(recording, map, |place| place.floor().as_ivec3());
         let mut blocks = visits(recording, map, |place| {
             (place / METERS / BLOCK).floor().as_ivec3().with_y(0)
@@ -88,7 +87,7 @@ impl Area {
 }
 
 /// Returns a key for each person in each place, where `locate` turns meters into the place.
-fn visits(recording: &Recording, map: u32, locate: impl Fn(Vec3) -> IVec3 + Sync) -> Vec<u64> {
+fn visits(recording: &Recording, map: MapId, locate: impl Fn(Vec3) -> IVec3 + Sync) -> Vec<u64> {
     let mut visits: Vec<u64> = parts(recording)
         .into_par_iter()
         .flat_map_iter(|part| {
@@ -97,7 +96,7 @@ fn visits(recording: &Recording, map: u32, locate: impl Fn(Vec3) -> IVec3 + Sync
             steps(recording, map, part, |step| {
                 for piece in step.pieces(1.0) {
                     let place = locate(piece.middle);
-                    let last = &mut last[usize::from(step.player)];
+                    let last = &mut last[step.player.index()];
                     if *last != place {
                         *last = place;
                         visits.push(key(place, step.player));
@@ -112,10 +111,10 @@ fn visits(recording: &Recording, map: u32, locate: impl Fn(Vec3) -> IVec3 + Sync
     visits
 }
 
-fn key(place: IVec3, player: u16) -> u64 {
+fn key(place: IVec3, player: PlayerId) -> u64 {
     let place = (place + MIDDLE).clamp(IVec3::ZERO, IVec3::splat(2 * MIDDLE - 1));
     let [x, y, z] = place.to_array().map(|axis| axis as u64);
-    ((x << BITS | y) << BITS | z) << BITS | u64::from(player)
+    ((x << BITS | y) << BITS | z) << BITS | player.index() as u64
 }
 
 /// Returns each place with how many people were there.
@@ -135,10 +134,10 @@ fn people(visits: &[u64]) -> usize {
 }
 
 /// Returns how many people were usually on a map at the same time.
-fn online(recording: &Recording, map: u32) -> usize {
+fn online(recording: &Recording, map: MapId) -> usize {
     let captures = (0..recording.len()).map(|index| recording.capture(index).0);
-    let here = captures.filter(|capture| capture.map == map);
-    let mut players: Vec<u32> = here.map(|capture| capture.players).collect();
+    let here = captures.filter(|capture| capture.map() == map);
+    let mut players: Vec<u32> = here.map(Capture::players).collect();
     if players.is_empty() {
         return 0;
     }
@@ -150,13 +149,17 @@ fn online(recording: &Recording, map: u32) -> usize {
 mod tests {
     use bevy::math::vec3;
 
+    use lycan_recording::samples::recording;
+
     use super::*;
-    use crate::steps::tests::recording;
 
     /// Returns the area of a map where every player is at one place for a second.
     fn find(places: &[Vec3]) -> Option<Area> {
         let players: Vec<_> = (0..).zip(places.iter().copied()).collect();
-        Area::find(&recording(&[(0, 0, &players), (900, 0, &players)]), 0)
+        Area::find(
+            &recording(&[(0, 0, &players), (900, 0, &players)]),
+            MapId::default(),
+        )
     }
 
     #[test]

@@ -3,6 +3,8 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use lycan_recording::UnixTime;
+
 /// Is shared by everything that dates captures, so that all of them fit together.
 static CLOCK: Mutex<Clock> = Mutex::new(Clock {
     last: Duration::ZERO,
@@ -27,14 +29,14 @@ impl Clock {
     }
 }
 
-/// Returns the time since the Unix epoch, which goes on also when the clock is set back.
+/// Returns the time now, which goes on also when the clock is set back.
 ///
 /// Captures have to be in the order of time, or a recording can't be played.
-pub fn unix_time() -> Duration {
+pub fn unix_time() -> UnixTime {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     // Nothing can be left half done.
     let mut clock = CLOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    clock.tell(now.unwrap_or_default())
+    clock.tell(now.unwrap_or_default()).into()
 }
 
 #[cfg(test)]

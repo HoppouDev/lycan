@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use lycan_recording::UnixTime;
 use lycan_recording::format::{CAPTURES, RECORDINGS};
 
 /// Is the argument that makes this program a recorder.
@@ -34,8 +35,8 @@ pub struct Recorder {
 pub struct Progress {
     /// Is the folder of the recording.
     pub folder: PathBuf,
-    /// Is the time since the Unix epoch.
-    pub started: Duration,
+    /// Is when it began.
+    pub started: UnixTime,
     /// Is in bytes.
     pub size: u64,
     /// Is how long ago the last capture was written.
@@ -48,7 +49,7 @@ impl Progress {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        now.saturating_sub(self.started + self.idle)
+        now.saturating_sub(self.started.since_epoch() + self.idle)
     }
 }
 
@@ -120,7 +121,7 @@ impl Recorder {
         let written = file.modified().ok()?;
         Some(Progress {
             folder,
-            started: Duration::from_secs(started),
+            started: Duration::from_secs(started).into(),
             size: file.len(),
             idle: SystemTime::now()
                 .duration_since(written)

@@ -2,21 +2,23 @@
 
 use std::time::Duration;
 
-use crate::words::{Activity, Away};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use lycan_recording::{Moment, PlayerId};
 
 use crate::camera::View;
-use crate::people::{Crowd, YOU};
+use crate::diary::Behavior;
+use crate::people::Crowd;
 use crate::playback::{Playback, Someone, everyone};
 use crate::recording::Opened;
+use crate::words::{Activity, Away};
 
 /// Is the time between two looks while playing.
 ///
 /// Numbers that change more often are hard to read.
 const REFRESH: Duration = Duration::from_millis(500);
-/// Is over how many milliseconds a speed is measured.
-const STEP: f64 = 500.0;
+/// Is over how long a speed is measured.
+const STEP: Duration = Duration::from_millis(500);
 /// Is how far the camera turns before arrows are updated, in degrees.
 const TURN: f32 = 5.0;
 
@@ -35,9 +37,9 @@ pub(crate) struct Person {
 /// Has everyone who is there.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Now {
-    pub(crate) people: HashMap<u16, Person>,
-    /// Is the moment that this is about, in milliseconds since the first capture.
-    pub(crate) moment: u32,
+    pub(crate) people: HashMap<PlayerId, Person>,
+    /// Is the moment that this is about.
+    pub(crate) moment: Moment,
     /// Is where the camera looks in degrees, on the map from above.
     north: f32,
     /// Is when this was last updated.
@@ -79,9 +81,9 @@ pub(crate) fn look(
         return;
     }
     // At the very start, speeds come from the first steps after it.
-    let first = (playback.moment - STEP).max(0.0);
+    let first = playback.moment.saturating_sub(STEP);
     let [before, after] = [first, first + STEP].map(|moment| everyone(&opened, moment));
-    let you = crowd.find(YOU).map(|you| you.place);
+    let you = crowd.find(PlayerId::YOU).map(|you| you.place);
     let on_screen = |angle: f32| angle - north + 90.0;
     let people = crowd.people().iter().filter_map(|someone| {
         let doing = opened.diary.visit(someone.player, moment)?.doing(moment);
@@ -92,15 +94,15 @@ pub(crate) fn look(
         let step = at(&before)
             .zip(at(&after))
             .map(|(from, to)| from.distance(to));
-        let speed = step.unwrap_or_default() * 1000.0 / STEP as f32;
+        let speed = step.unwrap_or_default() / STEP.as_secs_f32();
         let way = you
-            .filter(|_| someone.player != YOU)
+            .filter(|_| someone.player != PlayerId::YOU)
             .map(|you| someone.place - you);
         let person = Person {
-            activity: match doing.is_moving {
-                true => Activity::Moving(speed),
-                false => Activity::Still {
-                    time: Duration::from_millis(doing.time.into()),
+            activity: match doing.behavior {
+                Behavior::Moving => Activity::Moving(speed),
+                Behavior::Still => Activity::Still {
+                    time: doing.time,
                     at_least: doing.at_least,
                 },
             },

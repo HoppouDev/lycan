@@ -22,11 +22,14 @@ lycan_recording.workspace = true
 lycan_window.workspace = true
 rayon.workspace = true
 slint.workspace = true
+thiserror.workspace = true
 trash.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+glam.workspace = true
+lycan_recording = { workspace = true, features = ["samples"] }
 
 [lints]
 workspace = true

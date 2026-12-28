@@ -1,8 +1,10 @@
 //! Holds everything that the panels can change.
 
 use std::ops::{Range, RangeInclusive};
+use std::time::Duration;
 
 use bevy::prelude::*;
+use lycan_recording::Moment;
 
 use crate::render::Look;
 use crate::volume::Detail;
@@ -43,8 +45,8 @@ pub(crate) struct Settings {
     pub(crate) reach: usize,
     /// Is the least time that shows, in seconds for a cubic meter.
     pub(crate) least: f32,
-    /// Is the part of the recording that voxels show, in milliseconds since the first capture.
-    pub(crate) time: Range<u32>,
+    /// Is the part of the recording that voxels show.
+    pub(crate) time: Range<Moment>,
     /// Lets that part end at the moment that is shown.
     pub(crate) grows: bool,
     /// Shows only the voxels of chosen people.
@@ -73,11 +75,11 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// Returns the time that voxels show at a moment, in milliseconds since the first capture.
-    pub(crate) fn range(&self, moment: f64) -> Range<u32> {
+    /// Returns the time that voxels show at a moment.
+    pub(crate) fn range(&self, moment: Duration) -> Range<Moment> {
         let Range { start, end } = self.time;
         match self.grows {
-            true => start..end.min(moment as u32).max(start),
+            true => start..end.min(moment.into()).max(start),
             false => start..end,
         }
     }
@@ -96,7 +98,7 @@ impl Default for Settings {
             detail: Detail::default(),
             reach: 4,
             least: 0.5,
-            time: 0..u32::MAX,
+            time: Moment::BEGIN..Moment::MAX,
             grows: false,
             only_chosen: false,
             viewpoint: Viewpoint::default(),

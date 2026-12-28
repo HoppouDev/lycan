@@ -1,24 +1,27 @@
 //! Moves through a recording, and tells where everyone is.
 
+use std::time::Duration;
+
 use bevy::prelude::*;
+use lycan_recording::PlayerId;
 use lycan_recording::format::Entry;
+use lycan_recording::steps::{GAP, JUMP, beat};
 
 use crate::recording::Opened;
 use crate::settings::Settings;
-use crate::steps::{GAP, JUMP, beat, place};
 
 /// Is the moment of the recording that is shown.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Playback {
-    /// Is in milliseconds since the first capture.
-    pub(crate) moment: f64,
+    /// Is the time since the first capture, also between two milliseconds so that people move smoothly.
+    pub(crate) moment: Duration,
     pub(crate) is_playing: bool,
     /// Is set while the view keeps up with the running game.
     pub(crate) is_live: bool,
     /// Is set while the mouse holds the moment, which must not run away then.
     pub(crate) is_held: bool,
     /// Is the moment before the last jump, to go back to.
-    before: Option<f64>,
+    before: Option<Duration>,
 }
 
 impl Playback {
@@ -43,13 +46,13 @@ impl Playback {
     }
 
     /// Goes to a moment.
-    pub(crate) fn go_to(&mut self, moment: f64) {
+    pub(crate) fn go_to(&mut self, moment: Duration) {
         self.moment = moment;
         self.is_live = false;
     }
 
     /// Goes to a moment far away, and remembers this one.
-    pub(crate) fn jump(&mut self, moment: f64) {
+    pub(crate) fn jump(&mut self, moment: Duration) {
         self.before = Some(self.moment);
         self.go_to(moment);
     }
@@ -68,8 +71,8 @@ impl Playback {
             return;
         }
         self.is_playing = true;
-        if opened.live.is_none() && self.moment >= f64::from(opened.length) {
-            self.moment = 0.0;
+        if opened.live.is_none() && self.moment >= opened.end.since_begin() {
+            self.moment = Duration::ZERO;
         }
     }
 }
@@ -77,7 +80,7 @@ impl Playback {
 /// Is where someone is at a moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Someone {
-    pub(crate) player: u16,
+    pub(crate) player: PlayerId,
     /// Is at their feet in meters.
     pub(crate) place: Vec3,
     /// Is where they face in radians, turning left from +x.
@@ -100,13 +103,13 @@ pub(crate) fn play(
     }
     let end = match opened.live {
         // The timeline ends a bit before the edge, and whoever goes to its end wants to keep up.
-        Some(_) => opened.edge().min(opened.length.into()),
-        None => opened.length.into(),
+        Some(_) => opened.edge().min(opened.end.since_begin()),
+        None => opened.end.since_begin(),
     };
-    playback.moment += time.delta_secs_f64() * 1000.0 * f64::from(settings.speed);
+    playback.moment += time.delta().mul_f64(settings.speed.into());
     if settings.grows {
         // There would be no voxels before the start of their range.
-        playback.moment = playback.moment.max(settings.time.start.into());
+        playback.moment = playback.moment.max(settings.time.start.since_begin());
     }
     if playback.moment >= end {
         playback.moment = end;
@@ -117,75 +120,87 @@ pub(crate) fn play(
 }
 
 /// Returns everyone on the shown map at a moment, between two captures if need be.
-pub(crate) fn everyone(opened: &Opened, moment: f64) -> Vec<Someone> {
+pub(crate) fn everyone(opened: &Opened, moment: Duration) -> Vec<Someone> {
     let recording = opened.captures();
-    let time = opened.begin + moment as u64;
+    let time = opened.begin + moment;
     let index = recording.find(time);
     let (capture, entries) = recording.capture(index);
-    if capture.map != opened.map || time.saturating_sub(capture.unix_ms) > GAP {
+    if capture.map() != opened.map || time.since(capture.time()) > GAP {
         return Vec::new();
     }
     let next = (index + 1 < recording.len()).then(|| recording.capture(index + 1));
-    let next =
-        next.filter(|(next, _)| next.map == opened.map && next.unix_ms - capture.unix_ms <= GAP);
+    let next = next
+        .filter(|(next, _)| next.map() == opened.map && next.time().since(capture.time()) <= GAP);
     let share = next.map_or(0.0, |(next, _)| {
-        let since = opened.begin as f64 + moment - capture.unix_ms as f64;
-        since / (next.unix_ms - capture.unix_ms).max(1) as f64
+        // Whole milliseconds would make people tremble.
+        let now = opened.begin.since_epoch() + moment;
+        let since = now.saturating_sub(capture.time().since_epoch());
+        let step = next.time().since(capture.time());
+        since.div_duration_f64(step.max(Duration::from_millis(1))) as f32
     });
     let after = next.map_or(&[][..], |(_, entries)| entries);
     let someone = |(index, entry): (usize, &Entry)| {
-        let is_same = |other: &&Entry| other.player == entry.player;
-        // Nearly always, everyone is at the same position in both captures.
-        let same = after.get(index).filter(is_same);
-        let next = same.or_else(|| after.iter().find(is_same)).unwrap_or(entry);
-        let (from, to) = (place(entry), place(next));
-        let (place, yaw) = match from.distance(to) > JUMP {
-            true => (from, entry.r),
-            // The way from 179 to -179 degrees is short.
-            false => {
-                let turn = (next.r - entry.r + 540.0).rem_euclid(360.0) - 180.0;
-                // Someone who stands still must not move at all, not even by rounding.
-                let place = from.lerp_monotonic(to, share as f32);
-                (place, entry.r + turn * share as f32)
-            }
-        };
-        let player = u16::try_from(entry.player).ok()?;
+        let next = same(after, index, entry.player()).unwrap_or(entry);
+        let player = entry.player()?;
         // Whoever joined a moment ago has no name yet.
-        opened.knows(player).then_some(Someone {
-            player,
-            place,
-            yaw: yaw.to_radians(),
-        })
+        opened
+            .knows(player)
+            .then(|| between(player, [entry, next], share))
     };
     entries.iter().enumerate().filter_map(someone).collect()
 }
 
+/// Returns the entry of a player in a capture, where `index` is their position in another one.
+fn same(entries: &[Entry], index: usize, player: Option<PlayerId>) -> Option<&Entry> {
+    let is_same = |entry: &&Entry| entry.player() == player;
+    // Nearly always, everyone is at the same position in both captures.
+    let near = entries.get(index).filter(is_same);
+    near.or_else(|| entries.iter().find(is_same))
+}
+
+/// Returns someone on their way from one entry to the next.
+fn between(player: PlayerId, [from, to]: [&Entry; 2], share: f32) -> Someone {
+    let (start, end) = (from.place(), to.place());
+    let (place, yaw) = match start.distance(end) > JUMP {
+        true => (start, from.yaw()),
+        // The way from 179 to -179 degrees is short.
+        false => {
+            let turn = (to.yaw() - from.yaw() + 540.0).rem_euclid(360.0) - 180.0;
+            // Someone who stands still must not move at all, not even by rounding.
+            let place = start.lerp_monotonic(end, share);
+            (place, from.yaw() + turn * share)
+        }
+    };
+    Someone {
+        player,
+        place,
+        yaw: yaw.to_radians(),
+    }
+}
+
 /// Returns the way that each of these people took before a moment, starting with where they are.
-pub(crate) fn trails(opened: &Opened, moment: f64, people: &[Someone]) -> Vec<Vec<Vec3>> {
+pub(crate) fn trails(opened: &Opened, moment: Duration, people: &[Someone]) -> Vec<Vec<Vec3>> {
     let recording = opened.captures();
-    let time = opened.begin + moment as u64;
+    let time = opened.begin + moment;
     let mut trails: Vec<Vec<Vec3>> = people.iter().map(|someone| vec![someone.place]).collect();
     let mut last = time;
     // A trail ends where someone teleported or was not there.
     let mut is_open = vec![true; people.len()];
+    let beat_of = |index: usize| beat(recording.capture(index).0.time());
     for index in (0..=recording.find(time)).rev() {
         let (capture, entries) = recording.capture(index);
-        let is_gap = last.saturating_sub(capture.unix_ms) > GAP;
-        if capture.map != opened.map || is_gap || time.saturating_sub(capture.unix_ms) > TRAIL {
+        let is_gap = last.since(capture.time()) > GAP;
+        if capture.map() != opened.map || is_gap || time.since(capture.time()) > TRAIL {
             break;
         }
-        last = capture.unix_ms;
+        last = capture.time();
         // Counting back from now would pick others each time, and the trail would tremble.
-        let before = index.checked_sub(1).map(|index| recording.capture(index).0);
-        if before.is_some_and(|before| beat(before.unix_ms) == beat(capture.unix_ms)) {
+        if index > 0 && beat_of(index - 1) == beat_of(index) {
             continue;
         }
         let ways = people.iter().zip(&mut trails).zip(&mut is_open);
         for (number, ((someone, trail), is_open)) in ways.enumerate() {
-            let is_same = |entry: &&Entry| entry.player == i32::from(someone.player);
-            // Nearly always, everyone is at the same position in all captures.
-            let same = entries.get(number).filter(is_same);
-            let place = same.or_else(|| entries.iter().find(is_same)).map(place);
+            let place = same(entries, number, Some(someone.player)).map(Entry::place);
             let near = place.filter(|place| place.distance(trail[trail.len() - 1]) < TRAIL_JUMP);
             match near {
                 Some(place) if *is_open => trail.push(place),
@@ -229,8 +244,8 @@ fn curve(way: &[Vec3]) -> Vec<Vec3> {
     curve
 }
 
-/// Is the length of a trail in milliseconds.
-const TRAIL: u64 = 30_000;
+/// Is how long ago the end of a trail is.
+const TRAIL: Duration = Duration::from_secs(30);
 /// Is farther than anyone moves in a beat without a teleport, in meters, also when they fly.
 const TRAIL_JUMP: f32 = 25.0;
 /// Is how many straight parts a corner gets, of which more look the same.
@@ -241,9 +256,16 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    use lycan_recording::samples::{entry, recording};
+    use lycan_recording::{Captures, MapId, Recording, UnixTime};
+
     use super::*;
     use crate::live::tests::live;
-    use crate::steps::tests::recording;
+
+    /// Returns a moment in milliseconds, which can have a part of one.
+    fn at(millis: f64) -> Duration {
+        Duration::from_secs_f64(millis / 1000.0)
+    }
 
     /// Returns a recording of two people, of whom the first one walks and the second one leaves.
     fn open() -> Opened {
@@ -259,20 +281,20 @@ mod tests {
             .zip(&players)
             .map(|(i, players)| (7000 + i * 50, 0, &players[..]));
         let recording = Arc::new(recording(&captures.collect::<Vec<_>>()));
-        Opened::new(PathBuf::new(), recording, 0, None).unwrap()
+        Opened::new(PathBuf::new(), recording, MapId::default()).unwrap()
     }
 
     #[test]
     fn going_back_undoes_a_jump_and_the_next_time_repeats_it() {
         let mut playback = Playback::default();
         playback.go_back();
-        assert_eq!(playback.moment, 0.0);
-        playback.jump(5000.0);
-        playback.moment = 6000.0;
+        assert_eq!(playback.moment, Duration::ZERO);
+        playback.jump(at(5000.0));
+        playback.moment = at(6000.0);
         playback.go_back();
-        assert_eq!(playback.moment, 0.0);
+        assert_eq!(playback.moment, Duration::ZERO);
         playback.go_back();
-        assert_eq!(playback.moment, 6000.0);
+        assert_eq!(playback.moment, at(6000.0));
     }
 
     #[test]
@@ -282,15 +304,15 @@ mod tests {
         let captures: Vec<(u64, u32, &[(i32, Vec3)])> =
             (0..400).map(|i| (i * 50, 0, &still[..])).collect();
         let recording = Arc::new(recording(&captures));
-        let opened = Opened::new(PathBuf::new(), recording, 0, None).unwrap();
-        let at = |moment| {
+        let opened = Opened::new(PathBuf::new(), recording, MapId::default()).unwrap();
+        let show = |moment| {
             let people = everyone(&opened, moment);
             (trails(&opened, moment, &people), people)
         };
-        let first = at(0.0);
+        let first = show(Duration::ZERO);
         assert_eq!(first.1.len(), 1);
         for step in 1..1000 {
-            assert_eq!(at(f64::from(step) * 17.3), first);
+            assert_eq!(show(at(f64::from(step) * 17.3)), first);
         }
     }
 
@@ -304,24 +326,24 @@ mod tests {
             (112.5, 0.225),
             (4950.0, 9.9),
         ] {
-            let people = everyone(&opened, moment);
+            let people = everyone(&opened, at(moment));
             assert!(
                 (people[0].place.x - x).abs() < 1e-3,
                 "{} at {moment}",
                 people[0].place.x
             );
         }
-        assert_eq!(everyone(&opened, 1000.0).len(), 2);
-        assert_eq!(everyone(&opened, 3000.0).len(), 1);
+        assert_eq!(everyone(&opened, at(1000.0)).len(), 2);
+        assert_eq!(everyone(&opened, at(3000.0)).len(), 1);
         // Long after the last capture, nobody knows where they are.
-        assert!(everyone(&opened, 9000.0).is_empty());
+        assert!(everyone(&opened, at(9000.0)).is_empty());
     }
 
     #[test]
     fn a_trail_leads_back_to_where_someone_came_from() {
         let opened = open();
-        let people = everyone(&opened, 2000.0);
-        let trails = trails(&opened, 2000.0, &people);
+        let people = everyone(&opened, at(2000.0));
+        let trails = trails(&opened, at(2000.0), &people);
         assert_eq!(trails[0][0], people[0].place);
         assert!(trails[0].is_sorted_by(|a, b| a.x >= b.x));
         assert!(trails[0].last().unwrap().x < 0.11);
@@ -342,8 +364,16 @@ mod tests {
         let captures: Vec<_> = captures
             .map(|(i, place)| (7000 + i * 50, 0, &place[..]))
             .collect();
-        let opened = Opened::new(PathBuf::new(), Arc::new(recording(&captures)), 0, None).unwrap();
-        let trail = |moment: f64| trails(&opened, moment, &everyone(&opened, moment)).remove(0);
+        let opened = Opened::new(
+            PathBuf::new(),
+            Arc::new(recording(&captures)),
+            MapId::default(),
+        )
+        .unwrap();
+        let trail = |millis| {
+            let moment = at(millis);
+            trails(&opened, moment, &everyone(&opened, moment)).remove(0)
+        };
         let first = trail(5000.0);
         for step in 1..100 {
             let trail = trail(5000.0 + f64::from(step) * 10.0);
@@ -377,28 +407,15 @@ mod tests {
     #[test]
     fn a_turn_takes_the_short_way() {
         let mut opened = open();
-        let recording = recording(&[(0, 0, &[(0, Vec3::ZERO)]), (100, 0, &[(0, Vec3::ZERO)])]);
-        let (_, before) = recording.capture(0);
-        let (_, after) = recording.capture(1);
-        let turned = |entry: &Entry, r| Entry { r, ..*entry };
-        let slots = [
-            (0_u64, turned(&before[0], 170.0)),
-            (100, turned(&after[0], -170.0)),
-        ];
-        let slots = slots.into_iter().flat_map(|(unix_ms, entry)| {
-            let capture = lycan_recording::format::Capture {
-                marker: -1,
-                unix_ms,
-                players: 1,
-                map: 0,
-            };
-            [bytemuck::cast(capture), entry]
-        });
+        let mut captures = Captures::default();
+        for (time, yaw) in [(0, 170.0), (100, -170.0)] {
+            let entry = entry(PlayerId::YOU, Vec3::ZERO, yaw);
+            captures.push(UnixTime::from_millis(time), MapId::default(), [entry]);
+        }
         let names = vec!["Player".to_owned()];
-        let turning =
-            lycan_recording::Recording::new(slots.collect(), names, vec!["pond".to_owned()]);
-        (opened.recording, opened.begin) = (Arc::new(turning.unwrap()), 0);
-        let yaw = everyone(&opened, 50.0)[0].yaw.to_degrees();
+        let turning = Recording::new(captures, names, vec!["pond".to_owned()]);
+        (opened.recording, opened.begin) = (Arc::new(turning), UnixTime::default());
+        let yaw = everyone(&opened, at(50.0))[0].yaw.to_degrees();
         assert!((yaw - 180.0).abs() < 0.1, "{yaw}");
     }
 
@@ -409,8 +426,8 @@ mod tests {
         opened.live = Some(live(&[]));
         let mut playback = Playback::start(&opened);
         assert!(playback.is_live && playback.is_playing);
-        assert_eq!(playback.moment, f64::from(opened.length));
-        playback.jump(1000.0);
+        assert_eq!(playback.moment, opened.end.since_begin());
+        playback.jump(at(1000.0));
         assert!(!playback.is_live && playback.is_playing);
         playback.keep_up(&opened);
         playback.toggle(&opened);

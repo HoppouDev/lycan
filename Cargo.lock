@@ -1228,7 +1228,7 @@ dependencies = [
  "approx",
  "bevy_reflect",
  "derive_more",
- "glam 0.33.12",
+ "glam",
  "libm",
  "rand",
  "serde",
@@ -1257,7 +1257,7 @@ dependencies = [
  "bytemuck",
  "derive_more",
  "encase",
- "glam 0.33.12",
+ "glam",
  "half",
  "hexasphere",
  "thiserror 2.0.24",
@@ -1385,7 +1385,7 @@ dependencies = [
  "downcast-rs 2.0.2",
  "erased-serde",
  "foldhash",
- "glam 0.33.12",
+ "glam",
  "indexmap",
  "inventory",
  "serde",
@@ -1449,7 +1449,7 @@ dependencies = [
  "derive_more",
  "downcast-rs 2.0.2",
  "encase",
- "glam 0.33.12",
+ "glam",
  "image",
  "indexmap",
  "itertools 0.14.0",
@@ -2939,15 +2939,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "glam"
-version = "0.34.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b93da4f759d49f7398a60c73c09a2a417115ca8056950037a3a7a8fa236ae73c"
-dependencies = [
- "bytemuck",
-]
-
-[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3164,7 +3155,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "163385eff5a0cf606ebe2c10b3a44ab02f4306e83fbd068a64f5e1d72a3049ac"
 dependencies = [
  "constgebra",
- "glam 0.33.12",
+ "glam",
  "tinyvec",
 ]
 
@@ -4153,7 +4144,7 @@ dependencies = [
 name = "lycan"
 version = "0.1.0"
 dependencies = [
- "glam 0.34.4",
+ "glam",
  "lycan_recording",
  "mat",
 ]
@@ -4163,7 +4154,7 @@ name = "lycan_map"
 version = "0.1.0"
 dependencies = [
  "flate2",
- "glam 0.34.4",
+ "glam",
  "half",
  "lz4_flex",
  "meshopt",
@@ -4178,6 +4169,8 @@ name = "lycan_recording"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -4188,6 +4181,7 @@ dependencies = [
  "bytemuck",
  "colorous",
  "criterion",
+ "glam",
  "half",
  "icu_normalizer",
  "jiff",
@@ -4197,6 +4191,7 @@ dependencies = [
  "lycan_window",
  "rayon",
  "slint",
+ "thiserror 2.0.24",
  "trash",
  "unicode-width",
 ]

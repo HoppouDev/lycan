@@ -276,3 +276,20 @@ fn world(sbox: &Process, mut at: Ptr64<GameObject>) -> Result<Option<Transform>>
     }
     Ok(Some(place))
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Returns a player on a map.
+    pub(crate) fn sample(name: &str, scene: &str) -> Sample {
+        Sample {
+            name: name.to_owned(),
+            scene: scene.to_owned(),
+            is_local: false,
+            position: Vec3::new(1.0, 2.0, 3.0),
+            yaw: -90.0,
+            network: Ptr64::new(0),
+        }
+    }
+}

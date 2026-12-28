@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use crate::colors::Rgb;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::camera_controller::pan_orbit_camera::controller::MinimalPanOrbitCameraPlugin;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
@@ -11,14 +10,16 @@ use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
 use lycan_recording::format::RECORDINGS;
+use lycan_recording::{Moment, folder};
 
 use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch, View};
+use crate::colors::Rgb;
 use crate::map::{self, Land, MapPlugin};
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
-use crate::recording;
+use crate::recording::{self, MapChoice};
 use crate::render::{Look, PassesPlugin, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;
@@ -57,9 +58,9 @@ pub(crate) fn first() -> Option<Source> {
     if Session::find().is_ok() {
         return Some(Source::Live);
     }
-    let folders = lycan_recording::folders(Path::new(RECORDINGS));
+    let folders = folder::all(Path::new(RECORDINGS));
     let newest = folders.into_iter().next()?;
-    Some(Source::Folder(newest, None))
+    Some(Source::Folder(newest, MapChoice::Longest))
 }
 
 impl Plugin for ViewerPlugin {
@@ -213,7 +214,7 @@ fn receive(
                 *playback = Playback::start(&opened);
                 workshop.bypass_change_detection().start_over();
                 *chosen = Chosen::default();
-                settings.time = 0..u32::MAX;
+                settings.time = Moment::BEGIN..Moment::MAX;
                 settings.let_go();
                 *is_framed = false;
                 commands.remove_resource::<Built>();
@@ -263,14 +264,15 @@ fn order(
     if settings.grows && playback.is_playing {
         // Playing fast makes larger steps, so that building keeps up.
         let step = (settings.speed / GROWTHS * 1000.0) as u32;
-        time.end -= time.end % step.max(1);
+        let end = time.end.as_millis();
+        time.end = Moment::from_millis(end - end % step.max(1));
     }
     let is_filtered = settings.only_chosen && chosen.last().is_some();
     let players = is_filtered.then(|| {
         let mut players = vec![false; opened.recording.names().len()];
         chosen
             .players()
-            .for_each(|player| players[usize::from(player)] = true);
+            .for_each(|player| players[player.index()] = true);
         players
     });
     let order = Order {

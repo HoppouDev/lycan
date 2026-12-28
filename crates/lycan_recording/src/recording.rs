@@ -1,76 +1,25 @@
-//! Finds and loads recordings.
+//! Loads recordings.
 
-use std::cmp::Reverse;
-use std::fs::{self, File, TryLockError};
-use std::io::{self, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::Path;
 
 use bytemuck::allocation::zeroed_vec;
-use bytemuck::{cast_ref, cast_slice_mut};
+use bytemuck::cast_slice_mut;
 
-use crate::format::{CAPTURES, Capture, Entry, MAPS, MARKER, NAMES};
-
-/// Returns the folders of all recordings in `root`, the newest first.
-pub fn folders(root: &Path) -> Vec<PathBuf> {
-    let started = |path: &Path| path.file_name()?.to_str()?.parse::<u64>().ok();
-    let entries = fs::read_dir(root).into_iter().flatten().flatten();
-    let mut folders: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
-    folders.retain(|path| started(path).is_some());
-    folders.sort_by_key(|path| Reverse(started(path)));
-    folders
-}
-
-/// Returns the unix times of the first and the last capture in milliseconds.
-///
-/// This does not load the recording.
-///
-/// # Errors
-///
-/// Fails when the file can't be read, or has no capture at its start.
-pub fn times(folder: &Path) -> io::Result<[u64; 2]> {
-    let mut file = File::open(folder.join(CAPTURES))?;
-    let size = size_of::<Entry>() as u64;
-    let count = file.metadata()?.len() / size;
-    let time = |slot: &Entry| {
-        let capture: &Capture = cast_ref(slot);
-        (capture.marker == MARKER).then_some(capture.unix_ms)
-    };
-    let mut slots: Vec<Entry> = zeroed_vec(count.min(MOST_PLAYERS) as usize);
-    file.read_exact(cast_slice_mut(&mut slots))?;
-    let first = slots.first().and_then(time);
-    file.seek(SeekFrom::Start((count - slots.len() as u64) * size))?;
-    file.read_exact(cast_slice_mut(&mut slots))?;
-    let last = slots.iter().rev().find_map(time);
-    let times = first.zip(last).map(|(first, last)| [first, last]);
-    times.ok_or_else(|| io::Error::other("there is no capture"))
-}
-
-/// Returns whether a recorder still writes to the recording in `folder`, which locks its captures.
-///
-/// # Errors
-///
-/// Fails when the file can't be read or locked.
-pub fn is_running(folder: &Path) -> io::Result<bool> {
-    match File::open(folder.join(CAPTURES))?.try_lock_shared() {
-        Ok(()) => Ok(false),
-        Err(TryLockError::WouldBlock) => Ok(true),
-        Err(TryLockError::Error(e)) => Err(e),
-    }
-}
-
-/// Is more than any server has, so that this many slots always contain a capture.
-const MOST_PLAYERS: u64 = 1024;
+use crate::capture::Captures;
+use crate::error::Error;
+use crate::format::{CAPTURES, Capture, Entry, MAPS, NAMES};
+use crate::id::{MapId, PlayerId};
+use crate::time::UnixTime;
 
 /// Holds a whole recording in memory, which takes about 80 MB for each hour with 60 players.
 #[derive(Debug, Default)]
 pub struct Recording {
-    /// Has captures and entries in the order of the file, because both have the same size.
-    slots: Vec<Entry>,
-    /// Is where each capture starts, in the order of time.
-    starts: Vec<usize>,
+    captures: Captures,
     names: Vec<String>,
     maps: Vec<String>,
-    begin: u64,
+    begin: UnixTime,
 }
 
 impl Recording {
@@ -81,7 +30,7 @@ impl Recording {
     /// # Errors
     ///
     /// Fails when a file can't be read, or is no part of a recording.
-    pub fn open(folder: &Path) -> io::Result<Self> {
+    pub fn open(folder: &Path) -> Result<Self, Error> {
         let mut file = File::open(folder.join(CAPTURES))?;
         let count = file.metadata()?.len() as usize / size_of::<Entry>();
         let mut slots: Vec<Entry> = zeroed_vec(count);
@@ -91,95 +40,68 @@ impl Recording {
             let text = fs::read_to_string(folder.join(name))?;
             Ok(text.lines().map(str::to_owned).collect())
         };
-        Recording::new(slots, lines(NAMES)?, lines(MAPS)?)
+        let captures = Captures::read(slots)?;
+        Ok(Recording::new(captures, lines(NAMES)?, lines(MAPS)?))
     }
 
-    /// Returns a recording with these slots, where captures have the shape of entries.
-    ///
-    /// # Errors
-    ///
-    /// Fails when a capture does not start where the one before it ends.
-    pub fn new(slots: Vec<Entry>, names: Vec<String>, maps: Vec<String>) -> io::Result<Self> {
-        let starts = starts(&slots)?;
-        let first = starts.first();
-        let begin = first.map_or(0, |start| cast_ref::<_, Capture>(&slots[*start]).unix_ms);
-        Ok(Recording {
-            slots,
-            starts,
+    /// Creates a recording that begins with the first of these captures.
+    pub fn new(captures: Captures, names: Vec<String>, maps: Vec<String>) -> Self {
+        let first = (!captures.is_empty()).then(|| captures.get(0).0.time());
+        Recording {
+            begin: first.unwrap_or_default(),
+            captures,
             names,
             maps,
-            begin,
-        })
+        }
     }
 
     /// Returns this recording with older captures in front, which don't change where it begins.
     ///
     /// Their players and maps need the ids of this recording.
-    ///
-    /// # Errors
-    ///
-    /// Fails when an older capture does not start where the one before it ends.
-    pub fn after(&self, older: &[Entry]) -> io::Result<Self> {
-        let slots = [older, &self.slots].concat();
-        let all = Recording::new(slots, self.names.clone(), self.maps.clone())?;
-        Ok(Recording {
+    #[must_use]
+    pub fn after(&self, older: &Captures) -> Self {
+        Recording {
+            captures: older.followed_by(&self.captures),
+            names: self.names.clone(),
+            maps: self.maps.clone(),
             begin: self.begin,
-            ..all
-        })
+        }
     }
 
-    /// Adds captures at the end.
-    ///
-    /// # Errors
-    ///
-    /// Fails when they are no captures.
-    pub fn push(&mut self, slots: &[Entry]) -> io::Result<()> {
-        let end = self.slots.len();
-        let starts = starts(slots)?;
-        self.starts.extend(starts.iter().map(|start| end + start));
-        self.slots.extend_from_slice(slots);
-        Ok(())
-    }
-
-    /// Removes the captures before a unix time in milliseconds, but always keeps the last one.
-    pub fn forget_before(&mut self, unix_ms: u64) {
-        let first = self.find(unix_ms);
-        let Some(&end) = self.starts.get(first) else {
-            return;
-        };
-        self.slots.drain(..end);
-        self.starts.drain(..first);
-        self.starts.iter_mut().for_each(|start| *start -= end);
-    }
-
-    /// Returns the unix time in milliseconds from which the moments of the recording count.
-    pub fn begin(&self) -> u64 {
+    /// Returns the time from which the moments of the recording count.
+    pub fn begin(&self) -> UnixTime {
         self.begin
+    }
+
+    /// Returns the last capture, unless there is none.
+    pub fn last(&self) -> Option<&Capture> {
+        let last = self.len().checked_sub(1)?;
+        Some(self.capture(last).0)
     }
 
     /// Counts the captures.
     pub fn len(&self) -> usize {
-        self.starts.len()
+        self.captures.len()
     }
 
     /// Returns whether there is no capture.
     pub fn is_empty(&self) -> bool {
-        self.starts.is_empty()
+        self.captures.is_empty()
     }
 
     /// Returns the capture at `index` with everyone in it.
+    ///
+    /// # Panics
+    ///
+    /// Panics when there are not that many captures.
+    #[inline]
     pub fn capture(&self, index: usize) -> (&Capture, &[Entry]) {
-        let start = self.starts[index];
-        let capture: &Capture = cast_ref(&self.slots[start]);
-        let entries = start + 1..start + 1 + capture.players as usize;
-        (capture, &self.slots[entries])
+        self.captures.get(index)
     }
 
-    /// Returns the last capture at or before a unix time in milliseconds, or the first one.
-    pub fn find(&self, unix_ms: u64) -> usize {
-        let is_before =
-            |start: &usize| cast_ref::<_, Capture>(&self.slots[*start]).unix_ms <= unix_ms;
-        self.starts.partition_point(is_before).saturating_sub(1)
+    /// Returns the last capture at or before a time, or the first one.
+    pub fn find(&self, time: UnixTime) -> usize {
+        self.captures.find(time)
     }
 
     /// Returns the name of each player at their id.
@@ -191,32 +113,27 @@ impl Recording {
     pub fn maps(&self) -> &[String] {
         &self.maps
     }
-}
 
-/// Returns where each whole capture starts.
-fn starts(slots: &[Entry]) -> io::Result<Vec<usize>> {
-    let mut starts = Vec::new();
-    let mut at = 0;
-    while let Some(slot) = slots.get(at) {
-        let capture: &Capture = cast_ref(slot);
-        if capture.marker != MARKER {
-            return Err(io::Error::other("a capture does not start where it should"));
-        }
-        let end = at + 1 + capture.players as usize;
-        if end > slots.len() {
-            break;
-        }
-        starts.push(at);
-        at = end;
+    /// Returns every player with a name.
+    pub fn players(&self) -> impl Iterator<Item = PlayerId> {
+        (0..self.names.len()).map_while(PlayerId::new)
     }
-    Ok(starts)
+
+    /// Returns the id of the map with this name.
+    pub fn map(&self, name: &str) -> Option<MapId> {
+        MapId::new(self.maps.iter().position(|map| map == name)?)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use bytemuck::bytes_of;
+    use std::path::PathBuf;
+
+    use glam::Vec3;
 
     use super::*;
+    use crate::folder::{is_running, times};
+    use crate::samples::{captures, recording};
 
     /// Writes a recording with captures at these times, each with one player more than the last.
     fn write(name: &str, times: &[u64], cut: usize) -> PathBuf {
@@ -224,42 +141,29 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join(MAPS), "pond\n").unwrap();
         fs::write(folder.join(NAMES), "me\nyou\nthem\n").unwrap();
-        let mut bytes = Vec::new();
-        for (&unix_ms, players) in times.iter().zip(1..) {
-            bytes.extend_from_slice(bytes_of(&Capture {
-                marker: MARKER,
-                unix_ms,
-                players,
-                map: 0,
-            }));
-            for player in 0..players as i32 {
-                let x = player as f32;
-                bytes.extend_from_slice(bytes_of(&Entry {
-                    player,
-                    x,
-                    y: 0.0,
-                    z: 0.0,
-                    r: 0.0,
-                }));
-            }
-        }
-        bytes.truncate(bytes.len() - cut);
-        fs::write(folder.join(CAPTURES), bytes).unwrap();
+        let players = [0, 1, 2].map(|player| (player, Vec3::ZERO));
+        let samples = times.iter().zip(1..);
+        let samples: Vec<_> = samples
+            .map(|(time, count)| (*time, 0, &players[..count]))
+            .collect();
+        let captures = captures(&samples);
+        let bytes = captures.as_bytes();
+        fs::write(folder.join(CAPTURES), &bytes[..bytes.len() - cut]).unwrap();
         folder
     }
 
     #[test]
-    fn a_moment_belongs_to_the_capture_before_it() {
-        let folder = write("find", &[1000, 1050, 9000], 0);
+    fn a_recording_has_its_captures_and_names() {
+        let folder = write("open", &[1000, 1050, 9000], 0);
         let recording = Recording::open(&folder).unwrap();
-        assert_eq!(times(&folder).unwrap(), [1000, 9000]);
+        let ends = times(&folder).unwrap();
         fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(ends, [1000, 9000].map(UnixTime::from_millis));
         assert_eq!(recording.len(), 3);
-        let found = [0, 1000, 1049, 1050, 8999, 9000, u64::MAX].map(|time| recording.find(time));
-        assert_eq!(found, [0, 0, 0, 1, 1, 2, 2]);
         let (capture, entries) = recording.capture(1);
-        assert_eq!({ capture.unix_ms }, 1050);
-        assert_eq!(entries.iter().map(|entry| entry.player).sum::<i32>(), 1);
+        assert_eq!(capture.time(), UnixTime::from_millis(1050));
+        let players = entries.iter().filter_map(Entry::player);
+        assert_eq!(players.map(PlayerId::index).sum::<usize>(), 1);
         assert_eq!(recording.names(), ["me", "you", "them"]);
         assert_eq!(recording.maps(), ["pond"]);
     }
@@ -296,57 +200,18 @@ mod tests {
         );
         fs::write(folder.join(CAPTURES), []).unwrap();
         assert!(Recording::open(&folder).unwrap().is_empty());
-        assert!(times(&folder).is_err());
+        assert!(matches!(times(&folder), Err(Error::Empty)));
         fs::remove_dir_all(&folder).unwrap();
-        assert!(Recording::open(&folder).is_err());
-    }
-
-    #[test]
-    fn the_newest_folder_comes_first_and_others_are_no_recordings() {
-        let root = std::env::temp_dir().join(format!("lycan-folders-{}", std::process::id()));
-        for name in ["9", "10", "notes", "8"] {
-            fs::create_dir_all(root.join(name)).unwrap();
-        }
-        let found = folders(&root);
-        fs::remove_dir_all(&root).unwrap();
-        assert_eq!(found, ["10", "9", "8"].map(|name| root.join(name)));
-        assert_eq!(folders(&root), Vec::<PathBuf>::new());
+        assert!(matches!(Recording::open(&folder), Err(Error::Read(_))));
     }
 
     #[test]
     fn older_captures_come_first_and_leave_the_beginning() {
-        let folders = [("old", 1000), ("new", 9000)].map(|(name, time)| write(name, &[time], 0));
-        let [old, new] = folders
-            .each_ref()
-            .map(|folder| Recording::open(folder).unwrap());
-        for folder in &folders {
-            fs::remove_dir_all(folder).unwrap();
-        }
-        let all = new.after(&old.slots).unwrap();
-        assert_eq!((all.len(), all.begin()), (2, 9000));
-        assert_eq!({ all.capture(0).0.unix_ms }, 1000);
-    }
-
-    #[test]
-    fn captures_can_come_and_go_while_others_stay_in_place() {
-        let folder = write("push", &[1000, 1050, 1100], 0);
-        let all = Recording::open(&folder).unwrap();
-        fs::remove_dir_all(&folder).unwrap();
-        let mut recent = Recording::new(Vec::new(), Vec::new(), Vec::new()).unwrap();
-        recent.forget_before(0);
-        for index in 0..all.len() {
-            let end = all
-                .starts
-                .get(index + 1)
-                .unwrap_or(&all.slots.len())
-                .to_owned();
-            recent.push(&all.slots[all.starts[index]..end]).unwrap();
-        }
-        recent.forget_before(1060);
-        assert_eq!(recent.len(), 2);
-        let (capture, entries) = recent.capture(1);
-        assert_eq!(({ capture.unix_ms }, entries.len()), (1100, 3));
-        recent.forget_before(u64::MAX);
-        assert_eq!({ recent.capture(0).0.unix_ms }, 1100);
+        let someone = [(0, Vec3::ZERO)];
+        let old = captures(&[(1000, 0, &someone)]);
+        let all = recording(&[(9000, 0, &someone)]).after(&old);
+        assert_eq!((all.len(), all.begin()), (2, UnixTime::from_millis(9000)));
+        let times = [0, 1].map(|index| all.capture(index).0.time().as_millis());
+        assert_eq!(times, [1000, 9000]);
     }
 }

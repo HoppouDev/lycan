@@ -4,13 +4,13 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::time::Duration;
 
-use crate::colors::Rgb;
-use crate::words::METERS;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use lycan_recording::{METERS, PlayerId};
 
 use crate::camera::{Followed, Motion, Stir, View};
+use crate::colors::Rgb;
 use crate::playback::{FRESH, Playback, Someone, everyone, trails};
 use crate::recording::Opened;
 use crate::settings::Settings;
@@ -31,32 +31,38 @@ const WHITE: Rgb = [241, 243, 247];
 /// Has everything that is in the view.
 pub(crate) const VIEW_LAYER: usize = 1;
 
-/// Is the player at the computer that recorded.
-pub(crate) const YOU: u16 = 0;
+/// Tells what a click on someone does with those who were chosen before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Selection {
+    /// Chooses only this person.
+    Replace,
+    /// Chooses this person as well, or not any more.
+    Toggle,
+}
 
 /// Says whom the user chose.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Chosen {
-    players: BTreeSet<u16>,
+    players: BTreeSet<PlayerId>,
     /// Is the one who was chosen last.
-    last: Option<u16>,
+    last: Option<PlayerId>,
 }
 
 impl Chosen {
     /// Chooses only this person.
-    pub(crate) fn pick(&mut self, player: u16) {
+    pub(crate) fn pick(&mut self, player: PlayerId) {
         self.players = BTreeSet::from([player]);
         self.last = Some(player);
     }
 
     /// Chooses someone in addition to others.
-    pub(crate) fn add(&mut self, player: u16) {
+    pub(crate) fn add(&mut self, player: PlayerId) {
         self.players.insert(player);
         self.last = Some(player);
     }
 
     /// Chooses someone in addition to others, or stops doing so.
-    fn toggle(&mut self, player: u16) {
+    fn toggle(&mut self, player: PlayerId) {
         if self.players.remove(&player) {
             self.last = self.last.filter(|last| *last != player);
             self.last = self.last.or(self.players.last().copied());
@@ -68,34 +74,39 @@ impl Chosen {
     /// Chooses what a click on someone asks for.
     ///
     /// Once nobody is chosen any more, nothing follows or filters them.
-    pub(crate) fn click(&mut self, player: u16, adds: bool, settings: &mut Settings) {
-        match adds {
-            true => self.toggle(player),
-            false => self.pick(player),
+    pub(crate) fn click(
+        &mut self,
+        player: PlayerId,
+        selection: Selection,
+        settings: &mut Settings,
+    ) {
+        match selection {
+            Selection::Toggle => self.toggle(player),
+            Selection::Replace => self.pick(player),
         }
         if self.last.is_none() {
             settings.let_go();
         }
     }
 
-    pub(crate) fn contains(&self, player: u16) -> bool {
+    pub(crate) fn contains(&self, player: PlayerId) -> bool {
         self.players.contains(&player)
     }
 
     /// Returns whom the camera can follow.
-    pub(crate) fn last(&self) -> Option<u16> {
+    pub(crate) fn last(&self) -> Option<PlayerId> {
         self.last
     }
 
-    pub(crate) fn players(&self) -> impl Iterator<Item = u16> {
+    pub(crate) fn players(&self) -> impl Iterator<Item = PlayerId> {
         self.players.iter().copied()
     }
 
     /// Returns the color of someone.
-    pub(crate) fn color(&self, player: u16) -> Color {
+    pub(crate) fn color(&self, player: PlayerId) -> Color {
         match player {
             _ if self.contains(player) => color(CORAL),
-            YOU => color(BLUE),
+            PlayerId::YOU => color(BLUE),
             _ => color(WHITE),
         }
     }
@@ -114,14 +125,14 @@ impl Crowd {
         &self.people
     }
 
-    pub(crate) fn find(&self, player: u16) -> Option<&Someone> {
+    pub(crate) fn find(&self, player: PlayerId) -> Option<&Someone> {
         self.people.iter().find(|someone| someone.player == player)
     }
 }
 
 /// Is the figure of a player.
 #[derive(Component, Debug)]
-pub(crate) struct Figure(pub(crate) u16);
+pub(crate) struct Figure(pub(crate) PlayerId);
 
 /// Has the shape and the colors of figures.
 #[derive(Debug, Resource)]
@@ -133,10 +144,10 @@ pub(crate) struct Shapes {
 }
 
 impl Shapes {
-    fn material(&self, player: u16, chosen: &Chosen) -> &Handle<StandardMaterial> {
+    fn material(&self, player: PlayerId, chosen: &Chosen) -> &Handle<StandardMaterial> {
         match player {
             _ if chosen.contains(player) => &self.chosen,
-            YOU => &self.you,
+            PlayerId::YOU => &self.you,
             _ => &self.others,
         }
     }
@@ -195,7 +206,7 @@ pub(crate) fn look(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
     mut crowd: ResMut<Crowd>,
-    mut last: Local<Option<f64>>,
+    mut last: Local<Option<Duration>>,
 ) {
     let Some(opened) = opened else {
         crowd.set_if_neq(Crowd::default());
@@ -305,7 +316,7 @@ pub(crate) fn move_figures(
         return;
     }
     stir.0 |= chosen.is_changed();
-    let mut missing: HashMap<u16, &Someone> = crowd
+    let mut missing: HashMap<PlayerId, &Someone> = crowd
         .people
         .iter()
         .map(|someone| (someone.player, someone))
@@ -430,7 +441,7 @@ mod tests {
     #[test]
     fn only_people_in_the_view_who_move_far_enough_count() {
         let someone = |place| Someone {
-            player: 0,
+            player: PlayerId::YOU,
             place,
             yaw: 0.0,
         };
@@ -459,7 +470,7 @@ mod tests {
     fn nobody_is_there_without_a_recording() {
         let mut app = App::new();
         let someone = Someone {
-            player: 3,
+            player: PlayerId::from(3),
             place: Vec3::ZERO,
             yaw: 0.0,
         };
@@ -476,22 +487,25 @@ mod tests {
     #[test]
     fn the_last_choice_is_someone_who_is_still_chosen() {
         let mut chosen = Chosen::default();
-        chosen.pick(7);
-        chosen.pick(3);
-        chosen.add(5);
-        chosen.add(9);
-        assert_eq!(chosen.players().collect::<Vec<_>>(), [3, 5, 9]);
-        assert_eq!(chosen.last(), Some(9));
-        chosen.toggle(3);
-        assert_eq!(chosen.last(), Some(9));
-        chosen.toggle(9);
-        assert_eq!(chosen.last(), Some(5));
+        chosen.pick(7.into());
+        chosen.pick(3.into());
+        chosen.add(5.into());
+        chosen.add(9.into());
+        assert_eq!(
+            chosen.players().collect::<Vec<_>>(),
+            [3, 5, 9].map(PlayerId::from)
+        );
+        assert_eq!(chosen.last(), Some(9.into()));
+        chosen.toggle(3.into());
+        assert_eq!(chosen.last(), Some(9.into()));
+        chosen.toggle(9.into());
+        assert_eq!(chosen.last(), Some(5.into()));
         let mut settings = Settings {
             viewpoint: Viewpoint::Follow,
             only_chosen: true,
             ..default()
         };
-        chosen.click(5, true, &mut settings);
+        chosen.click(5.into(), Selection::Toggle, &mut settings);
         assert_eq!(chosen.last(), None);
         assert_eq!(settings.viewpoint, Viewpoint::Free);
         assert!(!settings.only_chosen);

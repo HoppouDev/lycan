@@ -1,7 +1,10 @@
 //! Does what keys, buttons and the mouse ask for.
 
+use std::time::Duration;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use lycan_recording::{Moment, PlayerId};
 use lycan_window::Action;
 
 use crate::camera::{Move, Pilot};
@@ -10,14 +13,14 @@ use crate::parts::Front;
 use crate::parts::people::{List, SORTS};
 use crate::parts::player::{End, Hovered, SPEEDS, set_end};
 use crate::parts::voxels::{DETAILS, LOOKS, least};
-use crate::people::{Chosen, YOU};
+use crate::people::{Chosen, Selection};
 use crate::picture::{Cancel, Painter, TakePicture};
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::render::Look;
 use crate::settings::{PictureSize, Settings, Viewpoint};
 use crate::status::Status;
-use crate::text::{SHORT, date};
+use crate::text::SHORT;
 use crate::volume::FARTHEST;
 
 /// Is how much closer the camera comes with each step.
@@ -91,8 +94,8 @@ impl Controls<'_, '_> {
                     _ => self.chosen.pick(player),
                 }
             }
-            Action::Pick => self.chosen.pick(value as u16),
-            Action::Toggle => self.chosen.click(value as u16, true, &mut self.settings),
+            Action::Pick => self.click(value, Selection::Replace),
+            Action::Toggle => self.click(value, Selection::Toggle),
             Action::Clear => {
                 *self.chosen = Chosen::default();
                 self.settings.let_go();
@@ -102,7 +105,7 @@ impl Controls<'_, '_> {
             Action::Only => {
                 self.settings.only_chosen = !self.settings.only_chosen;
                 if self.chosen.last().is_none() {
-                    self.chosen.pick(YOU);
+                    self.chosen.pick(PlayerId::YOU);
                 }
             }
             Action::Follow | Action::Eyes => self.look(action, value),
@@ -136,28 +139,40 @@ impl Controls<'_, '_> {
         }
     }
 
+    /// Chooses the person with the id that the window has.
+    fn click(&mut self, value: i32, selection: Selection) {
+        if let Some(player) = value.try_into().ok().and_then(PlayerId::new) {
+            self.chosen.click(player, selection, &mut self.settings);
+        }
+    }
+
     fn act_on_time(&mut self, action: Action, value: i32) {
         let Some(opened) = &self.opened else {
             return;
         };
-        let length = opened.length;
-        let now = self.playback.moment as u32;
-        let asked = value.max(0) as u32;
+        let end = opened.end;
+        let now = Moment::from(self.playback.moment);
+        let asked = Moment::from_millis(value.max(0) as u32);
         let speed = self.settings.speed;
         match action {
             Action::Play => self.playback.toggle(opened),
             Action::KeepUp => self.playback.keep_up(opened),
             Action::Skip => {
-                let moment = self.playback.moment + f64::from(value) * 1000.0;
-                self.playback.go_to(moment.clamp(0.0, length.into()));
+                let by = Duration::from_secs(value.unsigned_abs().into());
+                let now = self.playback.moment;
+                let moment = match value {
+                    ..0 => now.saturating_sub(by),
+                    _ => now + by,
+                };
+                self.playback.go_to(moment.min(end.since_begin()));
             }
             Action::Seek => {
-                self.playback.jump(asked.min(length).into());
+                self.playback.jump(asked.min(end).since_begin());
                 self.playback.is_held = true;
             }
-            Action::Drag => self.playback.go_to(asked.min(length).into()),
+            Action::Drag => self.playback.go_to(asked.min(end).since_begin()),
             Action::Drop => self.playback.is_held = false,
-            Action::Hover => self.hovered.0 = u32::try_from(value).ok(),
+            Action::Hover => self.hovered.0 = u32::try_from(value).ok().map(Moment::from_millis),
             Action::GoToEvent => self.go_to_event(value as usize),
             Action::GoBack => {
                 self.playback.go_back();
@@ -168,11 +183,11 @@ impl Controls<'_, '_> {
             Action::Faster => self.settings.speed = next(&SPEEDS, |other| *other == speed, 1),
             Action::Slower => self.settings.speed = next(&SPEEDS, |other| *other == speed, -1),
             Action::Speed => self.settings.speed = SPEEDS[value as usize % SPEEDS.len()],
-            Action::FromHere => set_end(&mut self.settings, End::Start, now, length),
-            Action::UntilHere => set_end(&mut self.settings, End::Stop, now, length),
-            Action::MoveStart => set_end(&mut self.settings, End::Start, asked, length),
-            Action::MoveEnd => set_end(&mut self.settings, End::Stop, asked, length),
-            Action::Whole => self.settings.time = 0..u32::MAX,
+            Action::FromHere => set_end(&mut self.settings, End::Start, now, end),
+            Action::UntilHere => set_end(&mut self.settings, End::Stop, now, end),
+            Action::MoveStart => set_end(&mut self.settings, End::Start, asked, end),
+            Action::MoveEnd => set_end(&mut self.settings, End::Stop, asked, end),
+            Action::Whole => self.settings.time = Moment::BEGIN..Moment::MAX,
             Action::Grow => self.settings.grows = !self.settings.grows,
             Action::Calm => self.settings.is_calm = !self.settings.is_calm,
             _ => {}
@@ -211,7 +226,7 @@ impl Controls<'_, '_> {
         }
         // The card of the followed person has the button that stops it.
         if self.chosen.last().is_none() {
-            self.chosen.pick(YOU);
+            self.chosen.pick(PlayerId::YOU);
         }
         self.go_there();
         self.settings.viewpoint = viewpoint;
@@ -225,10 +240,10 @@ impl Controls<'_, '_> {
         let now = opened.known(self.playback.moment);
         let nearest = opened.diary.nearest(player, now);
         if let Some(moment) = nearest.filter(|moment| *moment != now) {
-            let time = date(opened.begin + u64::from(moment), SHORT);
+            let time = opened.date(moment, SHORT);
             let name = opened.name(player);
             *self.status = Status::Jumped(format!("Went to {time}, when {name} was here"));
-            self.playback.jump(moment.into());
+            self.playback.jump(moment.since_begin());
         }
     }
 
@@ -237,14 +252,14 @@ impl Controls<'_, '_> {
         let Some(opened) = &self.opened else {
             return;
         };
-        let Some(event) = opened.diary.events(u32::MAX).get(index) else {
+        let Some(event) = opened.diary.events(Moment::MAX).get(index) else {
             return;
         };
-        self.playback.jump(event.time.into());
+        self.playback.jump(event.time.since_begin());
         if let [(player, _)] = event.people[..] {
             self.chosen.pick(player);
         }
-        let time = date(opened.begin + u64::from(event.time), SHORT);
+        let time = opened.date(event.time, SHORT);
         *self.status = Status::Jumped(format!("Went to {time}"));
     }
 

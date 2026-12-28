@@ -6,15 +6,16 @@ use std::time::Duration;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
+use lycan_recording::{MapId, Moment, PlayerId, UnixTime};
 use lycan_window::{Event, Row, Show};
 use slint::ComponentHandle;
 
 use super::{Front, fill, model};
 use crate::now::Now;
-use crate::people::{Chosen, YOU};
+use crate::people::Chosen;
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::text::{SHORT, date, long};
+use crate::text::{SHORT, long};
 
 /// Is how long an order that changes all the time is kept, so that rows can be read.
 const CALM: Duration = Duration::from_secs(5);
@@ -43,7 +44,7 @@ pub(crate) const SORTS: [Sort; 3] = [Sort::Name, Sort::Distance, Sort::Total];
 #[derive(Debug, Default, Resource)]
 pub(crate) struct List {
     /// Has everyone who matches the search.
-    order: Vec<u16>,
+    order: Vec<PlayerId>,
     /// Counts the people above the title of those who are not here.
     above: usize,
     /// Counts who is here.
@@ -51,7 +52,7 @@ pub(crate) struct List {
     sort: Sort,
     search: String,
     /// Is the last order, which is kept for a while.
-    ranks: HashMap<u16, usize>,
+    ranks: HashMap<PlayerId, usize>,
     sorted: Duration,
     /// Is set when the user asked for something else, which can't wait.
     is_stale: bool,
@@ -76,35 +77,38 @@ impl List {
     }
 
     /// Returns who is some rows from a person, or the first one when nobody is picked.
-    pub(crate) fn from(&self, last: Option<u16>, by: i32) -> Option<u16> {
+    pub(crate) fn from(&self, last: Option<PlayerId>, by: i32) -> Option<PlayerId> {
         let end = self.order.len().checked_sub(1)?;
         let at = last.and_then(|last| self.order.iter().position(|player| *player == last));
         let to = match at {
             Some(at) => at.saturating_add_signed(by as isize),
             // The first row is the player who recorded, whom nobody has to look for.
-            None => usize::from(self.order[0] == YOU),
+            None => usize::from(self.order[0] == PlayerId::YOU),
         };
         Some(self.order[to.min(end)])
     }
 
     /// Returns the row of someone, which counts the title.
-    fn row(&self, player: u16) -> Option<usize> {
+    fn row(&self, player: PlayerId) -> Option<usize> {
         let at = self.order.iter().position(|other| *other == player)?;
         Some(at + usize::from(at >= self.above))
     }
 
     /// Puts people in order, who come sorted by name.
-    fn arrange(&mut self, mut people: Vec<Listed>, keeps_ranks: bool) {
-        if keeps_ranks {
-            let last = |listed: &Listed| self.ranks.get(&listed.player).copied();
-            people.sort_by_key(|listed| last(listed).unwrap_or(usize::MAX));
-        } else {
-            people.sort_by(|a, b| compare(a, b, self.sort));
-            let ranks = people.iter().zip(0..);
-            self.ranks = ranks.map(|(listed, rank)| (listed.player, rank)).collect();
+    fn arrange(&mut self, mut people: Vec<Listed>, order: Order) {
+        match order {
+            Order::Kept => {
+                let last = |listed: &Listed| self.ranks.get(&listed.player).copied();
+                people.sort_by_key(|listed| last(listed).unwrap_or(usize::MAX));
+            }
+            Order::New => {
+                people.sort_by(|a, b| compare(a, b, self.sort));
+                let ranks = people.iter().zip(0..);
+                self.ranks = ranks.map(|(listed, rank)| (listed.player, rank)).collect();
+            }
         }
-        people.sort_by_key(|listed| (listed.player != YOU, !listed.is_here));
-        let is_above = |listed: &&Listed| listed.player == YOU || listed.is_here;
+        people.sort_by_key(|listed| (listed.player != PlayerId::YOU, !listed.is_here));
+        let is_above = |listed: &&Listed| listed.player == PlayerId::YOU || listed.is_here;
         self.above = people.iter().take_while(is_above).count();
         self.here = people.iter().filter(|listed| listed.is_here).count();
         self.order = people.iter().map(|listed| listed.player).collect();
@@ -112,23 +116,31 @@ impl List {
     }
 }
 
+/// Tells whether people move to other rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Order {
+    /// Keeps the rows of the last order.
+    Kept,
+    New,
+}
+
 /// Is what the order depends on.
 #[derive(Clone, Debug)]
 struct Listed {
-    player: u16,
+    player: PlayerId,
     /// Is in lower case.
     name: String,
     is_here: bool,
     /// Is missing when they are not here.
     away: Option<f32>,
-    total: f32,
+    total: Duration,
 }
 
 /// Compares two people, with missing values last.
 fn compare(a: &Listed, b: &Listed, sort: Sort) -> Ordering {
     match (sort, a.away, b.away) {
         (Sort::Name, ..) => a.name.cmp(&b.name),
-        (Sort::Total, ..) => b.total.total_cmp(&a.total),
+        (Sort::Total, ..) => b.total.cmp(&a.total),
         (Sort::Distance, Some(a), Some(b)) => a.total_cmp(&b),
         (Sort::Distance, a, b) => b.is_some().cmp(&a.is_some()),
     }
@@ -148,7 +160,7 @@ pub(super) fn arrange(
     playback: Res<Playback>,
     time: Res<Time<Real>>,
     mut list: ResMut<List>,
-    mut last: Local<Option<(u64, u32)>>,
+    mut last: Local<Option<(UnixTime, MapId)>>,
 ) {
     let Some(opened) = opened else {
         return;
@@ -175,16 +187,17 @@ pub(super) fn arrange(
     let is_other = std::mem::replace(&mut *last, shown) != shown;
     let is_early = time.elapsed().saturating_sub(list.sorted) < CALM;
     let changes_often = list.sort == Sort::Distance && playback.is_playing;
-    let keeps_ranks = changes_often && is_early && !list.is_stale && !is_other;
-    if !keeps_ranks {
+    let is_kept = changes_often && is_early && !list.is_stale && !is_other;
+    let order = if is_kept { Order::Kept } else { Order::New };
+    if order == Order::New {
         list.sorted = time.elapsed();
     }
-    list.arrange(people, keeps_ranks);
+    list.arrange(people, order);
 }
 
 /// Tells when someone who is not here was here, or will be.
-fn when(opened: &Opened, player: u16, moment: u32) -> String {
-    let at = |time: u32| date(opened.begin + u64::from(time), SHORT);
+fn when(opened: &Opened, player: PlayerId, moment: Moment) -> String {
+    let at = |moment| opened.date(moment, SHORT);
     match opened.diary.around(player, moment) {
         (Some(_), Some(next)) => format!("back {}", at(next)),
         (None, Some(next)) => format!("joins {}", at(next)),
@@ -200,7 +213,7 @@ pub(super) fn show(
     now: Res<Now>,
     list: Res<List>,
     chosen: Res<Chosen>,
-    mut last: Local<Option<u16>>,
+    mut last: Local<Option<PlayerId>>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let (Some(window), Some(opened)) = (front.window(), opened) else {
@@ -209,13 +222,13 @@ pub(super) fn show(
     if !list.is_changed() && !chosen.is_changed() {
         return;
     }
-    let totals: HashMap<u16, f32> = opened.present.iter().copied().collect();
-    let row = |player: &u16| {
+    let totals: HashMap<PlayerId, Duration> = opened.present.iter().copied().collect();
+    let row = |player: &PlayerId| {
         let person = now.people.get(player);
         let note = match (list.sort, person) {
             (Sort::Total, _) => {
                 let total = totals.get(player).copied().unwrap_or_default();
-                long(total as u64)
+                long(total)
             }
             (_, Some(person)) => person
                 .away
@@ -223,13 +236,9 @@ pub(super) fn show(
                 .unwrap_or_default(),
             (_, None) => when(&opened, *player, now.moment),
         };
-        let name = match *player {
-            YOU => format!("{} (you)", opened.name(YOU)),
-            player => opened.name(player).to_owned(),
-        };
         Row {
-            player: i32::from(*player),
-            name: name.into(),
+            player: player.index() as i32,
+            name: opened.full_name(*player).into(),
             note: note.into(),
             is_here: person.is_some(),
             is_picked: chosen.contains(*player),
@@ -248,8 +257,7 @@ pub(super) fn show(
     show.set_people_count(opened.present.len() as i32);
     show.set_order(list.sort as i32);
     let away = list.order.len() - list.here;
-    let place = opened.live.as_ref().and_then(|live| live.server.as_ref());
-    let here = match place {
+    let here = match opened.server() {
         // Some of them may still load, and then they are nowhere on the map.
         Some(place) => format!("{} of {} online", place.people, place.most_people),
         None => format!("{} here", list.here),
@@ -278,14 +286,14 @@ pub(super) fn show_events(
     };
     let show = window.global::<Show>();
     if opened.is_changed() {
-        let events = opened.diary.events(u32::MAX).iter().map(|event| Event {
-            time: date(opened.begin + u64::from(event.time), SHORT).into(),
+        let events = opened.diary.events(Moment::MAX).iter().map(|event| Event {
+            time: opened.date(event.time, SHORT).into(),
             text: event.text(|player| opened.name(player)).into(),
             has_joined: event.has_joined,
         });
         show.set_events(model(events));
     }
-    let next = opened.diary.events(playback.moment as u32).len() as i32;
+    let next = opened.diary.events(playback.moment.into()).len() as i32;
     if opened.is_changed() || show.get_next_event() != next {
         show.set_next_event(next);
         window.invoke_show_event(next);
@@ -297,29 +305,33 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
+    use lycan_recording::samples::recording;
+
     use super::*;
     use crate::now::Person;
-    use crate::steps::tests::recording;
     use crate::words::{Activity, Away};
 
-    fn listed(player: u16, away: Option<f32>, total: f32) -> Listed {
+    /// Is the player at this computer.
+    const YOU: u16 = 0;
+
+    fn listed(player: u16, away: Option<f32>, total: u64) -> Listed {
         Listed {
-            player,
+            player: player.into(),
             name: player.to_string(),
             is_here: away.is_some(),
             away,
-            total,
+            total: Duration::from_secs(total),
         }
     }
 
     #[test]
     fn you_are_first_and_then_whoever_is_here() {
         let people = vec![
-            listed(1, None, 5.0),
-            listed(2, Some(9.0), 1.0),
-            listed(3, Some(3.0), 9.0),
-            listed(4, None, 7.0),
-            listed(YOU, None, 2.0),
+            listed(1, None, 5),
+            listed(2, Some(9.0), 1),
+            listed(3, Some(3.0), 9),
+            listed(4, None, 7),
+            listed(YOU, None, 2),
         ];
         for (sort, order) in [
             (Sort::Name, [YOU, 2, 3, 1, 4]),
@@ -327,7 +339,8 @@ mod tests {
             (Sort::Total, [YOU, 3, 2, 4, 1]),
         ] {
             let mut list = List { sort, ..default() };
-            list.arrange(people.clone(), false);
+            let order = order.map(PlayerId::from);
+            list.arrange(people.clone(), Order::New);
             assert_eq!(list.order, order, "{sort:?}");
             assert_eq!((list.above, list.here), (3, 2));
             // The title is between those who are here and the others.
@@ -345,14 +358,14 @@ mod tests {
             ..default()
         };
         list.arrange(
-            vec![listed(1, Some(2.0), 0.0), listed(2, Some(5.0), 0.0)],
-            false,
+            vec![listed(1, Some(2.0), 0), listed(2, Some(5.0), 0)],
+            Order::New,
         );
-        let moved = vec![listed(1, Some(7.0), 0.0), listed(2, Some(5.0), 0.0)];
-        list.arrange(moved.clone(), true);
-        assert_eq!(list.order, [1, 2]);
-        list.arrange(moved, false);
-        assert_eq!(list.order, [2, 1]);
+        let moved = vec![listed(1, Some(7.0), 0), listed(2, Some(5.0), 0)];
+        list.arrange(moved.clone(), Order::Kept);
+        assert_eq!(list.order, [1, 2].map(PlayerId::from));
+        list.arrange(moved, Order::New);
+        assert_eq!(list.order, [2, 1].map(PlayerId::from));
     }
 
     #[test]
@@ -369,7 +382,7 @@ mod tests {
         let open = |begin| {
             let people = [(1, Vec3::ZERO), (2, Vec3::ONE)];
             let recording = recording(&[(begin, 0, &people), (begin + 100, 0, &people)]);
-            Opened::new(PathBuf::new(), Arc::new(recording), 0, None).unwrap()
+            Opened::new(PathBuf::new(), Arc::new(recording), MapId::default()).unwrap()
         };
         let mut app = App::new();
         app.init_resource::<Time<Real>>()
@@ -383,10 +396,11 @@ mod tests {
         let mut order = |begin, meters: [f32; 2]| {
             let mut now = Now::default();
             now.people
-                .extend([(1, away(meters[0])), (2, away(meters[1]))]);
+                .extend([(1.into(), away(meters[0])), (2.into(), away(meters[1]))]);
             app.insert_resource(open(begin)).insert_resource(now);
             app.update();
-            app.world().resource::<List>().order.clone()
+            let order = app.world().resource::<List>().order.iter();
+            order.map(|player| player.index()).collect::<Vec<_>>()
         };
         assert_eq!(order(1000, [2.0, 5.0]), [1, 2]);
         assert_eq!(order(1000, [7.0, 5.0]), [1, 2]);
@@ -396,15 +410,19 @@ mod tests {
     #[test]
     fn walking_through_the_list_stops_at_its_ends() {
         let list = List {
-            order: vec![YOU, 8, 3, 5],
+            order: [YOU, 8, 3, 5].map(PlayerId::from).to_vec(),
             ..default()
         };
-        assert_eq!(list.from(None, 1), Some(8));
-        assert_eq!(list.from(Some(8), 1), Some(3));
-        assert_eq!(list.from(Some(5), 1), Some(5));
-        assert_eq!(list.from(Some(YOU), -1), Some(YOU));
-        assert_eq!(list.from(Some(YOU), 2), Some(3));
-        assert_eq!(list.from(Some(3), 30), Some(5));
+        let from = |last: Option<u16>, by| {
+            let to = list.from(last.map(PlayerId::from), by);
+            to.map(PlayerId::index)
+        };
+        assert_eq!(from(None, 1), Some(8));
+        assert_eq!(from(Some(8), 1), Some(3));
+        assert_eq!(from(Some(5), 1), Some(5));
+        assert_eq!(from(Some(YOU), -1), Some(0));
+        assert_eq!(from(Some(YOU), 2), Some(3));
+        assert_eq!(from(Some(3), 30), Some(5));
         assert_eq!(List::default().from(None, 1), None);
     }
 }

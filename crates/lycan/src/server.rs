@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::time::Duration;
 
+use lycan_recording::UnixTime;
 use mat::{Addr, Map, Memory, Process};
 
 use crate::game::{entries, find, text};
@@ -36,10 +37,10 @@ pub struct Server {
 /// Holds someone who is on the server or joining it.
 #[derive(Debug)]
 pub struct Connection {
-    /// Is in milliseconds.
-    pub ping: i32,
-    /// Is the time since the Unix epoch at which they joined.
-    pub joined: Duration,
+    /// Is how long an answer from them takes.
+    pub ping: Duration,
+    /// Is when they joined.
+    pub joined: UnixTime,
     /// Is the place of their player in the samples, which they lack while loading or dead.
     pub player: Option<usize>,
 }
@@ -72,7 +73,7 @@ pub(crate) fn read(
     for entry in all {
         let info: ConnectionInfo = sbox.read(entry.value)?;
         connections.push(Connection {
-            ping: info.ping,
+            ping: Duration::from_millis(info.ping.max(0) as u64),
             joined: unix_time(info.connection_time),
             player: owners.iter().position(|owner| *owner == info.id),
         });
@@ -97,10 +98,10 @@ fn owners(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Vec<Guid>, Bo
         .collect())
 }
 
-/// Converts a .NET `DateTime` in UTC to the time since the Unix epoch.
-fn unix_time(date: u64) -> Duration {
+/// Converts a .NET `DateTime` in UTC.
+fn unix_time(date: u64) -> UnixTime {
     let seconds = (date & TICKS) / TICKS_PER_SECOND;
-    Duration::from_secs(seconds.saturating_sub(UNIX_EPOCH_SECONDS))
+    Duration::from_secs(seconds.saturating_sub(UNIX_EPOCH_SECONDS)).into()
 }
 
 #[cfg(test)]
@@ -111,7 +112,7 @@ mod tests {
     fn a_date_of_the_game_becomes_a_unix_time() {
         // The clock of .NET gives these ticks for the start of 2026 in UTC, with the bit for UTC set.
         let date = 639_028_224_000_000_000 | 1 << 62;
-        assert_eq!(unix_time(date), Duration::from_secs(1_767_225_600));
-        assert_eq!(unix_time(0), Duration::ZERO);
+        assert_eq!(unix_time(date), UnixTime::from_millis(1_767_225_600_000));
+        assert_eq!(unix_time(0), UnixTime::default());
     }
 }

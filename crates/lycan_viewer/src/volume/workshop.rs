@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
-use lycan_recording::Recording;
-use lycan_recording::format::Entry;
+use lycan_recording::{Captures, MapId, Recording};
 
 use super::area::Area;
 use super::stays::{Choice, Grid};
@@ -18,7 +17,7 @@ use super::textures::Textures;
 use super::tree::{SIDE, Tree};
 use super::voxels::{Build, SCALE, Voxels};
 use crate::live::{self, Ticket};
-use crate::recording::Opened;
+use crate::recording::{MapChoice, Opened};
 use crate::render::Rays;
 
 /// Is the least time between two builds for what happened meanwhile in the running game.
@@ -58,12 +57,12 @@ pub(crate) struct Order {
 /// Is where a recording comes from.
 #[derive(Clone, Debug)]
 pub(crate) enum Source {
-    /// Is the folder of a recording and one of its maps, or nothing for the one with the most time.
-    Folder(PathBuf, Option<u32>),
+    /// Is the folder of a recording and one of its maps.
+    Folder(PathBuf, MapChoice),
     /// Is the running game.
     Live,
     /// Is a recording in memory, and one of its maps.
-    Map(PathBuf, Arc<Recording>, u32),
+    Map(PathBuf, Arc<Recording>, MapId),
 }
 
 /// Has voxels that are ready to be shown.
@@ -124,8 +123,8 @@ pub(crate) enum News {
 struct Job {
     recording: Arc<Recording>,
     /// Has the captures of earlier recordings.
-    older: Arc<Vec<Entry>>,
-    map: u32,
+    older: Arc<Captures>,
+    map: MapId,
     order: Order,
     /// Is the opening that it belongs to.
     opening: u32,
@@ -244,7 +243,7 @@ fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 
     let opened = match source {
         Source::Live => return live::follow(tell),
         Source::Folder(folder, map) => Opened::open(folder, map),
-        Source::Map(folder, recording, map) => Opened::new(folder, recording, map, None),
+        Source::Map(folder, recording, map) => Opened::new(folder, recording, map),
     };
     // Nobody has to listen, because this is all.
     let _ = tell(match opened {
@@ -268,8 +267,7 @@ impl Ground {
         let recording = Arc::clone(&job.recording);
         let all = match job.older.is_empty() {
             true => Arc::clone(&recording),
-            // Both parts were read before, so they fit together.
-            false => Arc::new(recording.after(&job.older).ok()?),
+            false => Arc::new(recording.after(&job.older)),
         };
         let area = Area::find(&all, job.map)?;
         Some(Ground {
@@ -335,6 +333,8 @@ fn build(
 
 #[cfg(test)]
 mod tests {
+    use lycan_recording::Moment;
+
     use super::*;
 
     /// Returns a workshop without any threads, and where its news come from.
@@ -377,12 +377,12 @@ mod tests {
         let job = Job {
             recording: Arc::default(),
             older: Arc::default(),
-            map: 0,
+            map: MapId::default(),
             order: Order {
                 detail: Detail::Coarse,
                 reach: 1,
                 choice: Choice {
-                    time: 0..1,
+                    time: Moment::BEGIN..Moment::MAX,
                     players: None,
                 },
             },

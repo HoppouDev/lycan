@@ -1,17 +1,20 @@
 //! Tells everything about whoever was picked last.
 
-use crate::words::Activity;
+use std::time::Duration;
+
 use bevy::prelude::*;
+use lycan_recording::{Moment, PlayerId};
 use lycan_window::{Friend, Person, Show};
 use slint::{ComponentHandle, SharedString};
 
 use super::{Front, model};
 use crate::camera::View;
 use crate::now::Now;
-use crate::people::{Chosen, YOU};
+use crate::people::Chosen;
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 use crate::text::{SHORT, date, long};
+use crate::words::Activity;
 
 /// Shows the person, and who else is picked.
 pub(super) fn show(
@@ -44,32 +47,30 @@ pub(super) fn show(
     if is_new {
         let friends = chosen.players().filter(|other| *other != player);
         let friends = friends.map(|player| Friend {
-            player: player.into(),
+            player: player.index() as i32,
             name: opened.name(player).into(),
         });
         show.set_friends(model(friends));
     }
 }
 
-fn about(opened: &Opened, now: &Now, settings: &Settings, player: u16) -> Person {
+fn about(opened: &Opened, now: &Now, settings: &Settings, player: PlayerId) -> Person {
     let name = opened.name(player);
     let letter = name.chars().find(|letter| letter.is_alphanumeric());
     let letter = letter.or(name.chars().next()).unwrap_or_default();
     let total = opened.present.iter().find(|(other, _)| *other == player);
-    let total = total.map_or(0.0, |(_, total)| *total);
-    let at = |time: u32| date(opened.begin + u64::from(time), SHORT);
-    let place = opened.live.as_ref().and_then(|live| live.server.as_ref());
-    let guest = place.and_then(|place| place.guests.get(&player));
+    let total = total.map_or(Duration::ZERO, |(_, total)| *total);
+    let at = |moment| opened.date(moment, SHORT);
+    let guest = opened.server().and_then(|place| place.guests.get(&player));
     let about = Person {
-        name: match player {
-            YOU => format!("{name} (you)").into(),
-            _ => name.into(),
-        },
+        name: opened.full_name(player).into(),
         letter: letter.to_uppercase().to_string().into(),
-        is_you: player == YOU,
+        is_you: player == PlayerId::YOU,
         total: match guest {
-            Some(guest) if player != YOU => format!("Ping {} ms", guest.ping).into(),
-            _ => format!("{} in total", long(total as u64)).into(),
+            Some(guest) if player != PlayerId::YOU => {
+                format!("Ping {} ms", guest.ping.as_millis()).into()
+            }
+            _ => format!("{} in total", long(total)).into(),
         },
         is_followed: settings.viewpoint == Viewpoint::Follow,
         has_eyes: settings.viewpoint == Viewpoint::Eyes,
@@ -93,7 +94,7 @@ fn about(opened: &Opened, now: &Now, settings: &Settings, player: u16) -> Person
                 (true, _) => at(*visit.time.start()),
                 // The server remembers what was before the first capture.
                 (false, Some(guest)) => date(guest.joined, SHORT),
-                (false, None) => at(0),
+                (false, None) => at(Moment::BEGIN),
             };
             match visit.has_left {
                 true => format!("Here {start} to {}", at(*visit.time.end())).into(),
@@ -111,7 +112,7 @@ fn about(opened: &Opened, now: &Now, settings: &Settings, player: u16) -> Person
             Some(Activity::Still { time, .. }) if time.as_secs() == 0 => "Standing still".into(),
             Some(Activity::Still { time, at_least }) => {
                 let least = if at_least { "at least " } else { "" };
-                format!("Still for {least}{}", long(time.as_millis() as u64)).into()
+                format!("Still for {least}{}", long(time)).into()
             }
             None => SharedString::default(),
         },
@@ -120,7 +121,10 @@ fn about(opened: &Opened, now: &Now, settings: &Settings, player: u16) -> Person
 }
 
 /// Tells when someone who is not here left and comes.
-fn absence((last, next): (Option<u32>, Option<u32>), at: impl Fn(u32) -> String) -> SharedString {
+fn absence(
+    (last, next): (Option<Moment>, Option<Moment>),
+    at: impl Fn(Moment) -> String,
+) -> SharedString {
     match (last, next) {
         (Some(last), Some(next)) => format!("Left {}, back {}", at(last), at(next)).into(),
         (Some(last), None) => format!("Left at {}", at(last)).into(),

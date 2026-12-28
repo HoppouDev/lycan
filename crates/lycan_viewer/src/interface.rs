@@ -31,7 +31,7 @@ use crate::parts::people::Search;
 use crate::parts::{attach, model};
 use crate::picture::{Saved, show_folder};
 use crate::playback::Playback;
-use crate::recording::{Offer, Opened, offers, throw_away};
+use crate::recording::{MapChoice, Offer, Opened, offers, throw_away};
 use crate::saved::Memory;
 use crate::settings::{PictureSize, Settings};
 use crate::stage::{Stage, Wake};
@@ -242,7 +242,7 @@ impl Desk {
         let opened = stage.world().get_resource::<Opened>();
         let shown = offers.iter().map(|offer| {
             let [begin, end] = offer.times;
-            let length = long(end.saturating_sub(begin));
+            let length = long(end.since(begin));
             Shown {
                 title: date(begin, "%-d %B %Y, %H:%M").into(),
                 details: format!("{}, {length}", offer.map_name).into(),
@@ -250,7 +250,7 @@ impl Desk {
                     Some(opening) => opening == offer,
                     None => opened.is_some_and(|opened| {
                         opened.folder.file_name() == offer.folder.file_name()
-                            && offer.map.is_none_or(|map| map == opened.map)
+                            && offer.map == MapChoice::One(opened.map)
                     }),
                 },
             }
@@ -365,9 +365,9 @@ impl Desk {
             return;
         };
         let begin = date(offer.times[0], "%-d %B %Y, %H:%M");
-        let maps = match offer.map {
-            Some(_) => " with all of its maps",
-            None => "",
+        let maps = match offer.is_part {
+            true => " with all of its maps",
+            false => "",
         };
         let show = window.global::<Show>();
         show.set_question(format!("The recording of {begin}{maps} goes to the trash.").into());

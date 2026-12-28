@@ -9,6 +9,7 @@ use std::path::Path;
 use std::thread::sleep;
 use std::time::Duration;
 
+use lycan_recording::UnixTime;
 use lycan_recording::format::{CAPTURES, MAPS, NAMES, RECORDINGS};
 
 use crate::clock::unix_time;
@@ -55,8 +56,9 @@ fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<()
             None => recording.insert(create(time)?),
         };
         recording.add(time, &samples)?;
-        if time.as_secs() != shown {
-            shown = time.as_secs();
+        let second = time.since_epoch().as_secs();
+        if second != shown {
+            shown = second;
             show(&recording.status(time, samples.len()));
         }
         sleep(INTERVAL);
@@ -73,8 +75,8 @@ fn show(status: &str) {
 }
 
 /// Creates the folder and the empty files of a recording.
-fn create(started: Duration) -> io::Result<Tape<File>> {
-    let folder = Path::new(RECORDINGS).join(started.as_secs().to_string());
+fn create(started: UnixTime) -> io::Result<Tape<File>> {
+    let folder = Path::new(RECORDINGS).join(started.since_epoch().as_secs().to_string());
     fs::create_dir_all(&folder)?;
     let create = |name| File::create_new(folder.join(name));
     let files = [create(CAPTURES)?, create(NAMES)?, create(MAPS)?];

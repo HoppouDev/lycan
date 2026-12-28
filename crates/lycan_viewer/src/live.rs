@@ -1,6 +1,6 @@
 //! Follows the running game, as a recording in memory that grows.
 
-use std::io;
+use std::io::Sink;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -10,25 +10,25 @@ use std::time::{Duration, Instant};
 
 use bevy::platform::collections::HashMap;
 use lycan::clock::unix_time;
+use lycan::ids::Ids;
 use lycan::players::Sample;
 use lycan::server::Server;
 use lycan::session::{Moment, SEARCH_INTERVAL, Session};
-use lycan::tape::Tape;
-use lycan_recording::Recording;
-use lycan_recording::format::{CAPTURES, Capture, Entry, RECORDINGS};
+use lycan_recording::format::{CAPTURES, RECORDINGS};
+use lycan_recording::steps::{GAP, beat};
+use lycan_recording::{Captures, MapId, PlayerId, Recording, UnixTime, folder};
 
 use crate::recording::Opened;
-use crate::steps::{GAP, beat};
 use crate::volume::News;
 
 /// Is the time between two looks at the game, between which people move in a line.
 const INTERVAL: Duration = Duration::from_millis(50);
-/// Is how far the view stays behind the game in milliseconds.
+/// Is how far the view stays behind the game.
 ///
 /// It has to be longer than [`INTERVAL`], so that people move smoothly.
-pub(crate) const DELAY: f64 = 100.0;
-/// Is for how many milliseconds all captures are kept, until a summary has them.
-const RECENT: u64 = 10_000;
+pub(crate) const DELAY: Duration = Duration::from_millis(100);
+/// Is for how long all captures are kept, until a summary has them.
+const RECENT: Duration = Duration::from_secs(10);
 /// Is the least time between two summaries, because each goes through everything that happened.
 const REFRESH: Duration = Duration::from_millis(500);
 /// Is how many times longer that is than summing up takes, which leaves the processor to the game.
@@ -40,18 +40,18 @@ const RETRY: Duration = Duration::from_secs(5);
 
 /// Is how many bytes of earlier recordings are read, which is about three long ones.
 const MOST: u64 = 2_000_000_000;
-/// Is the time in milliseconds between two of their captures that count, to save memory.
-const STEP: u64 = 500;
+/// Is the time between two of their captures that count, to save memory.
+const STEP: Duration = Duration::from_millis(500);
 
 /// Is what only the running game knows.
 #[derive(Clone, Debug)]
 pub(crate) struct Live {
-    /// Is the unix time in milliseconds up to which this knows what happened.
-    pub(crate) time: u64,
+    /// Is up to when this knows what happened.
+    pub(crate) time: UnixTime,
     /// Has the last captures, also those that came after this was summed up.
-    pub(crate) recent: Arc<Mutex<Recording>>,
+    pub(crate) recent: Arc<Mutex<Captures>>,
     /// Has the captures of earlier recordings of the map, for its voxels.
-    pub(crate) older: Arc<Vec<Entry>>,
+    pub(crate) older: Arc<Captures>,
     /// Is missing when nobody else can join.
     pub(crate) server: Option<Place>,
 }
@@ -68,16 +68,15 @@ pub(crate) struct Place {
     /// Counts everyone, also those who still load.
     pub(crate) people: usize,
     /// Has everyone who has a place on the map.
-    pub(crate) guests: HashMap<u16, Guest>,
+    pub(crate) guests: HashMap<PlayerId, Guest>,
 }
 
 /// Is what the server knows about someone.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Guest {
-    /// Is in milliseconds.
-    pub(crate) ping: i32,
-    /// Is the unix time in milliseconds at which they joined.
-    pub(crate) joined: u64,
+    pub(crate) ping: Duration,
+    /// Is when they joined.
+    pub(crate) joined: UnixTime,
 }
 
 /// Follows the game until `tell` returns that nobody listens any more.
@@ -97,7 +96,7 @@ enum Report {
     /// Has everyone's name, because someone is new.
     Names(Vec<String>),
     Server(Option<Place>),
-    Capture(Vec<Entry>),
+    Capture(Captures),
     /// Tells that nobody is there any more.
     Gone,
 }
@@ -105,8 +104,8 @@ enum Report {
 /// Follows everyone on a map.
 struct Film {
     map: String,
-    tape: Tape<Vec<u8>>,
-    recent: Arc<Mutex<Recording>>,
+    ids: Ids<Sink>,
+    recent: Arc<Mutex<Captures>>,
     reports: Sender<Report>,
     /// Counts the names that were reported.
     named: usize,
@@ -166,9 +165,7 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
     /// Tells what the game has to do first, and that people are gone.
     fn wait(&mut self, text: String) -> ControlFlow<()> {
         if let Some(film) = &mut self.film
-            && film
-                .seen
-                .is_some_and(|seen| seen.elapsed() > 2 * Duration::from_millis(GAP))
+            && film.seen.is_some_and(|seen| seen.elapsed() > 2 * GAP)
         {
             film.seen = None;
             film.report(Report::Gone)?;
@@ -205,27 +202,27 @@ impl Film {
         you: &str,
         tell: impl Fn(News) -> ControlFlow<()> + Send + 'static,
     ) -> Self {
-        let mut tape = Tape::default();
-        // Writing into memory can't fail.
-        let _ = tape.player(you);
-        let recordings = affordable(lycan_recording::folders(Path::new(RECORDINGS)));
-        let mut older = Vec::new();
+        let mut ids = Ids::default();
+        // The first name always gets an id.
+        let _ = ids.player(you);
+        let recordings = affordable(folder::all(Path::new(RECORDINGS)));
+        let mut older = Captures::default();
         for folder in recordings {
             // A recording that can't be read only leaves the map emptier.
             if let Ok(recording) = Recording::open(&folder) {
-                let _ = add_older(&recording, map, &mut tape, &mut older);
+                add_older(&recording, map, &mut ids, &mut older);
             }
         }
-        let recent = Arc::new(Mutex::new(Recording::default()));
+        let recent = Arc::new(Mutex::new(Captures::default()));
         let summary = Summary {
             tell,
             map: map.to_owned(),
-            slots: Vec::new(),
+            captures: Captures::default(),
             names: Vec::new(),
             older: Arc::new(older),
             recent: Arc::clone(&recent),
             server: None,
-            time: 0,
+            time: UnixTime::default(),
             is_open: false,
             is_stale: false,
             unread: Weak::new(),
@@ -234,7 +231,7 @@ impl Film {
         thread::spawn(move || summary.write(&reported));
         Film {
             map: map.to_owned(),
-            tape,
+            ids,
             recent,
             reports,
             named: 0,
@@ -253,20 +250,19 @@ impl Film {
     /// Adds everyone as they are now.
     fn add(&mut self, session: &Session, samples: &[Sample]) -> ControlFlow<()> {
         let now = unix_time();
-        // Writing into memory can't fail.
-        let _ = self.tape.add(now, samples);
-        let slots = self.tape.take();
+        let mut captures = Captures::default();
+        // There are far more ids than people who could ever join.
+        let _ = self.ids.capture(now, samples, &mut captures);
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
-        // These are whole captures.
-        let _ = recent.push(&slots);
-        recent.forget_before((now.as_millis() as u64).saturating_sub(RECENT));
+        recent.append(&captures);
+        recent.forget_before(now.before(RECENT));
         drop(recent);
         self.seen = Some(Instant::now());
-        if self.tape.names().len() != self.named {
-            self.named = self.tape.names().len();
-            self.report(Report::Names(self.tape.names().to_vec()))?;
+        if self.ids.names().len() != self.named {
+            self.named = self.ids.names().len();
+            self.report(Report::Names(self.ids.names().to_vec()))?;
         }
-        self.report(Report::Capture(slots))?;
+        self.report(Report::Capture(captures))?;
         if self.asked.is_none_or(|asked| asked.elapsed() >= SERVER) {
             self.asked = Some(Instant::now());
             // Everything else works without the server.
@@ -279,15 +275,14 @@ impl Film {
 
     /// Returns what the server knows, with the ids of players.
     fn place(&mut self, server: &Server, samples: &[Sample]) -> Place {
-        // Writing into memory can't fail.
-        let ids = self.tape.ids(samples).unwrap_or_default();
+        let ids = self.ids.players(samples).unwrap_or_default();
         let guests = server.connections.iter().filter_map(|connection| {
             let player = *ids.get(connection.player?)?;
             let guest = Guest {
                 ping: connection.ping,
-                joined: connection.joined.as_millis() as u64,
+                joined: connection.joined,
             };
-            Some((u16::try_from(player).ok()?, guest))
+            Some((player, guest))
         });
         Place {
             guests: guests.collect(),
@@ -302,13 +297,13 @@ impl Film {
 struct Summary<T> {
     tell: T,
     map: String,
-    slots: Vec<Entry>,
+    captures: Captures,
     names: Vec<String>,
-    older: Arc<Vec<Entry>>,
-    recent: Arc<Mutex<Recording>>,
+    older: Arc<Captures>,
+    recent: Arc<Mutex<Captures>>,
     server: Option<Place>,
-    /// Is the unix time in milliseconds up to which it knows what happened.
-    time: u64,
+    /// Is up to when it knows what happened.
+    time: UnixTime,
     /// Is false until the first one is shown.
     is_open: bool,
     /// Is set when something happened since the last one.
@@ -345,18 +340,18 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
             Report::Names(names) => self.names = names,
             Report::Server(server) => self.server = server,
             Report::Gone => {
-                self.time = unix_time().as_millis() as u64;
+                self.time = unix_time();
                 self.is_stale = true;
             }
-            Report::Capture(slots) => {
-                let Some(first) = slots.first() else {
+            Report::Capture(captures) => {
+                if captures.is_empty() {
                     return;
-                };
-                let capture: &Capture = bytemuck::cast_ref(first);
+                }
+                let time = captures.get(0).0.time();
                 // Only one capture of each beat is kept for long, to save memory.
-                if beat(capture.unix_ms) > beat(self.time) {
-                    self.time = capture.unix_ms;
-                    self.slots.extend(slots);
+                if beat(time) > beat(self.time) {
+                    self.time = time;
+                    self.captures.append(&captures);
                     self.is_stale = true;
                 }
             }
@@ -372,11 +367,9 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
             server: self.server.clone(),
         };
         let maps = vec![self.map.clone()];
-        let recording = Recording::new(self.slots.clone(), self.names.clone(), maps);
-        let opened = recording.and_then(|recording| {
-            // A new map starts a new film, so there is only one.
-            Opened::new(PathBuf::new(), Arc::new(recording), 0, Some(live))
-        });
+        let recording = Recording::new(self.captures.clone(), self.names.clone(), maps);
+        // A new map starts a new film, so there is only one.
+        let opened = Opened::follow(Arc::new(recording), MapId::default(), live);
         let ticket = Arc::new(());
         self.unread = Arc::downgrade(&ticket);
         (self.tell)(match opened {
@@ -404,55 +397,43 @@ fn affordable(newest_first: Vec<PathBuf>) -> Vec<PathBuf> {
     folders
 }
 
-/// Adds the captures of a map, with the ids that players have on the tape.
-fn add_older(
-    recording: &Recording,
-    map: &str,
-    tape: &mut Tape<Vec<u8>>,
-    older: &mut Vec<Entry>,
-) -> io::Result<()> {
-    let Some(map) = recording.maps().iter().position(|name| name == map) else {
-        return Ok(());
+/// Adds the captures of a map, with other ids for its players.
+fn add_older(recording: &Recording, map: &str, ids: &mut Ids<Sink>, older: &mut Captures) {
+    let Some(map) = recording.map(map) else {
+        return;
     };
-    let ids: Vec<usize> = (recording.names().iter())
-        .map(|name| tape.player(name))
-        .collect::<io::Result<_>>()?;
-    let mut last = 0;
+    let names = recording.names().iter();
+    let players: Vec<Option<PlayerId>> = names.map(|name| ids.player(name).ok()).collect();
+    let mut last = UnixTime::default();
     for index in 0..recording.len() {
         let (capture, entries) = recording.capture(index);
-        if capture.map as usize != map || capture.unix_ms.saturating_sub(last) < STEP {
+        if capture.map() != map || capture.time().since(last) < STEP {
             continue;
         }
-        last = capture.unix_ms;
-        let entries = entries.iter().filter_map(|entry| {
-            let player = *ids.get(usize::try_from(entry.player).ok()?)? as i32;
-            Some(Entry { player, ..*entry })
-        });
+        last = capture.time();
         // A recording that was cut off can miss a name, and then there are fewer.
-        let entries: Vec<Entry> = entries.collect();
-        older.push(bytemuck::cast(Capture {
-            players: entries.len() as u32,
-            map: 0,
-            ..*capture
-        }));
-        older.extend(entries);
+        let entries = entries.iter().filter_map(|entry| {
+            let player = *players.get(entry.player()?.index())?;
+            Some(entry.with_player(player?))
+        });
+        older.push(last, MapId::default(), entries);
     }
-    Ok(())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use bevy::math::Vec3;
+    use lycan_recording::format::Entry;
+    use lycan_recording::samples::{Sample, captures, recording};
 
     use super::*;
     use crate::playback::everyone;
-    use crate::steps::tests::recording;
 
     /// Returns a running game with these recent captures.
-    pub(crate) fn live(recent: &[(u64, u32, &[(i32, Vec3)])]) -> Live {
+    pub(crate) fn live(recent: &[Sample<'_>]) -> Live {
         Live {
-            time: 0,
-            recent: Arc::new(Mutex::new(recording(recent))),
+            time: UnixTime::default(),
+            recent: Arc::new(Mutex::new(captures(recent))),
             older: Arc::default(),
             server: None,
         }
@@ -468,20 +449,21 @@ pub(crate) mod tests {
         // The summary has two of the captures, and the recent ones overlap it.
         let summed = Arc::new(recording(&captures[..2]));
         let game = Live {
-            time: 1050,
+            time: UnixTime::from_millis(1050),
             ..live(&captures[1..])
         };
-        let opened = Opened::new(PathBuf::new(), summed, 0, Some(game)).unwrap();
+        let opened = Opened::follow(summed, MapId::default(), game).unwrap();
         assert_eq!(opened.captures().len(), 4);
-        for (moment, x) in [(25.0, 0.5), (75.0, 1.5), (125.0, 2.5), (150.0, 3.0)] {
-            let place = everyone(&opened, moment)[0].place;
-            assert!((place.x - x).abs() < 1e-3, "{place} at {moment}");
+        for (millis, x) in [(25, 0.5), (75, 1.5), (125, 2.5), (150, 3.0)] {
+            let place = everyone(&opened, Duration::from_millis(millis))[0].place;
+            assert!((place.x - x).abs() < 1e-3, "{place} at {millis}");
         }
-        assert_eq!((opened.edge(), opened.known(150.0)), (150.0, 50));
+        assert_eq!(opened.edge(), Duration::from_millis(150));
+        assert_eq!(opened.known(opened.edge()).as_millis(), 50);
     }
 
     #[test]
-    fn earlier_captures_get_the_ids_of_the_tape_and_only_count_on_the_same_map() {
+    fn earlier_captures_get_other_ids_and_only_count_on_the_same_map() {
         let here = [(0, Vec3::ZERO), (4, Vec3::ONE)];
         let earlier = recording(&[
             (1000, 0, &here),
@@ -489,39 +471,31 @@ pub(crate) mod tests {
             (1500, 0, &here),
             (2000, 1, &here),
         ]);
-        let mut tape = Tape::default();
-        tape.player("You").unwrap();
-        let mut older = Vec::new();
-        add_older(&earlier, &earlier.maps()[0], &mut tape, &mut older).unwrap();
-        let read = Recording::new(older, Vec::new(), Vec::new()).unwrap();
-        let captures = (0..read.len()).map(|index| read.capture(index));
-        let times: Vec<u64> = captures.map(|(capture, _)| capture.unix_ms).collect();
-        assert_eq!(times, [1000, 1500]);
-        let ids: Vec<i32> = read.capture(0).1.iter().map(|entry| entry.player).collect();
-        // The tape knew one name before, and got all names of the recording after it.
-        assert_eq!(ids, [1, 5]);
-        add_older(&earlier, "elsewhere", &mut tape, &mut Vec::new()).unwrap();
+        let mut ids = Ids::default();
+        ids.player("You").unwrap();
+        let mut older = Captures::default();
+        add_older(&earlier, &earlier.maps()[0], &mut ids, &mut older);
+        let times = (0..older.len()).map(|index| older.get(index).0.time().as_millis());
+        assert_eq!(times.collect::<Vec<_>>(), [1000, 1500]);
+        let players = older.get(0).1.iter().filter_map(Entry::player);
+        // One name was known before, and all names of the recording came after it.
+        assert_eq!(players.collect::<Vec<_>>(), [1, 5].map(PlayerId::from));
+        add_older(&earlier, "elsewhere", &mut ids, &mut older);
+        assert_eq!(older.len(), 2);
     }
 
     #[test]
     fn people_are_gone_when_the_game_closed() {
         let still = [(0, Vec3::ZERO)];
         let captures = [(1000, 0, &still[..]), (1250, 0, &still[..])];
-        let open = |time| {
+        let people = |time| {
+            let time = UnixTime::from_millis(time);
             let live = Live { time, ..live(&[]) };
-            Opened::new(
-                PathBuf::new(),
-                Arc::new(recording(&captures)),
-                0,
-                Some(live),
-            )
-            .unwrap()
-        };
-        let people = |opened: &Opened| {
+            let summed = Arc::new(recording(&captures));
+            let opened = Opened::follow(summed, MapId::default(), live).unwrap();
             // The game was played long ago, so this is the last moment.
-            everyone(opened, opened.edge()).len()
+            everyone(&opened, opened.edge()).len()
         };
-        assert_eq!(people(&open(1250)), 1);
-        assert_eq!(people(&open(4000)), 0);
+        assert_eq!([1250, 4000].map(people), [1, 0]);
     }
 }

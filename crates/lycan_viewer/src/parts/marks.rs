@@ -3,12 +3,13 @@
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
+use lycan_recording::PlayerId;
 use lycan_window::{MainWindow, Mark as Shown, Show, Symbol};
 use slint::{ComponentHandle, Model};
 
 use super::{Front, fill};
 use crate::camera::{Click, Followed, Move, View};
-use crate::people::{Chosen, Crowd, HEIGHT, RADIUS, YOU};
+use crate::people::{Chosen, Crowd, HEIGHT, RADIUS, Selection};
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 
@@ -39,13 +40,13 @@ struct Mark {
     /// Is set when the text is on the left, because the right has no room.
     is_left: bool,
     /// Has everyone whom this stands for, the one who gave the name first.
-    people: Vec<u16>,
+    people: Vec<PlayerId>,
 }
 
 /// Is someone who is in the view.
 #[derive(Clone, Copy, Debug)]
 struct Seen {
-    player: u16,
+    player: PlayerId,
     /// Is above their head in pixels.
     head: Vec2,
     /// Is the height of the figure in pixels.
@@ -70,7 +71,7 @@ pub(crate) fn find(window: &MainWindow, place: Vec2) -> Option<usize> {
 }
 
 /// Returns whether someone had their own name on these marks.
-fn is_named(marks: &[Mark], player: u16) -> bool {
+fn is_named(marks: &[Mark], player: PlayerId) -> bool {
     let mark = marks.iter().find(|mark| mark.people[0] == player);
     mark.is_some_and(|mark| mark.symbol != Symbol::Group && !mark.text.is_empty())
 }
@@ -82,9 +83,9 @@ fn is_named(marks: &[Mark], player: u16) -> bool {
 fn arrange<'a>(
     size: Vec2,
     seen: &[Seen],
-    picked: &[u16],
+    picked: &[PlayerId],
     before: &[Mark],
-    name: impl Fn(u16) -> &'a str,
+    name: impl Fn(PlayerId) -> &'a str,
     mut wide: impl FnMut(&str) -> f32,
 ) -> Vec<Mark> {
     let mut marks: Vec<Mark> = Vec::new();
@@ -114,7 +115,7 @@ fn arrange<'a>(
         marks.push(Mark {
             area,
             symbol: match *player {
-                YOU => Symbol::You,
+                PlayerId::YOU => Symbol::You,
                 _ => Symbol::Picked,
             },
             text: name(*player).to_owned(),
@@ -190,7 +191,7 @@ fn name_loners<'a>(
     marks: &mut [Mark],
     size: Vec2,
     before: &[Mark],
-    name: impl Fn(u16) -> &'a str,
+    name: impl Fn(PlayerId) -> &'a str,
     mut wide: impl FnMut(&str) -> f32,
 ) {
     let alone = (0..marks.len()).filter(|index| marks[*index].symbol == Symbol::Other);
@@ -292,16 +293,16 @@ pub(super) fn place(
         })
     });
     let seen: Vec<Seen> = seen.collect();
-    let mut picked: Vec<u16> = chosen.last().into_iter().collect();
+    let mut picked: Vec<PlayerId> = chosen.last().into_iter().collect();
     let others = chosen
         .players()
         .filter(|player| Some(*player) != chosen.last());
     picked.extend(others);
-    if !picked.contains(&YOU) {
-        picked.push(YOU);
+    if !picked.contains(&PlayerId::YOU) {
+        picked.push(PlayerId::YOU);
     }
-    let name = |player: u16| match player {
-        YOU => "You",
+    let name = |player: PlayerId| match player {
+        PlayerId::YOU => "You",
         _ => opened.name(player),
     };
     let mut wide = |text: &str| match widths.get(text) {
@@ -385,7 +386,13 @@ pub(super) fn click(
         let figure = || settings.has_people.then(figure).flatten();
         let player = mark.map(|mark| mark.people[0]).or_else(figure);
         match (player, click.again) {
-            (Some(player), None) => chosen.click(player, click.adds, &mut settings),
+            (Some(player), None) => {
+                let selection = match click.adds {
+                    true => Selection::Toggle,
+                    false => Selection::Replace,
+                };
+                chosen.click(player, selection, &mut settings);
+            }
             (Some(player), Some(_)) => {
                 chosen.add(player);
                 settings.viewpoint = Viewpoint::Follow;
@@ -409,8 +416,8 @@ mod tests {
     /// Returns 60 people in rows, of whom the first ones are near.
     fn crowd() -> Vec<Seen> {
         (0..60)
-            .map(|player| Seen {
-                player,
+            .map(|player: u16| Seen {
+                player: player.into(),
                 head: vec2(
                     f32::from(player % 12) * 31.0 + 40.0,
                     f32::from(player / 12) * 17.0 + 60.0,
@@ -423,8 +430,15 @@ mod tests {
     #[test]
     fn marks_never_cover_each_other_and_stand_for_everyone_once() {
         let names: Vec<String> = (0..60).map(|player| format!("Player {player}")).collect();
-        let name = |player| names[usize::from(player)].as_str();
-        let marks = arrange(VIEW, &crowd(), &[5, 17, 0], &[], name, wide);
+        let name = |player| names[PlayerId::index(player)].as_str();
+        let marks = arrange(
+            VIEW,
+            &crowd(),
+            &[5, 17, 0].map(PlayerId::from),
+            &[],
+            name,
+            wide,
+        );
         for (index, mark) in marks.iter().enumerate() {
             for other in &marks[..index] {
                 assert!(
@@ -433,23 +447,25 @@ mod tests {
                 );
             }
         }
-        let mut people: Vec<u16> = marks.iter().flat_map(|mark| mark.people.clone()).collect();
+        let people = marks.iter().flat_map(|mark| &mark.people);
+        let mut people: Vec<usize> = people.map(|player| player.index()).collect();
         people.sort_unstable();
         assert_eq!(people, (0..60).collect::<Vec<_>>());
     }
 
     #[test]
     fn picked_people_and_you_always_have_a_name() {
-        let same = |player| Seen {
-            player,
+        let same = |player: u16| Seen {
+            player: player.into(),
             head: vec2(790.0, 60.0),
             height: 5.0,
         };
         let seen: Vec<Seen> = (0..9).map(same).collect();
-        let marks = arrange(VIEW, &seen, &[4, 7, YOU], &[], |_| "someone", wide);
+        let picked = [4.into(), 7.into(), PlayerId::YOU];
+        let marks = arrange(VIEW, &seen, &picked, &[], |_| "someone", wide);
         let named = marks.iter().filter(|mark| mark.text.starts_with("someone"));
-        let named: Vec<u16> = named.map(|mark| mark.people[0]).collect();
-        assert_eq!(named, [4, 7, YOU]);
+        let named: Vec<PlayerId> = named.map(|mark| mark.people[0]).collect();
+        assert_eq!(named, picked);
         assert!(
             marks.iter().all(|mark| mark.is_left),
             "there is no room on the right"
@@ -458,8 +474,8 @@ mod tests {
 
     #[test]
     fn someone_alone_has_a_name_unless_it_covers_another_mark() {
-        let at = |player, x| Seen {
-            player,
+        let at = |player: u16, x| Seen {
+            player: player.into(),
             head: vec2(x, 100.0),
             height: 5.0,
         };
@@ -472,8 +488,8 @@ mod tests {
 
     #[test]
     fn far_people_apart_are_dots_and_together_a_number() {
-        let at = |player, x| Seen {
-            player,
+        let at = |player: u16, x| Seen {
+            player: player.into(),
             head: vec2(x, 100.0),
             height: 5.0,
         };
@@ -490,7 +506,7 @@ mod tests {
     fn a_dot_stays_in_place_when_its_name_appears() {
         for x in [100.0, 780.0] {
             let seen = [Seen {
-                player: 1,
+                player: 1.into(),
                 head: vec2(x, 100.0),
                 height: 5.0,
             }];
@@ -511,13 +527,13 @@ mod tests {
 
     #[test]
     fn swaying_around_a_limit_changes_no_mark() {
-        let far = |player, x| Seen {
-            player,
+        let far = |player: u16, x| Seen {
+            player: player.into(),
             head: vec2(x, 100.0),
             height: 5.0,
         };
-        let tall = |player, height| Seen {
-            player,
+        let tall = |player: u16, height| Seen {
+            player: player.into(),
             head: vec2(300.0 + f32::from(player), 300.0),
             height,
         };

@@ -1,12 +1,26 @@
-//! Reads recordings of where players were.
+//! Reads recordings of where players were, and tells how they moved.
 //!
-//! [`mod@format`] describes the files, [`Recording`] loads one into memory, and [`area`]
-//! finds the part of a map that people share.
+//! [`mod@format`] describes the files, and [`Recording`] loads one into memory.
+//! [`steps`] goes along the ways of everyone, and [`area`] finds the part of a map that they share.
 
 #![forbid(unsafe_code)]
 
 pub mod area;
+mod capture;
+mod error;
+pub mod folder;
 pub mod format;
+mod id;
+mod place;
 mod recording;
+#[cfg(any(test, feature = "samples"))]
+pub mod samples;
+pub mod steps;
+mod time;
 
-pub use crate::recording::{Recording, folders, is_running, times};
+pub use crate::capture::Captures;
+pub use crate::error::Error;
+pub use crate::id::{MapId, PlayerId};
+pub use crate::place::{METERS, place};
+pub use crate::recording::Recording;
+pub use crate::time::{Moment, UnixTime};

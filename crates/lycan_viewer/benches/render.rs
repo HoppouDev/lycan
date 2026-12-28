@@ -13,14 +13,14 @@ use std::f32::consts::TAU;
 use std::path::Path;
 use std::time::Duration;
 
-use bytemuck::cast;
 use criterion::{Criterion, SamplingMode, criterion_group, criterion_main};
-use lycan_recording::Recording;
-use lycan_recording::format::{Capture, Entry, MARKER};
+use glam::vec3;
+use lycan_recording::format::Entry;
+use lycan_recording::{Captures, MapId, Recording, UnixTime};
 use lycan_viewer::scene::{Look, Place, Scene};
 
 /// Is how many people walk around.
-const PEOPLE: u32 = 60;
+const PEOPLE: u16 = 60;
 /// Is how many captures there are, which last an hour.
 const CAPTURES: u32 = 4 * 3600;
 /// Is the time between two captures in milliseconds.
@@ -53,8 +53,10 @@ fn stop(person: u32, way: u32) -> [f32; 2] {
 }
 
 /// Returns where someone is and looks in a capture.
-fn walk(person: u32, capture: u32) -> Entry {
-    let time = capture + person * WAY / PEOPLE;
+fn walk(person: u16, capture: u32) -> Entry {
+    let player = person.into();
+    let person = u32::from(person);
+    let time = capture + person * WAY / u32::from(PEOPLE);
     let (way, share) = (time / WAY, (time % WAY) as f32 / WAY as f32 / WALK);
     let (from, to) = (stop(person, way), stop(person, way + 1));
     let share = share.min(1.0);
@@ -64,30 +66,20 @@ fn walk(person: u32, capture: u32) -> Entry {
     let x = from[0] + way[0] * share - way[1] * aside;
     let y = from[1] + way[1] * share + way[0] * aside;
     let hills = (x / 900.0).sin() * (y / 700.0).cos();
-    Entry {
-        player: person as i32,
-        x,
-        y,
-        z: 200.0 * hills,
-        r: way[1].atan2(way[0]).to_degrees(),
-    }
+    let yaw = way[1].atan2(way[0]).to_degrees();
+    Entry::new(player, vec3(x, y, 200.0 * hills), yaw)
 }
 
 /// Makes up a recording of people who walk between places and rest there.
 fn made_up() -> Recording {
-    let mut slots = Vec::with_capacity((CAPTURES * (PEOPLE + 1)) as usize);
+    let mut captures = Captures::default();
     for capture in 0..CAPTURES {
-        slots.push(cast(Capture {
-            marker: MARKER,
-            unix_ms: u64::from(capture) * BEAT,
-            players: PEOPLE,
-            map: 0,
-        }));
-        slots.extend((0..PEOPLE).map(|person| walk(person, capture)));
+        let time = UnixTime::from_millis(u64::from(capture) * BEAT);
+        let people = (0..PEOPLE).map(|person| walk(person, capture));
+        captures.push(time, MapId::default(), people);
     }
     let names = (0..PEOPLE).map(|person| format!("Person {person}"));
-    Recording::new(slots, names.collect(), vec!["made up".to_owned()])
-        .expect("each capture should have the right number of people")
+    Recording::new(captures, names.collect(), vec!["made up".to_owned()])
 }
 
 fn render(criterion: &mut Criterion) {

@@ -103,7 +103,7 @@ impl Scene {
             stage.update();
         }
         let world = stage.world();
-        let middle = f64::from(world.resource::<Opened>().length) / 2.0;
+        let middle = world.resource::<Opened>().end.since_begin() / 2;
         let mut playback = world.resource_mut::<Playback>();
         playback.pause();
         playback.moment = middle;
