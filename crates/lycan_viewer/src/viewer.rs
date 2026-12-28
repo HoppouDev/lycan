@@ -11,16 +11,18 @@ use lycan_recording::format::RECORDINGS;
 use lycan_render::{MapSystems, RenderPlugin};
 
 use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch};
+use crate::clock;
+use crate::figures;
 use crate::map::ReadingPlugin;
-use crate::opening::{NOTHING, Open};
+use crate::opening::{self, NOTHING, Open};
 use crate::people::{self, Chosen, Crowd, Now};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::MapChoice;
 use crate::settings::Settings;
 use crate::status::Status;
+use crate::voxels;
 use crate::workshop::Source;
-use crate::{clock, figures, opening, voxels};
 
 /// Is everything but the window and its interface.
 #[derive(Debug)]

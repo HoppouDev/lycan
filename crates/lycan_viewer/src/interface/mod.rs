@@ -1,5 +1,9 @@
 //! Connects the window that Slint shows with the world that Bevy draws.
 
+mod actions;
+mod keys;
+pub(crate) mod parts;
+
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::{self, Rc};
@@ -23,13 +27,14 @@ use slint::{
     TimerMode, Weak,
 };
 
-use crate::act::{PICTURES, next};
+use self::actions::{PICTURES, next};
+use self::keys::{Driving, Held, Wish};
+use self::parts::marks;
+use self::parts::marks::Mouse;
+use self::parts::people::Search;
+use self::parts::{attach, model};
 use crate::camera::{Drive, Motion, Pilot, Room, SLIP, Touch};
-use crate::keys::{self, Driving, Held, Wish};
 use crate::opening::{Open, close};
-use crate::parts::marks::{self, Mouse};
-use crate::parts::people::Search;
-use crate::parts::{attach, model};
 use crate::people::Selection;
 use crate::picture::{Saved, show_folder};
 use crate::playback::Playback;

@@ -8,7 +8,7 @@ use slint::platform::Key;
 use slint::winit_030::winit::keyboard::PhysicalKey;
 use slint::{ModelRc, SharedString};
 
-use crate::parts::model;
+use crate::interface::parts::model;
 
 /// Asks for something that can be done, with the number that goes with it.
 #[derive(Clone, Copy, Debug, Message, PartialEq)]

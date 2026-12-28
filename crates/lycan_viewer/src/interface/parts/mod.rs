@@ -13,8 +13,9 @@ use bevy::window::RequestRedraw;
 use lycan_window::{MainWindow, Show};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 
-use crate::act;
-use crate::keys::{self, Wish};
+use crate::interface::actions;
+use crate::interface::keys;
+use crate::interface::keys::Wish;
 
 /// Is the window, which only the main thread can use.
 ///
@@ -43,7 +44,7 @@ pub(crate) fn attach(app: &mut App, window: &MainWindow) {
         .init_resource::<player::Hovered>()
         .add_message::<Wish>()
         .add_message::<people::Search>()
-        .add_systems(PreUpdate, act::act)
+        .add_systems(PreUpdate, actions::act)
         .add_systems(Update, marks::click.before(crate::figures::move_figures))
         .add_systems(
             Last,

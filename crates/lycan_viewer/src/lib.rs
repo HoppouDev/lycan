@@ -13,15 +13,12 @@
     reason = "Bevy gives systems everything they use as a parameter, by value"
 )]
 
-mod act;
 mod camera;
 mod clock;
 mod figures;
 mod interface;
-mod keys;
 mod map;
 mod opening;
-mod parts;
 mod people;
 mod picture;
 mod playback;

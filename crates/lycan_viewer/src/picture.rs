@@ -1,11 +1,12 @@
 //! Saves pictures of the view that are larger and smoother than the screen.
 
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::{fs, io};
 
 use bevy::camera::SubCameraView;
 use bevy::image::IntoDynamicImageError;

@@ -10,13 +10,13 @@ The look of the window is in [lycan_window](../lycan_window/AGENTS.md).
 Slint owns the window, the keyboard and the mouse, and Bevy draws the 3D view into a picture that Slint shows behind its cards.
 Both run in one thread, and Bevy only goes on when something changed or the map moves.
 
-1. A key or button becomes an `Action`, which `interface.rs` handles itself or hands on to `act.rs`.
-2. `act.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
-3. The systems in `viewer.rs` update the view, and those in `parts` write the result into the window.
+1. A key or button becomes an `Action`, which `interface/` handles itself or hands on to `actions.rs`.
+2. `actions.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
+3. The systems in `viewer.rs` update the view, and those in `interface/parts/` write the result into the window.
 
 ### Camera
 
-`W`, `A`, `S` and `D` move the camera for as long as they are held, so they don't become an `Action` for `act.rs`.
+`W`, `A`, `S` and `D` move the camera for as long as they are held, so they don't become an `Action` for `actions.rs`.
 `Desk::listen` notes in `Driving` which keys are held, and `camera::drive` flies where the camera looks, or moves the map in 2D.
 The wheel sets how fast in `Flight`, but it zooms in 2D and while the camera follows someone.
 While a button is held in 3D, the mouse looks around on the spot, or around whoever is followed.
@@ -39,7 +39,7 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
 People only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
-`Desk::plan` in `interface.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
+`Desk::plan` in `interface/` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
 It also keeps the program at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 
@@ -60,7 +60,9 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 
 | Files | Job |
 | --- | --- |
-| `main.rs`, `lib.rs`, `stage.rs`, `interface.rs` | Start the program, run Bevy without a window, and connect it with Slint |
+| `main.rs`, `lib.rs`, `stage.rs` | Start the program, and run Bevy without a window |
+| `interface/` | Connects Bevy with the window, and has the actions and keys |
+| `interface/parts/` | Fills one part of the window in each file |
 | `viewer.rs` | Lists the Bevy systems in their order |
 | `opening.rs` | Opens recordings, and shows what the workshop made of them |
 | `voxels.rs` | Orders voxels, and says how the view shows them |
@@ -72,8 +74,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | `view.rs`, `wake.rs` | Have what the camera and all that it shows share, and let threads wake up the program |
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
-| `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
-| `parts/` | Fills one part of the window in each file |
+| `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
 | `map.rs` | Reads the map of the game |
 | `clock.rs` | Lets water and wind move |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
@@ -91,7 +92,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
   Voxels must not depend on them, and only a slow camera may lower the resolution.
 - Whatever leaves out captures picks the first one of each `beat` in `lycan_recording`.
   Counting from the shown moment would pick others each time, and lines would tremble.
-- Add a key only to the list in `keys.rs`, which the keyboard, the tooltips and the help share.
+- Add a key only to the list in `interface/keys.rs`, which the keyboard, the tooltips and the help share.
 - Slint and Bevy share a graphics device, so update both together, and only when they use the same version of wgpu.
 - The world is in meters with y up, and `place` in `lycan_recording` converts to it.
 - A `Moment` counts from `Recording::begin`, and a `UnixTime` from 1970.

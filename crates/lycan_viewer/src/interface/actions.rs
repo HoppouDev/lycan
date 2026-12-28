@@ -10,11 +10,11 @@ use lycan_volume::FARTHEST;
 use lycan_window::Action;
 
 use crate::camera::{Move, Pilot};
-use crate::keys::Wish;
-use crate::parts::Front;
-use crate::parts::people::{List, SORTS};
-use crate::parts::player::{End, Hovered, SPEEDS, set_end};
-use crate::parts::voxels::{DETAILS, LOOKS, least};
+use crate::interface::keys::Wish;
+use crate::interface::parts::Front;
+use crate::interface::parts::people::{List, SORTS};
+use crate::interface::parts::player::{End, Hovered, SPEEDS, set_end};
+use crate::interface::parts::voxels::{DETAILS, LOOKS, least};
 use crate::people::{Chosen, Selection};
 use crate::picture::{Cancel, Painter, TakePicture};
 use crate::playback::Playback;
