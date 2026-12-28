@@ -24,7 +24,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - All of them have 20 bytes, because a file is loaded as one list of slots.
 - The number of a `Channel` is in files, so new channels get new numbers.
 - A recorder may still write, or may have been cut off, so ignore half a capture at the end.
-- A recording of 10 hours has about 800 MB, so never copy one without need.
+- A recording of 10 hours with 60 players has about 1.1 GB, so never copy one without need.
 - In the files, times are unix times in milliseconds, places are in inches with z up, and angles are in degrees.
 - Outside of `format.rs`, places are in meters with y up, and `place` converts to them.
 - Whatever leaves out captures picks the first one of each `beat` in `steps.rs`.

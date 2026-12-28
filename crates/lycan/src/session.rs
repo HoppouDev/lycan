@@ -13,7 +13,7 @@ use crate::server::{self, Server};
 
 /// Is the time between two looks at the players.
 ///
-/// It follows running players closely, while 8 hours with 60 players stay below 700 MB.
+/// It follows running players closely, while 8 hours with 60 players stay below 900 MB.
 pub const INTERVAL: Duration = Duration::from_millis(50);
 /// Is the time between two looks at what others call.
 ///
