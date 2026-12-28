@@ -4,6 +4,7 @@
 
 mod calls;
 mod fishing;
+mod looks;
 mod moves;
 mod server;
 mod social;
@@ -35,7 +36,7 @@ const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 const HIGHEST: usize = 64;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 8] = [
+const GROUPS: [Group; 10] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -75,6 +76,16 @@ const GROUPS: [Group; 8] = [
         name: "voices",
         every: 1,
         read: social::voices,
+    },
+    Group {
+        name: "outfits",
+        every: SECOND,
+        read: looks::read,
+    },
+    Group {
+        name: "the wardrobe and the shop",
+        every: 1,
+        read: looks::dressing,
     },
 ];
 
@@ -379,6 +390,8 @@ mod tests {
             Channel::PhotoMode,
             Channel::PhotoAim,
             Channel::Speaking,
+            Channel::Outfit,
+            Channel::Dressing,
         ];
         for channel in always {
             assert!(found.contains(&channel), "{channel:?} is missing");

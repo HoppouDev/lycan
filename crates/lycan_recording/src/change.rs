@@ -110,6 +110,12 @@ pub enum Channel {
     Speaking = 33,
     /// Is a message in the chat, as a text.
     Chat = 34,
+    /// Has what somebody looks like as a text, such as `hair=hair_2 hair_color=#4f3621 top=dress_1`.
+    ///
+    /// Parts that they do without, such as glasses, are not in there.
+    Outfit = 35,
+    /// Has 1 for changing the looks in front of the wardrobe, and 2 for trying on clothes in the shop.
+    Dressing = 36,
 }
 
 impl Channel {

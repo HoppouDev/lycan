@@ -45,7 +45,7 @@ pub(super) fn body(
 }
 
 /// Returns where an object is in the world, or nothing when a part of it moved in memory meanwhile.
-pub(super) fn world(sbox: &Process, mut at: Ptr64<GameObject>) -> Result<Option<Transform>> {
+pub(crate) fn world(sbox: &Process, mut at: Ptr64<GameObject>) -> Result<Option<Transform>> {
     let mut place = Transform::IDENTITY;
     // Sitting in a seat parents the player to it, so every parent counts.
     while !at.is_null() {

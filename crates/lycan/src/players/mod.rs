@@ -11,6 +11,7 @@ mod sandbox;
 use glam::Vec3;
 use mat::{Addr, Process, Ptr64, Result};
 
+pub(crate) use self::body::world;
 pub(crate) use self::components::Index;
 pub(crate) use self::layout::check_layout;
 use crate::objects::{Object, Objects};
