@@ -54,7 +54,8 @@ In the sharpest shadows, whatever is beyond the limit of the game has a depth of
 `Land` has the weather of its map, and `CurrentWeather` is the one that it shows.
 Light, haze and everything else calculate what they need from both with `Weather::air`, so nothing has to be kept from one frame to the next.
 `haze/` fills a picture of the air between the camera and everything else, with the light that haze adds and how much it hides.
-Nothing throws a shadow on mist, because pictures of the game show an even veil below its trees.
+What throws shadows also leaves shafts of light in mist, but as in the game only up to 3,044 inches from the camera, and near it nothing beyond the limit in `light.rs` counts.
+Each cell looks for the sun at places that never change, because shafts of light flicker otherwise.
 Mist only shows with `HasMist`, because the game has none without volumetric fog.
 It reaches as far as in the game, and a few layers behind that have the haze that hides what is far away.
 `show.wesl` puts it over everything solid, and the sky behind that, but not behind a map that is cut open.

@@ -123,7 +123,7 @@ fn mist_shows_the_light_of_the_sun() {
         color_at(&picture, picture.size() / 2)
     };
     // Even black shapes shine a little in the sun.
-    for (has_mist, expected) in [(false, [0, 5, 0]), (true, [0, 78, 0]), (false, [0, 5, 0])] {
+    for (has_mist, expected) in [(false, [0, 5, 0]), (true, [0, 73, 0]), (false, [0, 5, 0])] {
         let color = middle(has_mist);
         assert!(is_close(color, expected), "the shape is {color:?}");
     }
@@ -263,29 +263,80 @@ fn dew_grows_when_rain_ends() {
     assert!(dew.red > dew.green + 0.2, "the dew is {dew:?}");
 }
 
-#[test]
-#[ignore = "needs a graphics card"]
-fn nothing_throws_a_shadow_on_mist() {
+/// Shows mist of this strength below a flat roof, with the sun on the right.
+///
+/// The roof is this far away toward the sun, and shades everything around `middle`.
+fn below_roof(strength: f32, middle: Vec3, toward_sun: f32, size: f32) -> Stage {
     let misty = Air {
         sun_color: Vec3::ONE,
         mist: Mist {
-            strength: 1.0,
-            sun: 40.0,
+            strength,
+            sun: 50.0,
             tint: Vec3::ONE,
         },
         ..default()
     };
-    let mut stage = below(BLACK, &[("clear", misty)]);
-    // The shape keeps the sun away from a part of the view, but is above it itself.
-    let eye = Transform::from_xyz(-8.0, -9.0, 10.0).looking_to(Vec3::NEG_Z, Vec3::Y);
-    put_camera(stage.world(), eye);
-    let picture = take_last_picture(&mut stage);
-    // Only haze is in the middle row, and not the person.
-    let size = picture.size();
-    let at = |x| color_at(&picture, uvec2(x, size.y / 2)).red;
-    let step = size.x / 16;
-    let changes = (step..size.x).map(|x| (at(x) - at(x - step)).abs());
-    let change = changes.fold(0.0, f32::max);
-    assert!(at(size.x / 2) > 0.2, "there is no mist");
-    assert!(change < 0.04, "the mist changes by {change}");
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    let light = Light {
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        ..default()
+    };
+    let place = middle + vec3(0.661_44, 0.75, 0.0) * toward_sun;
+    let land = Land::of(&[(place, vec3(size, 2.0, size), false)]);
+    world.insert_resource(land.lit(light, BLACK).in_air(&[("clear", misty)]));
+    put_camera(world, Transform::IDENTITY);
+    stage
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn shafts_of_light_hold_still() {
+    // The edge of the roof is above the camera, so only the right half of the view is sunny.
+    let mut stage = below_roof(1.0, Vec3::NEG_X * 1000.0, 100.0, 2000.0);
+    run_until(&mut stage, |world| !is_drawing(world));
+    stage.world().resource_mut::<Motion>().has_focus = true;
+    for _ in 0..40 {
+        stage.update();
+    }
+    // Only mist is in the middle row.
+    let rows = [(); 4].map(|()| {
+        let picture = take_picture(&mut stage);
+        let size = picture.size();
+        let row = (0..size.x).map(|x| color_at(&picture, uvec2(x, size.y / 2)).red);
+        row.collect::<Vec<_>>()
+    });
+    let step = rows[0].len() / 16;
+    let steps = rows[0].iter().zip(&rows[0][step..]).map(|(a, b)| b - a);
+    let edge = steps.fold(0.0, f32::max);
+    assert!(edge > 0.3, "the sharpest edge is {edge}");
+    // Averaging frames moves every edge by a part of a pixel, so neighbors count too.
+    for next in &rows[1..] {
+        let changes = rows[0].windows(3).zip(&next[1..]).map(|(near, now)| {
+            let least = near.iter().copied().fold(1.0, f32::min);
+            let highest = near.iter().copied().fold(0.0, f32::max);
+            (least - now).max(now - highest)
+        });
+        let change = changes.fold(0.0, f32::max);
+        assert!(change < 0.01, "the mist changes by {change}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn only_what_the_game_looks_at_throws_a_shadow_on_mist() {
+    let light = |ahead: f32, toward_sun: f32, size: f32| {
+        let mut stage = below_roof(0.1, Vec3::NEG_Z * ahead, toward_sun, size);
+        let picture = take_last_picture(&mut stage);
+        LinearRgba::from(color_at(&picture, picture.size() / 2)).red
+    };
+    let sunny = light(0.0, 100.0, 0.1);
+    let shady = light(0.0, 100.0, 220.0);
+    assert!(shady < sunny * 0.3, "{sunny} became {shady}");
+    // This roof is so high that it only shades mist that is not near.
+    let high = light(0.0, 160.0, 220.0);
+    assert!(high > sunny * 0.5, "{sunny} became {high}");
+    // This shadow begins 90 m away, where mist has none any more.
+    let far = light(140.0, 100.0, 100.0);
+    assert!((far - sunny).abs() < sunny * 0.02, "{sunny} became {far}");
 }

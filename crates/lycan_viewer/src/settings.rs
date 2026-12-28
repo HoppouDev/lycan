@@ -95,7 +95,7 @@ pub(crate) struct Settings {
     /// Leaves out what hides the map from outside, such as crowns of trees.
     pub(crate) cuts_trees: bool,
     pub(crate) weather: WeatherChoice,
-    /// Shows mist that shines in the sun, which the game only has with volumetric fog.
+    /// Shows mist with shafts of light, which the game only has with volumetric fog.
     pub(crate) has_mist: bool,
     /// Draws at most 30 pictures in a second while another window has the focus.
     pub(crate) is_calm: bool,
