@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use lycan_map::{Air, Change, DEW_GROUPS, Weather};
-use lycan_render::{CurrentWeather, Land};
+use lycan_render::{CurrentWeather, HasMist, Land};
 
 use crate::playback::Playback;
 use crate::recording::Opened;
@@ -94,7 +94,7 @@ pub(crate) fn follow(
     playback: Res<Playback>,
     time: Res<Time<Real>>,
     mut outlook: ResMut<Outlook>,
-    mut current: ResMut<CurrentWeather>,
+    (mut current, mut has_mist): (ResMut<CurrentWeather>, ResMut<HasMist>),
 ) {
     let (Some(weather), Some(opened)) = (land.weather(), opened) else {
         *outlook = Outlook::default();
@@ -104,7 +104,8 @@ pub(crate) fn follow(
     let next = outlook.next(settings.weather, weather, real, current.0, time.delta());
     current.set_if_neq(CurrentWeather(next));
     let (air, dew) = (weather.air(&next), weather.dew(&next));
-    outlook.left = match (outlook.air, outlook.dew) == (air, dew) {
+    let is_same_mist = !has_mist.set_if_neq(HasMist(settings.has_mist));
+    outlook.left = match is_same_mist && (outlook.air, outlook.dew) == (air, dew) {
         true => outlook.left.saturating_sub(1),
         false => BLENDED,
     };

@@ -75,6 +75,7 @@ pub(super) fn show_settings(
     let detail = DETAILS.iter().position(|detail| *detail == settings.detail);
     let weather = WEATHERS.iter().position(|one| *one == settings.weather);
     show.set_weather(weather.unwrap_or_default() as i32);
+    show.set_has_mist(settings.has_mist);
     show.set_has_weather(land.weather().is_some());
     show.set_look(look.unwrap_or_default() as i32);
     show.set_detail(detail.unwrap_or_default() as i32);

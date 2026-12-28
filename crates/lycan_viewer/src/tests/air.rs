@@ -87,9 +87,16 @@ fn mist_shows_the_light_of_the_sun() {
         ..default()
     };
     let mut stage = below(BLACK, &[("clear", air)]);
-    let picture = take_last_picture(&mut stage);
-    let middle = color_at(&picture, picture.size() / 2);
-    assert!(is_close(middle, [0, 73, 0]), "the shape is {middle:?}");
+    let mut middle = |has_mist| {
+        stage.world().resource_mut::<Settings>().has_mist = has_mist;
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    // Even black shapes shine a little in the sun.
+    for (has_mist, expected) in [(false, [0, 5, 0]), (true, [0, 73, 0]), (false, [0, 5, 0])] {
+        let color = middle(has_mist);
+        assert!(is_close(color, expected), "the shape is {color:?}");
+    }
 }
 
 #[test]
@@ -205,6 +212,7 @@ fn shafts_of_light_hold_still() {
         ..default()
     };
     let mut stage = below(BLACK, &[("clear", misty)]);
+    stage.world().resource_mut::<Settings>().has_mist = true;
     // The shadow of the shape crosses the view, but the shape itself is above it.
     let eye = Transform::from_xyz(-8.0, -9.0, 10.0).looking_to(Vec3::NEG_Z, Vec3::Y);
     put_camera(stage.world(), eye);

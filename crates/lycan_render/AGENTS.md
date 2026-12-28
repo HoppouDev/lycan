@@ -54,6 +54,7 @@ With such a limit, the shadows of high trees would come and go whenever the came
 Light, haze and everything else calculate what they need from both with `Weather::air`, so nothing has to be kept from one frame to the next.
 `haze/` fills a picture of the air between the camera and everything else, with the light that haze adds and how much it hides.
 Each cell looks for the sun at places that never change, because shafts of light flicker otherwise.
+Mist only shows with `HasMist`, because the game has none without volumetric fog.
 It reaches as far as in the game, and a few layers behind that have the haze that hides what is far away.
 `show.wesl` puts it over everything solid, and the sky behind that, but not behind a map that is cut open.
 Whatever is drawn later, such as water, glass and sprites, has to read the picture itself with `haze.wesl`.

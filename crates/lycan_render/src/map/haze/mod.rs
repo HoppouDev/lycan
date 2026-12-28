@@ -11,9 +11,9 @@ use bevy::render::render_resource::{
     Extent3d, ShaderType, TextureDimension, TextureFormat, TextureUsages,
 };
 
-use super::CurrentWeather;
 use super::camera::{Backdrop, MapView};
 use super::land::Land;
+use super::{CurrentWeather, HasMist};
 
 pub(crate) use self::passes::{fill, prepare as prepare_passes, show};
 
@@ -69,6 +69,7 @@ pub(super) fn prepare(mut images: ResMut<Assets<Image>>) -> Result {
 pub(super) fn follow(
     land: Res<Land>,
     weather: Res<CurrentWeather>,
+    has_mist: Res<HasMist>,
     backdrops: Query<&Backdrop>,
     mut cameras: Query<(&ChildOf, &MapView, &mut Haze)>,
 ) {
@@ -78,6 +79,9 @@ pub(super) fn follow(
             true => Haze::of(&land, &weather),
             false => Haze::default(),
         };
+        if !has_mist.0 {
+            new.strength = 0.0;
+        }
         let has_sky = backdrops.get(*view).is_ok_and(|view| view.sky.is_some());
         new.has_sky = u32::from(has_sky);
         haze.set_if_neq(new);

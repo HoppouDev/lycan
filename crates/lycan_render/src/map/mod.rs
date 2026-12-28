@@ -49,6 +49,10 @@ pub enum Scenery {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
 pub struct CurrentWeather(pub Change);
 
+/// Says whether the map shows mist, which the game leaves out without volumetric fog.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Resource)]
+pub struct HasMist(pub bool);
+
 /// Are the steps in which the map gets into the picture.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
 pub enum MapSystems {
@@ -77,6 +81,7 @@ impl Plugin for MapPlugin {
         .init_resource::<Land>()
         .init_resource::<Scenery>()
         .init_resource::<CurrentWeather>()
+        .init_resource::<HasMist>()
         .configure_sets(
             PostUpdate,
             (

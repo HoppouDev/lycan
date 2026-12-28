@@ -141,6 +141,16 @@ export component Appearance inherits Card {
                 }
             }
 
+            if Show.has-map && Show.has-weather : SwitchRow {
+                text: "Mist";
+                tooltip: "Shafts of light, as in the game with volumetric fog";
+                checked <=> Show.has-mist;
+
+                toggled => {
+                    Do.act(Action.mist, 0);
+                }
+            }
+
             if Show.has-voxels : VerticalLayout {
                 spacing: 12px;
 

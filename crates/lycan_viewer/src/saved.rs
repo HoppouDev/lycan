@@ -32,6 +32,7 @@ pub(crate) struct Memory {
     pub(crate) has_map: bool,
     pub(crate) cuts_trees: bool,
     pub(crate) weather: WeatherChoice,
+    pub(crate) has_mist: bool,
     pub(crate) is_calm: bool,
 }
 
@@ -77,6 +78,7 @@ impl Memory {
             has_map: settings.has_map,
             cuts_trees: settings.cuts_trees,
             weather: settings.weather,
+            has_mist: settings.has_mist,
             is_calm: settings.is_calm,
         }
     }
@@ -95,6 +97,7 @@ impl Memory {
         settings.has_map = self.has_map;
         settings.cuts_trees = self.cuts_trees;
         settings.weather = self.weather;
+        settings.has_mist = self.has_mist;
         settings.is_calm = self.is_calm;
     }
 
@@ -156,6 +159,7 @@ mod tests {
             has_map: false,
             cuts_trees: false,
             weather: WeatherChoice::Fog,
+            has_mist: true,
             is_calm: false,
             ..Settings::default()
         };
