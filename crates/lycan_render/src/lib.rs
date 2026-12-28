@@ -98,6 +98,7 @@ fn embed_shaders(app: &mut App) {
     embedded_asset!(app, "map/materials/water.wesl");
     embedded_asset!(app, "map/materials/surface.wesl");
     load_shader_library!(app, "map/materials/light.wesl");
+    load_shader_library!(app, "map/materials/probes.wesl");
     load_shader_library!(app, "map/materials/grade.wesl");
     load_shader_library!(app, "map/materials/units.wesl");
 }

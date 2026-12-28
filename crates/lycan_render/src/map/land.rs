@@ -16,6 +16,7 @@ use super::light::SUN;
 use super::materials::ground::Painted;
 use super::materials::surface::Surface;
 use super::materials::water::Water;
+use super::probes;
 use super::ready::{Ground, Ready, Shape, Standing};
 use super::{MAP_LAYER, Scenery};
 
@@ -171,6 +172,9 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
     });
     if let Some(ground) = ready.ground {
         spawn_ground(&mut commands, ground, &mut stock, &images, root);
+    }
+    for (rank, probe) in ready.probes.iter().enumerate() {
+        commands.spawn((probes::reflect(rank, probe, &images), ChildOf(root)));
     }
     *land = Land {
         next: None,

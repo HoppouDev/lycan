@@ -91,6 +91,7 @@ impl Land {
             high: Vec3::splat(10.0),
             light: Light::default(),
             sky: None,
+            probes: Vec::new(),
         };
         let mut land = Land::default();
         land.show(Box::new(ready));
@@ -110,6 +111,46 @@ impl Land {
             });
             ready.shapes.push(ball(1));
             ready.copies[1].shape = 1;
+        })
+    }
+
+    /// Returns a round mirror in the middle, which reflects a picture that is only green above.
+    ///
+    /// A black picture can be in front of it.
+    ///
+    /// # Panics
+    ///
+    /// Never, because the picture has all of its pixels.
+    pub fn mirror(is_covered: bool) -> Self {
+        Land::of(&[(Vec3::ZERO, Vec3::splat(4.0), false)]).with(|ready| {
+            let pixels = lycan_map::Pixels {
+                content: lycan_map::Content::Colors,
+                layout: lycan_map::Layout::Cube,
+                size: [1, 1],
+                format: lycan_map::Format::Rgba8,
+                levels: 1,
+            };
+            let sides = [[0, 0, 0, 255]; 4].into_iter();
+            let sides = sides.chain([[0, 255, 0, 255], [255, 0, 0, 255]]);
+            let texture = lycan_map::Texture::new(pixels, sides.flatten().collect());
+            ready.images.push(image(
+                texture.expect("six pixels should be a valid texture"),
+            ));
+            ready.light.sky_color = [0.0; 3];
+            ready.light.sun_color = [0.0; 3];
+            ready.materials[0].metalness = 1.0;
+            ready.materials[0].roughness = 0.0;
+            let probe = |picture| lycan_map::Probe {
+                place: default(),
+                low: Vec3::splat(-1000.0),
+                high: Vec3::splat(1000.0),
+                fade: 10.0,
+                picture,
+            };
+            if is_covered {
+                ready.probes.push(probe(None));
+            }
+            ready.probes.push(probe(Some(0)));
         })
     }
 

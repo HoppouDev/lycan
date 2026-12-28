@@ -15,6 +15,7 @@ use crate::mesh::Mesh;
 use crate::model;
 use crate::names::Names;
 use crate::pieces::{Group, arrange, thinner};
+use crate::probe::Probe;
 use crate::resource::Resource;
 use crate::scene::{Object, Scene};
 use crate::shape::{Placement, Shape};
@@ -44,6 +45,8 @@ pub struct Map {
     pub light: Light,
     /// Is the number of the texture of the sky, which surrounds everything.
     pub sky: Option<usize>,
+    /// Are the pictures that surfaces reflect, from the front to the back.
+    pub probes: Vec<Probe>,
     /// Says what is left out because it is broken or missing.
     pub problems: Vec<String>,
 }
@@ -76,6 +79,10 @@ impl Map {
         if let Some(name) = &scene.sky {
             let sky = map.check(name, material::sky(folders, name));
             map.sky = sky.map(|sky| names.texture(&sky, Content::Colors));
+        }
+        for probe in Probe::needed(scene.probes) {
+            let mut number = |name: &String| Some(names.texture(name, Content::Colors));
+            map.probes.push(probe.with(&mut number));
         }
         map.area = area(scene.bounds, map.ground.as_ref());
         let parts = map.read_models(folders, &scene.objects, &mut names);
@@ -179,8 +186,15 @@ impl Map {
                 self.textures.len() - 1
             }));
         }
-        let sky = self.sky.and_then(|sky| numbers[sky]);
-        self.sky = sky.filter(|sky| self.textures[*sky].pixels().layout == Layout::Cube);
+        let cube = |texture: usize| {
+            let texture = numbers[texture]?;
+            (self.textures[texture].pixels().layout == Layout::Cube).then_some(texture)
+        };
+        self.sky = self.sky.and_then(cube);
+        let probes = self.probes.iter();
+        self.probes = probes
+            .map(|probe| probe.with(|picture| cube(*picture)))
+            .collect();
         for material in &mut self.materials {
             *material = material.with(&mut |texture, _| numbers[*texture]);
         }

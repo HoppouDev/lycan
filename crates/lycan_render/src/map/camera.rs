@@ -16,6 +16,7 @@ use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 
 use super::land::Land;
+use super::probes;
 use super::{MAP_LAYER, Scenery};
 use crate::rest::{Halved, Rest};
 
@@ -112,7 +113,11 @@ pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Ent
             (Tonemapping::None, DebandDither::Disabled),
             ClusterConfig::Single,
             TemporalJitter::default(),
-            AmbientLight::default(),
+            // Shaders stay the same with a picture that reflects nothing, wherever the camera is.
+            (
+                AmbientLight::default(),
+                probes::reflection(probes::BLACK, 1.0),
+            ),
             RenderLayers::layer(MAP_LAYER),
             ChildOf(view),
         ))

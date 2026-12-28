@@ -6,6 +6,7 @@ pub(crate) mod camera;
 pub(crate) mod land;
 pub(crate) mod light;
 pub(crate) mod materials;
+pub(crate) mod probes;
 pub(crate) mod ready;
 #[cfg(any(test, feature = "samples"))]
 mod samples;
@@ -75,7 +76,7 @@ impl Plugin for MapPlugin {
                     .before(VisibilitySystems::CheckVisibility),
             ),
         )
-        .add_systems(Startup, light::create)
+        .add_systems(Startup, (light::create, probes::prepare))
         .add_systems(Update, land::place.in_set(MapSystems::Place))
         .add_systems(
             PostUpdate,

@@ -106,6 +106,26 @@ fn the_map_has_the_colors_of_the_game() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_mirror_shows_the_picture_that_is_in_front() {
+    let shoot = |is_covered| {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        world.insert_resource(Land::mirror(is_covered));
+        let eye = Transform::from_xyz(0.0, 6.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let [seen, hidden] = [false, true].map(shoot);
+    assert!(seen.green > seen.red + 0.3, "the mirror shows {seen:?}");
+    assert!(
+        hidden.green < 0.1,
+        "the picture shines through as {hidden:?}"
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn water_colors_what_is_below_it() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let mut shoot = |land: Land| {

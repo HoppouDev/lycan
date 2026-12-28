@@ -3,9 +3,12 @@
 //! This is `lighting.slangh` of the game for a sun and a sky, whose light is the same from all sides.
 //! The light of the game falls off more softly than that of Bevy, and has no π in it.
 
+@if(ENVIRONMENT_MAP && MULTIPLE_LIGHT_PROBES_IN_ARRAY)
+import lycan_render::map::materials::probes::reflection;
 import bevy_pbr::render::{
     mesh_view_bindings::{lights, view},
     pbr_functions::calculate_view,
+    pbr_lighting::{EnvBRDFApprox, F_AB},
     shadows::fetch_directional_shadow,
 };
 
@@ -100,6 +103,12 @@ fn lit(surface: Surface) -> vec3<f32> {
                 * glint(surface.normal, to_sun, to_eye, roughness)
                 * mix(1.0, surface.shade, surface.shine_shade);
         }
+    }
+    // Other cards only have one picture, which is black.
+    @if(ENVIRONMENT_MAP && MULTIPLE_LIGHT_PROBES_IN_ARRAY) {
+        let toward_eye = max(dot(surface.normal, to_eye), 0.0);
+        shine += EnvBRDFApprox(reflected, F_AB(roughness, toward_eye)) * surface.shade
+            * reflection(surface.place.xyz, surface.normal, to_eye, roughness);
     }
     let most = vec3<f32>(surface.brightest);
     return min(min(light, most) * own + shine, most);

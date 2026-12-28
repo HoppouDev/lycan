@@ -17,6 +17,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them and their textures |
 | `material/` | Reads how surfaces look, with a file for each shader of the game that needs values |
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
+| `probe.rs` | Reads the pictures that surfaces reflect, and which of them are in front |
 | `ground/` | Reads the painted ground, and gives it fewer triangles |
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |

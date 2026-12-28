@@ -39,7 +39,8 @@ Crowns of trees and far scenery are below `Land::outside`, which only shows whil
 The map has the light and the colors of the game, which are not those of Bevy.
 `light.wesl` lights each surface, and `grade.wesl` turns the light into colors once `blend_map` in `voxels/map.wesl` adds the frame to the picture of the map.
 That pass also puts the sky where nothing else is, but not behind a map that is cut open.
-Surfaces only reflect the sun, because the reflections in the game are black almost everywhere.
+Surfaces reflect the sun, and the pictures of `probes.rs` where the map has some, which is only near its start.
+`probes.wesl` blends those as the game does, so they carry other numbers than what Bevy means by them.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 

@@ -18,6 +18,7 @@ mod mesh;
 mod model;
 mod names;
 mod pieces;
+mod probe;
 mod resource;
 mod scene;
 mod shape;
@@ -32,5 +33,6 @@ pub use crate::material::{
     Bank, BankLayer, Bumps, Flow, Fur, Fuzz, Kind, Material, Plant, Varied, Water, Wind,
 };
 pub use crate::mesh::{Corners, Mesh};
+pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};

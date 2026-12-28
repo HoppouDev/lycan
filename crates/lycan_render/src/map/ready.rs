@@ -31,6 +31,8 @@ pub struct Ready {
     pub(super) light: Light,
     /// Is the number of the texture of the sky.
     pub(super) sky: Option<usize>,
+    /// Are the pictures that surfaces reflect.
+    pub(super) probes: Vec<lycan_map::Probe>,
 }
 
 /// Is something that stands on the map.
@@ -85,6 +87,7 @@ impl Ready {
             high: vec3(high.x, high.z, -low.y) * METERS,
             light: map.light,
             sky: map.sky,
+            probes: map.probes,
             images: map.textures.into_iter().map(image).collect(),
             shapes: map
                 .shapes

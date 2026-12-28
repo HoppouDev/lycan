@@ -12,6 +12,7 @@ use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, numbers};
 use crate::light::Light;
+use crate::probe::Probe;
 use crate::resource::Resource;
 
 /// Is how many objects before another one are compared with it, because twins share a parent.
@@ -37,6 +38,8 @@ pub(crate) struct Scene {
     pub(crate) light: Light,
     /// Is the material of the sky.
     pub(crate) sky: Option<String>,
+    /// Are all probes with their priorities.
+    pub(crate) probes: Vec<(i64, Probe<String>)>,
 }
 
 impl Scene {

@@ -10,6 +10,7 @@ use super::{Object, Scene};
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, path, transform};
+use crate::probe::Probe;
 use crate::resource::Resource;
 
 /// Are the components that show a model which never moves.
@@ -119,6 +120,7 @@ impl<'a> Walk<'a> {
             self.scene.sky = sky.or(self.scene.sky.take());
         }
         self.scene.light.read(component, place);
+        self.scene.probes.extend(Probe::read(component, place));
         let Some(model) = path(&component["Model"]).filter(|_| SHOWN.contains(&kind)) else {
             return;
         };
