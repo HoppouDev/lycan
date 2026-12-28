@@ -1,26 +1,21 @@
 //! Finds everything that stands on a map, in its scene and the prefabs that the scene uses.
 
-use std::collections::HashMap;
+mod plants;
+mod prefab;
+mod walk;
 
-use glam::{Affine3A, Quat, Vec3};
+use glam::{Affine3A, Vec3};
 use serde_json::Value;
 
+use self::walk::Walk;
+use crate::error::Error;
 use crate::folders::Folders;
+use crate::json::{list, numbers};
 use crate::light::Light;
-use crate::resource::{Error, Reader, Resource, blob};
+use crate::resource::Resource;
 
-/// Are the components that show a model which never moves.
-const SHOWN: [&str; 3] = [
-    "Sandbox.ModelRenderer",
-    "Sandbox.Prop",
-    "Sandbox.Util.WaterDrawer",
-];
-/// Are in the names of models that are no part of the map.
-///
-/// These are helpers of the editor, animals and drops of water.
-const HIDDEN: [&str; 3] = ["models/dev/", "/animals/", "models/fx/"];
-/// Is how deep prefabs can be in each other, which ends those that contain themselves.
-const DEEPEST: usize = 16;
+/// Is how many objects before another one are compared with it, because twins share a parent.
+const MOST_TWINS: usize = 8;
 
 /// Is a model that stands somewhere.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +40,7 @@ pub(crate) struct Scene {
 }
 
 impl Scene {
+    /// Reads the scene of a map, and adds what is broken in it to the problems.
     pub(crate) fn open(
         folders: &Folders,
         map: &str,
@@ -57,224 +53,38 @@ impl Scene {
             bounds: bounds(&json["SceneProperties"]["NavMesh"]),
             ..Scene::default()
         };
-        let mut walk = Walk {
-            folders,
-            prefabs: HashMap::new(),
-            scene: &mut scene,
-            problems,
-        };
-        for object in list(&json["GameObjects"]) {
-            walk.visit(object, Affine3A::IDENTITY, DEEPEST);
-        }
+        let mut walk = Walk::new(folders, &mut scene, problems);
+        walk.visit_all(list(&json["GameObjects"]));
         if file.block("DBLO").is_ok() {
-            match blob(&file).and_then(plants) {
+            match file.blob().and_then(plants::read) {
                 Ok(plants) => scene.objects.extend(plants),
                 Err(e) => problems.push(format!("painted plants: {e}")),
             }
         }
-        // Water is drawn by two components at the same place.
-        let mut objects: Vec<Object> = Vec::with_capacity(scene.objects.len());
-        for object in scene.objects {
-            let last = objects.iter().rev().take(MOST_TWINS);
-            if !last.into_iter().any(|other| *other == object) {
-                objects.push(object);
-            }
-        }
-        scene.objects = objects;
+        scene.objects = without_twins(scene.objects);
         Ok(scene)
     }
 }
 
-/// Is how many objects before another one are compared with it, because twins share a parent.
-const MOST_TWINS: usize = 8;
-
-/// Goes through all objects of a scene.
-struct Walk<'a> {
-    folders: &'a Folders,
-    prefabs: HashMap<String, Option<Value>>,
-    scene: &'a mut Scene,
-    problems: &'a mut Vec<String>,
-}
-
-impl Walk<'_> {
-    fn visit(&mut self, object: &Value, parent: Affine3A, depth: usize) {
-        let Some(depth) = depth.checked_sub(1) else {
-            return;
-        };
-        let instance;
-        let object = match path(&object["__Prefab"]) {
-            None => object,
-            Some(name) => {
-                let Some(mut root) = self.prefab(name) else {
-                    return;
-                };
-                patch(&mut root, &object["__PrefabInstancePatch"]);
-                instance = root;
-                &instance
-            }
-        };
-        if object["Enabled"] == false {
-            return;
-        }
-        let place = parent * transform(object);
-        for component in list(&object["Components"]) {
-            self.add(component, place);
-        }
-        // Children of a prefab can be prefabs too, but plain ones never end up in themselves.
-        for child in list(&object["Children"]) {
-            let depth = depth + usize::from(child["__Prefab"].is_null());
-            self.visit(child, place, depth);
+/// Returns all objects once, because water is drawn by two components at the same place.
+fn without_twins(all: Vec<Object>) -> Vec<Object> {
+    let mut objects: Vec<Object> = Vec::with_capacity(all.len());
+    for object in all {
+        let mut last = objects.iter().rev().take(MOST_TWINS);
+        if !last.any(|other| *other == object) {
+            objects.push(object);
         }
     }
-
-    /// Returns the object that a prefab describes.
-    fn prefab(&mut self, name: &str) -> Option<Value> {
-        if let Some(known) = self.prefabs.get(name) {
-            return known.clone();
-        }
-        let read = || {
-            let path = self.folders.path(name).ok_or(Error::Missing("file"))?;
-            Ok::<_, Error>(Resource::open(&path)?.json()?["RootObject"].take())
-        };
-        let root = match read() {
-            Ok(root) => Some(root),
-            Err(e) => {
-                self.problems.push(format!("{name}: {e}"));
-                None
-            }
-        };
-        self.prefabs.insert(name.to_owned(), root.clone());
-        root
-    }
-
-    fn add(&mut self, component: &Value, place: Affine3A) {
-        let kind = component["__type"].as_str().unwrap_or_default();
-        if component["__enabled"] == false {
-            return;
-        }
-        if kind == "Sandbox.Terrain" {
-            let ground = path(&component["Storage"]).map(|name| (name.to_owned(), place));
-            self.scene.ground = ground.or(self.scene.ground.take());
-        }
-        if kind == "Sandbox.SkyBox2D" {
-            let sky = path(&component["SkyMaterial"]).map(str::to_owned);
-            self.scene.sky = sky.or(self.scene.sky.take());
-        }
-        self.scene.light.read(component, place);
-        let Some(model) = path(&component["Model"]).filter(|_| SHOWN.contains(&kind)) else {
-            return;
-        };
-        let is_hidden = HIDDEN.iter().any(|part| model.contains(part));
-        if !is_hidden && component["RenderType"] != "ShadowsOnly" {
-            self.scene.objects.push(Object {
-                model: model.to_owned(),
-                material: path(&component["MaterialOverride"]).map(str::to_owned),
-                place,
-            });
-        }
-    }
+    objects
 }
 
-/// Changes a prefab as one of its instances says.
-fn patch(root: &mut Value, patch: &Value) {
-    let id = |target: &Value| target["IdValue"].as_str().unwrap_or_default().to_owned();
-    for added in list(&patch["AddedObjects"]) {
-        let container = added["ContainerProperty"].as_str().unwrap_or_default();
-        let parent = find(root, &id(&added["Parent"]));
-        let siblings = parent.and_then(|parent| parent.get_mut(container)?.as_array_mut());
-        if let Some(siblings) = siblings {
-            siblings.push(added["Data"].clone());
-        }
-    }
-    for change in list(&patch["PropertyOverrides"]) {
-        let target = find(root, &id(&change["Target"])).and_then(Value::as_object_mut);
-        if let Some((target, name)) = target.zip(change["Property"].as_str()) {
-            target.insert(name.to_owned(), change["Value"].clone());
-        }
-    }
-    for removed in list(&patch["RemovedObjects"]) {
-        // An object that is off is the same as none, and its parent need not be searched.
-        if let Some(target) = find(root, &id(&removed["Id"])).and_then(Value::as_object_mut) {
-            target.insert("Enabled".to_owned(), Value::from(false));
-            target.insert("__enabled".to_owned(), Value::from(false));
-        }
-    }
-}
-
-/// Returns the object or component with this id.
-fn find<'a>(object: &'a mut Value, id: &str) -> Option<&'a mut Value> {
-    if object["__guid"] == id {
-        return Some(object);
-    }
-    let fields = object.as_object_mut()?.iter_mut();
-    let lists = fields.filter(|(name, _)| matches!(name.as_str(), "Components" | "Children"));
-    let parts = lists.filter_map(|(_, list)| list.as_array_mut()).flatten();
-    parts.into_iter().find_map(|part| find(part, id))
-}
-
-fn list(value: &Value) -> &[Value] {
-    value.as_array().map_or(&[], Vec::as_slice)
-}
-
-/// Returns the name of a file, which older files have without its id.
-fn path(value: &Value) -> Option<&str> {
-    value["Path"].as_str().or(value.as_str())
-}
-
-/// Reads numbers with commas in between.
-pub(crate) fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
-    let numbers = value.as_str()?.split(',');
-    let numbers: Option<Vec<f32>> = numbers.map(|number| number.trim().parse().ok()).collect();
-    numbers?.try_into().ok()
-}
-
-/// Returns a rotation, which is none for numbers that can't be one.
-fn turn(numbers: [f32; 4]) -> Quat {
-    let turn = Quat::from_array(numbers).normalize();
-    if turn.is_finite() {
-        turn
-    } else {
-        Quat::IDENTITY
-    }
-}
-
-fn transform(object: &Value) -> Affine3A {
-    let scale = numbers(&object["Scale"]).map_or(Vec3::ONE, Vec3::from_array);
-    let turn = numbers(&object["Rotation"]).map_or(Quat::IDENTITY, turn);
-    let place = numbers(&object["Position"]).map_or(Vec3::ZERO, Vec3::from_array);
-    Affine3A::from_scale_rotation_translation(scale, turn, place)
-}
-
+/// Returns the corners of the area where one can walk, if the map sets them.
 fn bounds(walkable: &Value) -> Option<[Vec3; 2]> {
     if walkable["CustomBounds"] != true {
         return None;
     }
     let corner = |name: &str| numbers(&walkable["Bounds"][name]).map(Vec3::from_array);
     corner("Mins").zip(corner("Maxs")).map(<[Vec3; 2]>::from)
-}
-
-/// Reads the plants that were painted on the ground, which are no objects of the scene.
-fn plants(blob: &[u8]) -> Result<Vec<Object>, Error> {
-    let mut reader = Reader::new(blob);
-    // The version comes first.
-    reader.u32()?;
-    let mut plants = Vec::new();
-    for _ in 0..reader.u32()? {
-        let model = reader.text()?;
-        for _ in 0..reader.u32()? {
-            let place = Vec3::from_array(reader.f32s()?);
-            let turn = turn(reader.f32s()?);
-            let [scale] = reader.f32s()?;
-            // The last byte is only for the editor.
-            reader.take(1)?;
-            plants.push(Object {
-                model: model.to_owned(),
-                material: None,
-                place: Affine3A::from_scale_rotation_translation(Vec3::splat(scale), turn, place),
-            });
-        }
-    }
-    Ok(plants)
 }
 
 #[cfg(test)]

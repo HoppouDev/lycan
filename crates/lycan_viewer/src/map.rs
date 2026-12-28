@@ -782,7 +782,7 @@ pub(crate) fn rest(
 
 impl Ready {
     fn new(map: lycan_map::Map) -> Self {
-        let copies = map.copies.iter().map(|copy| {
+        let copies = map.placements.iter().map(|copy| {
             let place = Transform {
                 translation: Vec3::from_array(copy.place.to_array()),
                 rotation: Quat::from_array(copy.turn.to_array()),
@@ -813,7 +813,7 @@ impl Ready {
                 .collect(),
             ground: map
                 .ground
-                .filter(|ground| !ground.layers.is_empty())
+                .filter(|ground| !ground.layers().is_empty())
                 .map(Ground::new),
         }
     }
@@ -848,31 +848,32 @@ impl Ground {
 
     fn new(ground: lycan_map::Ground) -> Self {
         // No map has more textures than the shader knows, and others would look like the last one.
-        let layer = |i: usize| ground.layers[i.min(ground.layers.len() - 1)];
+        let layer = |i: usize| ground.layers()[i.min(ground.layers().len() - 1)];
         let layers = std::array::from_fn(layer);
-        let cover = ground.cover.iter().flat_map(|cover| cover.to_le_bytes());
+        let cover = ground.cover().iter().flat_map(|cover| cover.to_le_bytes());
         Ground {
             layers,
             paint: Paint {
                 layers: layers.map(|layer| vec4(layer.repeats, layer.flatness, layer.height, 0.0)),
-                sharpness: ground.sharpness.unwrap_or(-1.0),
+                sharpness: ground.sharpness().unwrap_or(-1.0),
             },
             cover: Image::new(
-                UVec2::splat(ground.side).to_extents(),
+                UVec2::splat(ground.side()).to_extents(),
                 TextureDimension::D2,
                 cover.collect(),
                 TextureFormat::R32Uint,
                 RenderAssetUsages::RENDER_WORLD,
             ),
-            tiles: ground.tiles.into_iter().map(mesh).collect(),
+            tiles: ground.into_tiles().into_iter().map(mesh).collect(),
         }
     }
 }
 
 /// Returns a texture for Bevy, which repeats and stays sharp at flat angles.
 fn image(texture: lycan_map::Texture) -> Image {
-    let [width, height] = texture.size;
-    let format = match texture.format {
+    let pixels = *texture.pixels();
+    let [width, height] = pixels.size;
+    let format = match pixels.format {
         lycan_map::Format::Bc1 => TextureFormat::Bc1RgbaUnormSrgb,
         lycan_map::Format::Bc3 => TextureFormat::Bc3RgbaUnormSrgb,
         lycan_map::Format::Bc4 => TextureFormat::Bc4RUnorm,
@@ -880,14 +881,14 @@ fn image(texture: lycan_map::Texture) -> Image {
         lycan_map::Format::Bc7 => TextureFormat::Bc7RgbaUnormSrgb,
         lycan_map::Format::Rgba8 => TextureFormat::Rgba8UnormSrgb,
     };
-    let format = match texture.content {
+    let format = match pixels.content {
         lycan_map::Content::Colors => format,
         lycan_map::Content::Numbers => format.remove_srgb_suffix(),
     };
     let size = Extent3d {
         width,
         height,
-        depth_or_array_layers: if texture.is_cube { 6 } else { 1 },
+        depth_or_array_layers: pixels.layout.pictures(),
     };
     let mut image = Image::new_uninit(
         size,
@@ -895,10 +896,10 @@ fn image(texture: lycan_map::Texture) -> Image {
         format,
         RenderAssetUsages::RENDER_WORLD,
     );
-    image.data = Some(texture.data);
+    image.data = Some(texture.into_data());
     image.data_order = TextureDataOrder::MipMajor;
-    image.texture_descriptor.mip_level_count = texture.levels;
-    if texture.is_cube {
+    image.texture_descriptor.mip_level_count = pixels.levels;
+    if pixels.layout == lycan_map::Layout::Cube {
         image.texture_view_descriptor = Some(TextureViewDescriptor {
             dimension: Some(TextureViewDimension::Cube),
             ..default()
@@ -920,20 +921,21 @@ fn image(texture: lycan_map::Texture) -> Image {
 
 /// Returns a mesh for Bevy.
 fn mesh(from: lycan_map::Mesh) -> Mesh {
-    let places: Vec<[f32; 3]> = from
+    let (corners, indices) = from.into_parts();
+    let places: Vec<[f32; 3]> = corners
         .positions
         .iter()
         .map(|place| place.to_array())
         .collect();
-    let normals: Vec<[f32; 3]> = from
+    let normals: Vec<[f32; 3]> = corners
         .normals
         .iter()
         .map(|normal| normal.to_array())
         .collect();
-    let uvs: Vec<[f32; 2]> = from.uvs.iter().map(|uv| uv.to_array()).collect();
-    let indices = match from.positions.len() <= usize::from(u16::MAX) {
-        true => Indices::U16(from.indices.iter().map(|index| *index as u16).collect()),
-        false => Indices::U32(from.indices),
+    let uvs: Vec<[f32; 2]> = corners.uvs.iter().map(|uv| uv.to_array()).collect();
+    let indices = match corners.positions.len() <= usize::from(u16::MAX) {
+        true => Indices::U16(indices.iter().map(|index| *index as u16).collect()),
+        false => Indices::U32(indices),
     };
     let mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
@@ -943,10 +945,14 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_indices(indices);
-    if from.colors.is_empty() {
+    if corners.colors.is_empty() {
         return mesh;
     }
-    let colors: Vec<[f32; 4]> = from.colors.iter().map(|color| color.to_array()).collect();
+    let colors: Vec<[f32; 4]> = corners
+        .colors
+        .iter()
+        .map(|color| color.to_array())
+        .collect();
     mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }
 
@@ -991,6 +997,18 @@ pub(crate) mod tests {
             brightest: None,
             kind: lycan_map::Kind::Plain,
         }
+    }
+
+    /// Returns a texture that only has this number.
+    fn pixel(number: [u8; 4]) -> Image {
+        let pixels = lycan_map::Pixels {
+            content: lycan_map::Content::Numbers,
+            layout: lycan_map::Layout::Flat,
+            size: [1, 1],
+            format: lycan_map::Format::Rgba8,
+            levels: 1,
+        };
+        image(lycan_map::Texture::new(pixels, number.to_vec()).unwrap())
     }
 
     /// Returns a round shape with this material.
@@ -1041,16 +1059,8 @@ pub(crate) mod tests {
                     ready.copies.pop();
                     return;
                 }
-                let image = lycan_map::Texture {
-                    content: lycan_map::Content::Numbers,
-                    is_cube: false,
-                    size: [1, 1],
-                    format: lycan_map::Format::Rgba8,
-                    levels: 1,
-                    // This looks straight up.
-                    data: vec![128, 128, 255, 255],
-                };
-                ready.images.push(super::image(image));
+                // This looks straight up.
+                ready.images.push(pixel([128, 128, 255, 255]));
                 ready.materials.push(lycan_map::Material {
                     kind: lycan_map::Kind::Water(Box::new(water::tests::green())),
                     ..surface()
@@ -1071,15 +1081,7 @@ pub(crate) mod tests {
         /// Returns the same map with shapes that are plants, which get this color in the wind.
         pub(crate) fn windy(self, color: [f32; 3]) -> Self {
             self.with(|ready| {
-                let image = lycan_map::Texture {
-                    content: lycan_map::Content::Numbers,
-                    is_cube: false,
-                    size: [1, 1],
-                    format: lycan_map::Format::Rgba8,
-                    levels: 1,
-                    data: vec![255; 4],
-                };
-                ready.images.push(super::image(image));
+                ready.images.push(pixel([255; 4]));
                 ready.materials[0].kind = lycan_map::Kind::Plant(lycan_map::Plant {
                     bottom: [1.0; 3],
                     bottom_power: 1.0,

@@ -1,0 +1,39 @@
+//! Reads the values that the game writes into its JSON.
+
+use glam::{Affine3A, Quat, Vec3};
+use serde_json::Value;
+
+/// Returns the values of a list, or none for anything else.
+pub(crate) fn list(value: &Value) -> &[Value] {
+    value.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// Returns the name of a file, which older files have without its id.
+pub(crate) fn path(value: &Value) -> Option<&str> {
+    value["Path"].as_str().or(value.as_str())
+}
+
+/// Reads numbers with commas in between.
+pub(crate) fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
+    let numbers = value.as_str()?.split(',');
+    let numbers: Option<Vec<f32>> = numbers.map(|number| number.trim().parse().ok()).collect();
+    numbers?.try_into().ok()
+}
+
+/// Returns a rotation, which is none for numbers that can't be one.
+pub(crate) fn turn(numbers: [f32; 4]) -> Quat {
+    let turn = Quat::from_array(numbers).normalize();
+    if turn.is_finite() {
+        turn
+    } else {
+        Quat::IDENTITY
+    }
+}
+
+/// Returns where an object is, compared with the one that it is in.
+pub(crate) fn transform(object: &Value) -> Affine3A {
+    let scale = numbers(&object["Scale"]).map_or(Vec3::ONE, Vec3::from_array);
+    let turn = numbers(&object["Rotation"]).map_or(Quat::IDENTITY, turn);
+    let place = numbers(&object["Position"]).map_or(Vec3::ZERO, Vec3::from_array);
+    Affine3A::from_scale_rotation_translation(scale, turn, place)
+}

@@ -1,0 +1,229 @@
+//! Is a mesh, which can be taken apart and put together.
+
+use glam::{Affine3A, Vec2, Vec3, Vec4};
+
+/// Has the corners of triangles, with the same place in each list for the same one.
+///
+/// Places are in inches with z up, like everything in the game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Corners {
+    /// Are the places of all corners.
+    pub positions: Vec<Vec3>,
+    /// Are the directions away from the surface at each corner.
+    pub normals: Vec<Vec3>,
+    /// Are the places in the texture.
+    pub uvs: Vec<Vec2>,
+    /// Are linear colors that are multiplied with the texture, or nothing.
+    pub colors: Vec<Vec4>,
+}
+
+impl Corners {
+    /// Adds a corner of another mesh, and returns its number.
+    pub(crate) fn push(&mut self, from: &Corners, corner: usize) -> u32 {
+        self.positions.push(from.positions[corner]);
+        self.normals.push(from.normals[corner]);
+        self.uvs.push(from.uvs[corner]);
+        self.colors.extend(from.colors.get(corner));
+        self.positions.len() as u32 - 1
+    }
+
+    /// Adds a corner between two others, and returns its number.
+    pub(crate) fn push_between(&mut self, [from, to]: [usize; 2], share: f32) -> u32 {
+        self.positions
+            .push(self.positions[from].lerp(self.positions[to], share));
+        let normal = self.normals[from].lerp(self.normals[to], share);
+        self.normals.push(normal.normalize_or(self.normals[from]));
+        self.uvs.push(self.uvs[from].lerp(self.uvs[to], share));
+        if !self.colors.is_empty() {
+            self.colors
+                .push(self.colors[from].lerp(self.colors[to], share));
+        }
+        self.positions.len() as u32 - 1
+    }
+
+    /// Returns a mesh with only these corners, all of which have to be there.
+    pub(crate) fn part(&self, indices: impl IntoIterator<Item = u32>) -> Mesh {
+        let mut numbers = vec![u32::MAX; self.positions.len()];
+        let mut part = Mesh::default();
+        for index in indices {
+            let number = &mut numbers[index as usize];
+            if *number == u32::MAX {
+                *number = part.corners.push(self, index as usize);
+            }
+            part.indices.push(*number);
+        }
+        part
+    }
+}
+
+/// Is a list of triangles with one material.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mesh {
+    corners: Corners,
+    /// Has three corners for each triangle, all of which are there.
+    indices: Vec<u32>,
+}
+
+impl Mesh {
+    /// Creates a mesh, whose lists have to fit together.
+    #[cfg(test)]
+    pub(crate) fn new(corners: Corners, indices: Vec<u32>) -> Self {
+        let count = corners.positions.len();
+        assert_eq!([corners.normals.len(), corners.uvs.len()], [count; 2]);
+        assert!([0, count].contains(&corners.colors.len()));
+        assert!(indices.len().is_multiple_of(3));
+        assert!(indices.iter().all(|index| (*index as usize) < count));
+        Mesh { corners, indices }
+    }
+
+    /// Returns all corners.
+    #[must_use]
+    pub fn corners(&self) -> &Corners {
+        &self.corners
+    }
+
+    /// Returns the corners of each triangle, which are counterclockwise from outside.
+    #[must_use]
+    pub fn triangles(&self) -> &[[u32; 3]] {
+        self.indices.as_chunks().0
+    }
+
+    /// Returns all corners, and three numbers of them for each triangle.
+    #[must_use]
+    pub fn into_parts(self) -> (Corners, Vec<u32>) {
+        (self.corners, self.indices)
+    }
+
+    /// Returns how many triangles there are.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.indices.len() / 3
+    }
+
+    /// Returns whether there is nothing to draw.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.indices.is_empty()
+    }
+
+    /// Returns the places of the corners of a triangle.
+    pub(crate) fn places(&self, triangle: &[u32; 3]) -> [Vec3; 3] {
+        triangle.map(|corner| self.corners.positions[corner as usize])
+    }
+
+    /// Adds everything from another mesh.
+    pub(crate) fn append(&mut self, other: &Mesh) {
+        let first = self.corners.positions.len() as u32;
+        self.corners.positions.extend(&other.corners.positions);
+        self.corners.normals.extend(&other.corners.normals);
+        self.corners.uvs.extend(&other.corners.uvs);
+        self.corners.colors.extend(&other.corners.colors);
+        self.indices
+            .extend(other.indices.iter().map(|index| first + index));
+    }
+
+    /// Adds a copy of a corner that faces another way, and returns its number.
+    pub(crate) fn push_facing(&mut self, corner: u32, normal: Vec3) -> u32 {
+        let mut copy = Corners::default();
+        copy.push(&self.corners, corner as usize);
+        copy.normals[0] = normal;
+        self.corners.push(&copy, 0)
+    }
+
+    /// Adds the average of other corners, and returns its number.
+    pub(crate) fn push_average(&mut self, others: &Corners, normal: Vec3) -> u32 {
+        let share = 1.0 / others.positions.len() as f32;
+        let corners = &mut self.corners;
+        corners
+            .positions
+            .push(others.positions.iter().sum::<Vec3>() * share);
+        corners.normals.push(normal);
+        corners.uvs.push(others.uvs.iter().sum::<Vec2>() * share);
+        if !corners.colors.is_empty() {
+            corners
+                .colors
+                .push(others.colors.iter().sum::<Vec4>() * share);
+        }
+        corners.positions.len() as u32 - 1
+    }
+
+    /// Adds a triangle between corners that are there.
+    pub(crate) fn push_triangle(&mut self, triangle: [u32; 3]) {
+        let count = self.corners.positions.len();
+        debug_assert!(triangle.iter().all(|corner| (*corner as usize) < count));
+        self.indices.extend(triangle);
+    }
+
+    /// Returns this mesh at another place.
+    pub(crate) fn turned(&self, place: Affine3A) -> Mesh {
+        let mut mesh = self.clone();
+        let normals = place.matrix3.inverse().transpose();
+        for at in &mut mesh.corners.positions {
+            *at = place.transform_point3(*at);
+        }
+        for normal in &mut mesh.corners.normals {
+            *normal = (normals * *normal).normalize_or(Vec3::Z);
+        }
+        if place.matrix3.determinant() < 0.0 {
+            for corners in mesh.indices.as_chunks_mut::<3>().0 {
+                corners.swap(1, 2);
+            }
+        }
+        mesh
+    }
+
+    /// Moves everything.
+    pub(crate) fn shift(&mut self, by: Vec3) {
+        for place in &mut self.corners.positions {
+            *place += by;
+        }
+    }
+
+    /// Lets the texture repeat this often where it was there once.
+    pub(crate) fn repeat_texture(&mut self, times: Vec2) {
+        for uv in &mut self.corners.uvs {
+            *uv *= times;
+        }
+    }
+
+    /// Removes the colors of all corners.
+    pub(crate) fn remove_colors(&mut self) {
+        self.corners.colors.clear();
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::f32::consts::TAU;
+
+    use super::*;
+
+    /// Returns a round wall without a bottom or a top.
+    pub(crate) fn tube(sides: u32, height: f32, radius: f32) -> Mesh {
+        let mut corners = Corners::default();
+        for i in 0..=sides {
+            let share = i as f32 / sides as f32;
+            // The last corners are where the first ones are, at the other end of the texture.
+            let out = Vec2::from_angle(TAU * (share % 1.0));
+            for z in [0.0, 1.0] {
+                corners.positions.push((out * radius).extend(z * height));
+                corners.normals.push(out.extend(0.0));
+                corners.uvs.push(Vec2::new(share, z));
+            }
+        }
+        let triangles = (0..sides).flat_map(|i| {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|corner| 2 * i + corner);
+            [a, c, d, a, d, b]
+        });
+        Mesh::new(corners, triangles.collect())
+    }
+
+    /// Returns the sum of the sizes of all triangles.
+    pub(crate) fn area_of(mesh: &Mesh) -> f32 {
+        let areas = mesh.triangles().iter().map(|triangle| {
+            let [a, b, c] = mesh.places(triangle);
+            (b - a).cross(c - a).length() / 2.0
+        });
+        areas.sum()
+    }
+}

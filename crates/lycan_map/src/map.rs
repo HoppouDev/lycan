@@ -1,0 +1,214 @@
+//! Reads a whole map.
+
+use std::collections::BTreeMap;
+
+use glam::{Affine3A, Vec3};
+use rayon::prelude::*;
+
+use crate::cut::Area;
+use crate::error::Error;
+use crate::folders::Folders;
+use crate::ground::Ground;
+use crate::light::Light;
+use crate::material::{self, Kind, Material};
+use crate::mesh::Mesh;
+use crate::model;
+use crate::names::Names;
+use crate::pieces::{Group, arrange, thinner};
+use crate::resource::Resource;
+use crate::scene::{Object, Scene};
+use crate::shape::{Placement, Shape};
+use crate::texture::{Content, Layout, Texture};
+
+/// Is how many inches are left over the highest ground, which is enough for a person with a name.
+const HEADROOM: f32 = 140.0;
+
+/// Has everything that stands on a map and never moves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Map {
+    /// Are all different meshes.
+    pub shapes: Vec<Shape>,
+    /// Are the places of all shapes.
+    pub placements: Vec<Placement>,
+    /// Are the materials of the shapes.
+    pub materials: Vec<Material>,
+    /// Are the textures of materials, of the ground and of the sky.
+    pub textures: Vec<Texture>,
+    /// Is the painted ground, if there is one.
+    pub ground: Option<Ground>,
+    /// Is where one can walk, up to a bit over the highest ground.
+    ///
+    /// Shapes are cut at its sides, so that each of them is either inside or outside.
+    pub area: Area,
+    /// Is the light of the map, and what happens to its colors.
+    pub light: Light,
+    /// Is the number of the texture of the sky, which surrounds everything.
+    pub sky: Option<usize>,
+    /// Says what is left out because it is broken or missing.
+    pub problems: Vec<String>,
+}
+
+impl Map {
+    /// Reads the map with this name, or returns nothing when it is not on this computer.
+    ///
+    /// Parts that are broken are left out, and named in [`Map::problems`].
+    ///
+    /// # Errors
+    ///
+    /// Fails when the scene of the map can't be read.
+    pub fn open(name: &str) -> Result<Option<Map>, Error> {
+        match Folders::find(name) {
+            Some(folders) => Map::read(&folders, name).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    fn read(folders: &Folders, name: &str) -> Result<Map, Error> {
+        let mut map = Map::default();
+        let scene = Scene::open(folders, name, &mut map.problems)?;
+        let mut names = Names::default();
+        if let Some((name, place)) = &scene.ground {
+            let ground = map.check(name, Ground::open(folders, name, *place));
+            let mut number = |name: &String, content| Some(names.texture(name, content));
+            map.ground = ground.and_then(|ground| ground.with(&mut number));
+        }
+        map.light = scene.light;
+        if let Some(name) = &scene.sky {
+            let sky = map.check(name, material::sky(folders, name));
+            map.sky = sky.map(|sky| names.texture(&sky, Content::Colors));
+        }
+        map.area = area(scene.bounds, map.ground.as_ref());
+        let parts = map.read_models(folders, &scene.objects, &mut names);
+        let (materials, textures) = names.into_parts();
+        map.materials = materials;
+        map.arrange(parts);
+        map.read_textures(folders, &textures);
+        Ok(map)
+    }
+
+    /// Reads the models of all objects, whose materials get a number.
+    fn read_models(
+        &mut self,
+        folders: &Folders,
+        objects: &[Object],
+        names: &mut Names,
+    ) -> Vec<Part> {
+        let mut models: BTreeMap<_, Vec<Affine3A>> = BTreeMap::new();
+        for object in objects {
+            // Objects with another material are models of their own.
+            let model = (object.model.as_str(), object.material.as_deref());
+            models.entry(model).or_default().push(object.place);
+        }
+        let models: Vec<_> = models.into_iter().collect();
+        let read: Vec<Result<Vec<model::Part>, Error>> = models
+            .par_iter()
+            .map(|((name, _), _)| {
+                let path = folders.path(name).ok_or(Error::Missing("model"))?;
+                model::read(&Resource::open(&path)?)
+            })
+            .collect();
+        let mut parts = Vec::new();
+        for (((name, material), places), read) in models.into_iter().zip(read) {
+            for mut part in self.check(name, read).unwrap_or_default() {
+                let material = material.unwrap_or(&part.material);
+                let paint = names.material(folders, material, &mut self.problems);
+                let Some((material, paint)) = paint else {
+                    continue;
+                };
+                paint.dress(&mut part.mesh);
+                parts.push(Part {
+                    mesh: part.mesh,
+                    material: *material,
+                    places: places.clone(),
+                });
+            }
+        }
+        parts
+    }
+
+    /// Turns the parts of models into shapes, of which as little as possible has to be drawn.
+    fn arrange(&mut self, parts: Vec<Part>) {
+        let arranged: Vec<_> = parts
+            .into_par_iter()
+            .map(|part| {
+                let groups = arrange(&part.mesh, &part.places, &self.area);
+                (groups, part.material)
+            })
+            .collect();
+        for (groups, material) in arranged {
+            for group in groups {
+                self.add(group, material);
+            }
+        }
+    }
+
+    fn add(&mut self, group: Group, material: usize) {
+        self.placements.extend(group.placements(self.shapes.len()));
+        let mesh = group.mesh;
+        let far = match self.materials[material].kind {
+            Kind::Fuzz(_) => thinner(&mesh),
+            _ => Vec::new(),
+        };
+        self.shapes.push(Shape {
+            mesh,
+            material,
+            far,
+        });
+    }
+
+    /// Returns what was read, or takes a note of why it could not be.
+    fn check<T>(&mut self, name: &str, read: Result<T, Error>) -> Option<T> {
+        read.map_err(|e| self.problems.push(format!("{name}: {e}")))
+            .ok()
+    }
+
+    /// Reads all textures, and removes those that are broken from their materials.
+    fn read_textures(&mut self, folders: &Folders, names: &[(String, Content)]) {
+        let read: Vec<_> = names
+            .par_iter()
+            .map(|(name, content)| {
+                let path = folders.path(name).ok_or(Error::Missing("texture"))?;
+                Texture::read(&Resource::open(&path)?, *content)
+            })
+            .collect();
+        let mut numbers = Vec::with_capacity(names.len());
+        for ((name, _), texture) in names.iter().zip(read) {
+            let texture = self.check(name, texture);
+            numbers.push(texture.map(|texture| {
+                self.textures.push(texture);
+                self.textures.len() - 1
+            }));
+        }
+        let sky = self.sky.and_then(|sky| numbers[sky]);
+        self.sky = sky.filter(|sky| self.textures[*sky].pixels().layout == Layout::Cube);
+        for material in &mut self.materials {
+            *material = material.with(&mut |texture, _| numbers[*texture]);
+        }
+        // The ground names its layers by their order, so it needs all of them.
+        let ground = self.ground.take();
+        self.ground = ground.and_then(|ground| ground.with(&mut |texture, _| numbers[*texture]));
+    }
+}
+
+/// Returns the part of a map where people can be.
+fn area(bounds: Option<[Vec3; 2]>, ground: Option<&Ground>) -> Area {
+    let mut area = Area::EVERYWHERE;
+    if let Some([low, high]) = bounds {
+        area.low = low.with_z(f32::NEG_INFINITY);
+        area.high = high.with_z(f32::INFINITY);
+    }
+    let heights = ground.into_iter().flat_map(Ground::tiles);
+    let heights = heights.flat_map(|tile| tile.corners().positions.iter().map(|place| place.z));
+    if let Some(top) = heights.max_by(f32::total_cmp) {
+        area.high.z = top + HEADROOM;
+    }
+    area
+}
+
+/// Is a part of a model with all places where it stands.
+struct Part {
+    mesh: Mesh,
+    /// Is the number of its material.
+    material: usize,
+    places: Vec<Affine3A>,
+}

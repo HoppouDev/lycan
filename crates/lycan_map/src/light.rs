@@ -3,7 +3,7 @@
 use glam::{Affine3A, Vec3, Vec4, Vec4Swizzles};
 use serde_json::Value;
 
-use crate::scene::numbers;
+use crate::json::numbers;
 
 /// Is the light of a map. All colors are linear.
 ///

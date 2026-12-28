@@ -2,7 +2,8 @@
 
 use glam::{Vec2, Vec3, Vec4Swizzles};
 
-use crate::material::Settings;
+use super::settings::Settings;
+use crate::texture::Content;
 
 /// Has the numbers of the textures of water, or their names, and how it looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,9 +87,9 @@ pub struct Flow {
 
 impl Water<String> {
     /// Reads the values of a material, or returns nothing if it lacks a texture.
-    pub(crate) fn read(settings: &Settings) -> Option<Self> {
+    pub(super) fn read(settings: &Settings) -> Option<Self> {
         // The defaults are those of the shader.
-        let float = |name, default| settings.float(name).unwrap_or(default);
+        let float = |name, default| settings.float_or(name, default);
         let color = |name| settings.color(name).unwrap_or(Vec3::ONE);
         let tint = color("Tint");
         let tinted = |name| (color(name) * tint).to_array();
@@ -148,12 +149,16 @@ impl Water<String> {
 
 impl<T> Water<T> {
     /// Replaces all textures, or returns nothing if one of them has no replacement.
-    pub(crate) fn with<U>(self, mut find: impl FnMut(T) -> Option<U>) -> Option<Water<U>> {
-        let [one, other] = self.waves;
+    pub(super) fn with<U>(
+        &self,
+        find: &mut impl FnMut(&T, Content) -> Option<U>,
+    ) -> Option<Water<U>> {
+        let mut find = |texture| find(texture, Content::Numbers);
+        let [one, other] = &self.waves;
         Some(Water {
             waves: [find(one)?, find(other)?],
-            foam: find(self.foam)?,
-            flow: match self.flow {
+            foam: find(&self.foam)?,
+            flow: match &self.flow {
                 Some(flow) => Some(find(flow)?),
                 None => None,
             },

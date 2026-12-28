@@ -8,15 +8,19 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 | File | Job |
 | --- | --- |
+| `map.rs` | Reads a whole map, and says what is missing in it |
+| `names.rs` | Gives materials and textures the numbers by which everything else names them |
+| `shape.rs` | Describes a mesh that stands in many places |
 | `folders.rs` | Finds the workshop item with a map in Steam's folders |
-| `resource/`, `kv3.rs` | Read the container of all compiled files, and the data in models and materials |
+| `resource/`, `kv3.rs`, `json.rs` | Read the container of all compiled files, and the two kinds of data in it |
 | `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
-| `model/`, `material/`, `texture.rs` | Read meshes, how they look, and their textures |
+| `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them and their textures |
+| `material/` | Reads how surfaces look, with a file for each shader of the game that needs values |
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
-| `material/water.rs` | Reads the values of the shader for water |
 | `ground/` | Reads the painted ground, and gives it fewer triangles |
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
-| `cut/` | Cuts meshes at the edge of the area where one can walk |
+| `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
+| `error.rs` | Says why a file can't be used |
 
 ## Rules
 
@@ -24,6 +28,9 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Tests make their own small ones.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
+- The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.
+  Places in files are counted from where they are written, so add `offset_of!` of their field.
+- `Mesh`, `Texture` and `Ground` can't be broken, because only their constructors put them together.
 - The shaders of the game are not run.
   Those that maps use are ported to `render/` of the viewer, and `material/` and `ground/` read their values.
   Each shader is a `Kind`, and what lacks a texture becomes a simpler one.
