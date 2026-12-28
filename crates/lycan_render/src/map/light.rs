@@ -56,12 +56,12 @@ pub(super) fn shine(
     let [sun, sky] = [land.light.sun_color, land.light.sky_color]
         .map(|color| Color::LinearRgba(LinearRgba::from_f32_array_no_alpha(color)));
     for mut light in &mut suns {
-        if light.color != sun {
+        if (light.color, light.illuminance) != (sun, 1.0) {
             (light.color, light.illuminance) = (sun, 1.0);
         }
     }
     for mut light in &mut skies {
-        if light.color != sky {
+        if (light.color, light.brightness) != (sky, 1.0) {
             (light.color, light.brightness) = (sky, 1.0);
         }
     }
