@@ -2,7 +2,7 @@
 
 mod buffer;
 
-use serde_json::Value;
+use heatel::kv3::Value;
 
 use self::buffer::Buffer;
 use crate::error::Error;
@@ -24,9 +24,9 @@ const MOST_DETAILED: u64 = 1;
 pub(crate) fn read(file: &Resource) -> Result<Vec<Part>, Error> {
     // Models with a single form have no masks.
     let data = kv3::read(file.block("DATA")?)?;
-    let masks = data["m_refLODGroupMasks"].as_array();
+    let masks = list(&data, "m_refLODGroupMasks");
     let is_shown = |i: usize| {
-        let mask = masks.and_then(|masks| masks.get(i)?.as_u64());
+        let mask = masks.get(i).and_then(Value::as_u64);
         mask.is_none_or(|mask| mask & MOST_DETAILED != 0)
     };
     let mut parts = Vec::new();
@@ -42,29 +42,34 @@ pub(crate) fn read(file: &Resource) -> Result<Vec<Part>, Error> {
             .iter()
             .map(Buffer::indices)
             .collect::<Result<_, _>>()?;
-        let objects = data["m_sceneObjects"].as_array().into_iter().flatten();
-        for call in
-            objects.flat_map(|object| object["m_drawCalls"].as_array().into_iter().flatten())
-        {
+        let objects = list(&data, "m_sceneObjects").iter();
+        for call in objects.flat_map(|object| list(object, "m_drawCalls")) {
             parts.push(part(call, &vertices, &indices)?);
         }
     }
     Ok(parts)
 }
 
+/// Returns the values of a list in an object, or none for anything else.
+fn list<'a>(object: &'a Value, name: &str) -> &'a [Value] {
+    let list = object.get(name).and_then(Value::as_array);
+    list.unwrap_or_default()
+}
+
+/// Returns a number in an object that counts something.
+fn number(object: &Value, name: &str) -> Option<usize> {
+    usize::try_from(object.get(name)?.as_u64()?).ok()
+}
+
 /// Returns what one command of the game draws.
 fn part(call: &Value, vertices: &[Corners], indices: &[Vec<u32>]) -> Result<Part, Error> {
-    let number = |value: &Value| {
-        value
-            .as_u64()
-            .and_then(|number| usize::try_from(number).ok())
-    };
-    let vertices = number(&call["m_vertexBuffers"][0]["m_hBuffer"]).and_then(|i| vertices.get(i));
-    let indices = number(&call["m_indexBuffer"]["m_hBuffer"]).and_then(|i| indices.get(i));
+    let buffer = |object: Option<&Value>| number(object?, "m_hBuffer");
+    let vertices = buffer(list(call, "m_vertexBuffers").first()).and_then(|i| vertices.get(i));
+    let indices = buffer(call.get("m_indexBuffer")).and_then(|i| indices.get(i));
     let (vertices, indices) = vertices.zip(indices).ok_or(Error::Missing("buffer"))?;
-    let start = number(&call["m_nStartIndex"]).unwrap_or(0);
-    let count = number(&call["m_nIndexCount"]).unwrap_or(0) / 3 * 3;
-    let base = number(&call["m_nBaseVertex"]).unwrap_or(0);
+    let start = number(call, "m_nStartIndex").unwrap_or(0);
+    let count = number(call, "m_nIndexCount").unwrap_or(0) / 3 * 3;
+    let base = number(call, "m_nBaseVertex").unwrap_or(0);
     let indices = start
         .checked_add(count)
         .and_then(|end| indices.get(start..end));
@@ -76,7 +81,8 @@ fn part(call: &Value, vertices: &[Corners], indices: &[Vec<u32>]) -> Result<Part
         }
         corners.push(corner as u32);
     }
-    let material = call["m_material"].as_str().unwrap_or_default().to_owned();
+    let material = call.get("m_material").and_then(Value::as_str);
+    let material = material.unwrap_or_default().to_owned();
     Ok(Part {
         mesh: vertices.part(corners),
         material,

@@ -1,7 +1,6 @@
 //! Reads the container that all compiled files of the game share, which is a list of blocks.
 
 mod bytes;
-mod unpack;
 
 use std::fs;
 use std::mem::offset_of;
@@ -12,7 +11,6 @@ use bytemuck::{Pod, Zeroable};
 use serde_json::Value;
 
 pub(crate) use self::bytes::{Reader, list_at, read_at, slice};
-pub(crate) use self::unpack::unpack;
 use crate::error::Error;
 
 /// Starts every compiled file.

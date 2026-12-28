@@ -48,14 +48,6 @@ impl<'a> Reader<'a> {
         self.take(size_of::<T>()).map(pod_read_unaligned)
     }
 
-    /// Reads text that ends with a zero.
-    pub(crate) fn line(&mut self) -> Result<String, Error> {
-        let length = self.rest.iter().position(|byte| *byte == 0);
-        let text = self.take(length.ok_or(Error::Short)?)?;
-        self.take(1)?;
-        Ok(String::from_utf8_lossy(text).into_owned())
-    }
-
     /// Reads text that starts with its length.
     pub(crate) fn text(&mut self) -> Result<&'a str, Error> {
         let length = self.read::<u32>()? as usize;

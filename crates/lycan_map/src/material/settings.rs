@@ -1,7 +1,7 @@
 //! Reads the settings of a material, whose names are those of the shaders of the game.
 
 use glam::{Vec3, Vec4, Vec4Swizzles};
-use serde_json::Value;
+use heatel::kv3::Value;
 
 use crate::error::Error;
 use crate::folders::Folders;
@@ -20,14 +20,16 @@ impl Settings {
 
     /// Returns the name of the shader without its folder and its ending.
     pub(super) fn shader(&self) -> &str {
-        let path = self.0["m_shaderName"].as_str().unwrap_or_default();
+        let path = self.0.get("m_shaderName").and_then(Value::as_str);
+        let path = path.unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or_default();
         name.split('.').next().unwrap_or_default()
     }
 
     fn find(&self, list: &str, value: &str, name: &str) -> Option<&Value> {
-        let mut settings = self.0[list].as_array()?.iter();
-        Some(&settings.find(|setting| setting["m_name"] == name)?[value])
+        let mut settings = self.0.get(list)?.as_array()?.iter();
+        let is_it = |setting: &&Value| setting.get("m_name").and_then(Value::as_str) == Some(name);
+        settings.find(is_it)?.get(value)
     }
 
     fn number(&self, list: &str, value: &str, name: &str) -> Option<f32> {

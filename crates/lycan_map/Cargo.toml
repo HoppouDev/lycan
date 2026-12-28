@@ -10,12 +10,15 @@ bytemuck.workspace = true
 flate2.workspace = true
 glam.workspace = true
 half.workspace = true
-lz4_flex.workspace = true
+heatel.workspace = true
 meshopt.workspace = true
 rayon.workspace = true
 ruzstd.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+lz4_flex.workspace = true
 
 [lints]
 workspace = true

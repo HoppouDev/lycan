@@ -3131,6 +3131,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "heatel"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b8f7671d1caba1f1df5b827c4fea2bb7ffa6ee95f5369218e6fcc68cf727b4af"
+dependencies = [
+ "crc32fast",
+ "foldhash",
+ "hashbrown 0.16.1",
+ "lz4_flex 0.14.2",
+ "meshoptimizer-rs",
+ "png",
+ "ruzstd",
+ "serde_json",
+ "texture2ddecoder",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4158,7 +4176,8 @@ dependencies = [
  "flate2",
  "glam",
  "half",
- "lz4_flex",
+ "heatel",
+ "lz4_flex 1.0.0",
  "meshopt",
  "rayon",
  "ruzstd",
@@ -4271,6 +4290,12 @@ dependencies = [
 
 [[package]]
 name = "lz4_flex"
+version = "0.14.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
+
+[[package]]
+name = "lz4_flex"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd299669dda1653203f6964918007a601ac97198f71d3db01c6037f32f0c15db"
@@ -4333,6 +4358,15 @@ dependencies = [
  "cc",
  "float-cmp 0.10.0",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "meshoptimizer-rs"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5129e1eb5c99c73171287687c91461acc5036a1fff02c07090cabf2f09e14573"
+dependencies = [
+ "libm",
 ]
 
 [[package]]
@@ -5041,6 +5075,12 @@ dependencies = [
  "parley_emoji",
  "skrifa 0.44.0",
 ]
+
+[[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "percent-encoding"
@@ -6249,6 +6289,15 @@ name = "text-size"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
+
+[[package]]
+name = "texture2ddecoder"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "427ae8ec7f2f0fdd3146b77cfa44bea880caf066f7e55398a8467afe2645c832"
+dependencies = [
+ "paste",
+]
 
 [[package]]
 name = "thiserror"

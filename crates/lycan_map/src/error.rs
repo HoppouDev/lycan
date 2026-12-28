@@ -19,6 +19,9 @@ pub enum Error {
     /// Says that a part has a form that this crate doesn't know.
     #[error("the {0} has an unknown form")]
     Unknown(&'static str),
+    /// Says that data in the file is broken.
+    #[error("the data is invalid: {0}")]
+    Data(#[from] heatel::Error),
     /// Says that text in the file is no valid JSON.
     #[error("the text is invalid")]
     Text(#[from] serde_json::Error),
