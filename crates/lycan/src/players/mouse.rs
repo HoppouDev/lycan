@@ -12,17 +12,17 @@ use crate::objects::Objects;
 pub(super) const LOCAL: &str =
     "package.pom.mouse_fishing!Sandbox.Movement.MousePlayer.localInstance";
 
-/// Reads every player in Mouse Fishing.
-pub(super) fn everyone(sbox: &Process, objects: &Objects) -> Result<Vec<Sample>> {
+/// Reads every player in Mouse Fishing, and the index of their scene.
+pub(super) fn everyone(sbox: &Process, objects: &Objects) -> Result<(Vec<Sample>, Index)> {
     let map = &objects.map;
     let local = find(sbox, map, &format!("[{LOCAL}]"))?;
     if local == Addr::default() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let view = yaw(sbox, map)?;
     let class = sbox.read_ptr(local)?;
     let index = Index::read(sbox, map, &scene())?;
-    read_each(index.all(sbox, class)?, |at| {
+    let samples = read_each(index.all(sbox, class)?, |at| {
         let mouse = objects.read(sbox, at)?;
         let Some(body) = body(
             sbox,
@@ -43,8 +43,10 @@ pub(super) fn everyone(sbox: &Process, objects: &Objects) -> Result<Vec<Sample>>
             is_local,
             position: body.position,
             yaw: if is_local { view } else { model.rotation.yaw() },
+            mouse: Some(mouse),
         }))
-    })
+    })?;
+    Ok((samples, index))
 }
 
 /// Leads to the scene the local player is in, while a game can make another one active for a moment.

@@ -83,7 +83,11 @@ pub(crate) fn read(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Opti
 }
 
 /// Returns the connection that controls each player.
-fn owners(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Vec<Guid>> {
+///
+/// # Errors
+///
+/// Fails when a game update moved a field, or when the game can't be read.
+pub(crate) fn owners(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Vec<Guid>> {
     if let Some(sample) = samples.iter().find(|sample| !sample.network.is_null()) {
         check::<NetworkObject>(sbox, map, sample.network.into())?;
     }

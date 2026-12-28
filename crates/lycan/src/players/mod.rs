@@ -11,8 +11,9 @@ mod sandbox;
 use glam::Vec3;
 use mat::{Addr, Process, Ptr64, Result};
 
+pub(crate) use self::components::Index;
 pub(crate) use self::layout::check_layout;
-use crate::objects::Objects;
+use crate::objects::{Object, Objects};
 use crate::types::network_object::NetworkObject;
 
 /// Holds where a player is and which way they face at one moment.
@@ -32,17 +33,19 @@ pub struct Sample {
     pub yaw: f32,
     /// Leads to the connection of the player, and is null when nobody else can join.
     pub(crate) network: Ptr64<NetworkObject>,
+    /// Leads to everything else about the player, which only Mouse Fishing has.
+    pub(crate) mouse: Option<Object>,
 }
 
-/// Reads the players as they are now, and none while nobody is alive.
+/// Reads the players as they are now, and none while nobody is alive, with the index of their scene.
 ///
 /// # Errors
 ///
 /// Fails while no known game is played, or for good once s&box is gone.
-pub(crate) fn read(sbox: &Process, objects: &Objects) -> Result<Vec<Sample>> {
+pub(crate) fn read(sbox: &Process, objects: &Objects) -> Result<(Vec<Sample>, Index)> {
     match sandbox::everyone(sbox, &objects.map) {
         Err(e) if e.is_fatal() => Err(e),
-        Ok(samples) if !samples.is_empty() => Ok(samples),
+        Ok(found) if !found.0.is_empty() => Ok(found),
         _ => mouse::everyone(sbox, objects),
     }
 }
@@ -76,6 +79,7 @@ pub(crate) mod tests {
             position: Vec3::new(1.0, 2.0, 3.0),
             yaw: -90.0,
             network: Ptr64::new(0),
+            mouse: None,
         }
     }
 }

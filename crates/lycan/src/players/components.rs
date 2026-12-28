@@ -8,8 +8,8 @@ use crate::types::hash_set::{HashSet, HashSetEntry, HashSetEx};
 use crate::types::runtime_type::RuntimeType;
 
 /// Has what the index of a scene knew about each class at one moment.
-#[derive(Debug)]
-pub(super) struct Index {
+#[derive(Debug, Default)]
+pub(crate) struct Index {
     /// Has each class by what its objects start with.
     classes: Vec<(Addr, DictionaryEntry)>,
 }
@@ -41,7 +41,7 @@ impl Index {
     }
 
     /// Returns where the live components of `class` are.
-    pub(super) fn all(&self, sbox: &Process, class: Addr) -> Result<Vec<Addr>> {
+    pub(crate) fn all(&self, sbox: &Process, class: Addr) -> Result<Vec<Addr>> {
         let Some(entry) = self.entry(class) else {
             return Ok(Vec::new());
         };

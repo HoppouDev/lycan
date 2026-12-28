@@ -2,15 +2,20 @@
 //!
 //! Each group of channels has a file, and one that can't be read leaves the others alone.
 
+mod moves;
 mod server;
+mod stored;
 
 use lycan_recording::change::Channel;
-use mat::Process;
+use mat::{Addr, Process, Ptr64};
 
 use crate::error::{Error, Result};
-use crate::objects::Objects;
-use crate::players::Sample;
+use crate::game::find;
+use crate::objects::{Object, Objects};
+use crate::players::{Index, Sample};
+use crate::server::owners;
 use crate::session::INTERVAL;
+use crate::types::guid::Guid;
 
 /// Is how often in a row a group has to fail until it counts as broken.
 ///
@@ -19,11 +24,24 @@ const FAILURES: u32 = 20;
 /// Counts the looks in a second, which is often enough for what rarely changes.
 const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 
-const GROUPS: [Group; 1] = [Group {
-    name: "the server",
-    every: SECOND,
-    read: server::read,
-}];
+/// Has the server first, because the others are only in Mouse Fishing.
+const GROUPS: [Group; 3] = [
+    Group {
+        name: "the server",
+        every: SECOND,
+        read: server::read,
+    },
+    Group {
+        name: "how people move",
+        every: 1,
+        read: moves::read,
+    },
+    Group {
+        name: "swings and dandelions",
+        every: 1,
+        read: moves::carried,
+    },
+];
 
 /// Reads channels that belong together.
 struct Group {
@@ -39,7 +57,43 @@ struct Group {
 pub(crate) struct Look<'a> {
     pub(crate) sbox: &'a Process,
     pub(crate) objects: &'a Objects,
+    pub(crate) index: &'a Index,
     pub(crate) samples: &'a [Sample],
+}
+
+impl Look<'_> {
+    /// Reads the object at an address.
+    fn read(&self, at: impl Into<Addr>) -> Result<Object> {
+        Ok(self.objects.read(self.sbox, at)?)
+    }
+
+    /// Reads the object that a field leads to.
+    fn follow(&self, object: &Object, field: &str) -> Result<Object> {
+        self.read(object.get::<Ptr64>(field)?)
+    }
+
+    /// Returns where the live components of a class are.
+    fn components(&self, class: &str) -> Result<Vec<Addr>> {
+        let class = find(self.sbox, &self.objects.map, class)?;
+        Ok(self.index.all(self.sbox, class)?)
+    }
+
+    /// Returns the player that a connection controls.
+    fn owned_by(&self, connection: Guid) -> Result<Option<usize>> {
+        let owners = owners(self.sbox, &self.objects.map, self.samples)?;
+        Ok(owners.iter().position(|owner| *owner == connection))
+    }
+
+    /// Reads every player in Mouse Fishing, and only fails after all of them had their turn.
+    fn each(&self, mut read: impl FnMut(usize, &Object) -> Result<()>) -> Result<()> {
+        let mut result = Ok(());
+        for (player, sample) in self.samples.iter().enumerate() {
+            if let Some(mouse) = &sample.mouse {
+                result = read(player, mouse).and(result);
+            }
+        }
+        result
+    }
 }
 
 /// Has what was found in one look.
@@ -84,6 +138,12 @@ impl From<u32> for Word {
     }
 }
 
+impl From<bool> for Word {
+    fn from(is_so: bool) -> Self {
+        Word::Number(is_so.into())
+    }
+}
+
 impl From<i32> for Word {
     /// Keeps the bits, so that a reader gets the sign back.
     fn from(number: i32) -> Self {
@@ -109,7 +169,9 @@ impl Watch {
     /// Reads the groups whose turn it is.
     pub(crate) fn read(&mut self, look: &Look) -> Facts {
         let mut facts = Facts::default();
-        for (group, failures) in GROUPS.iter().zip(&mut self.failures) {
+        let is_mouse = look.samples.iter().any(|sample| sample.mouse.is_some());
+        let count = if is_mouse { GROUPS.len() } else { 1 };
+        for (group, failures) in GROUPS.iter().zip(&mut self.failures).take(count) {
             if self.looks.is_multiple_of(group.every)
                 && let Some(e) = failures.count((group.read)(look, &mut facts))
             {
@@ -164,6 +226,17 @@ mod tests {
             Channel::Joined,
             Channel::ServerName,
             Channel::PlayerLimit,
+            Channel::Ground,
+            Channel::Input,
+            Channel::ClimbInput,
+            Channel::Slide,
+            Channel::Swim,
+            Channel::Scramble,
+            Channel::Ride,
+            Channel::Push,
+            Channel::Swing,
+            Channel::Dandelion,
+            Channel::Ragdoll,
         ];
         for channel in always {
             assert!(found.contains(&channel), "{channel:?} is missing");

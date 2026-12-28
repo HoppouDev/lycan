@@ -13,12 +13,12 @@ pub(super) const PLAYER: &str = "package.facepunch.sandbox!Player";
 /// Leads to the active scene, also while the player is dead.
 pub(super) const SCENE: &str = "Sandbox.Engine!Sandbox.Engine.GlobalContext.Game.ActiveScene";
 
-/// Reads every player in the sandbox gamemode.
-pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
+/// Reads every player in the sandbox gamemode, and the index of their scene.
+pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<(Vec<Sample>, Index)> {
     let class = find(sbox, map, PLAYER)?;
     let local = find(sbox, map, &format!("[{PLAYER}.LocalPlayer]"))?;
     let index = Index::read(sbox, map, SCENE)?;
-    read_each(index.all(sbox, class)?, |at| {
+    let samples = read_each(index.all(sbox, class)?, |at| {
         let player: Player = sbox.read(at)?;
         if Addr::from(player.component.class) != class {
             return Ok(None);
@@ -31,6 +31,8 @@ pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
             is_local: at == local,
             position: body.position,
             yaw: body.controller.eye_transform.rotation.yaw(),
+            mouse: None,
         }))
-    })
+    })?;
+    Ok((samples, index))
 }

@@ -33,6 +33,7 @@ struct Class {
 /// Holds an object as it was at one moment.
 #[derive(Debug)]
 pub(crate) struct Object {
+    at: Addr,
     class: Rc<Class>,
     bytes: Vec<u8>,
 }
@@ -66,7 +67,7 @@ impl Objects {
         // The game can put something else there between the two reads.
         let found = bytes.first_chunk().map(|start| u64::from_le_bytes(*start));
         match found.map(|start| start & UNMARKED) == Some(start) {
-            true => Ok(Object { class, bytes }),
+            true => Ok(Object { at, class, bytes }),
             false => Err(Error::NoObject(format!("the object at {at} was moved"))),
         }
     }
@@ -91,6 +92,11 @@ impl Class {
 }
 
 impl Object {
+    /// Returns where the object was, which only holds until the garbage collector moves it.
+    pub(crate) fn at(&self) -> Addr {
+        self.at
+    }
+
     /// Returns the field that has this name in the game's code.
     ///
     /// # Errors
@@ -102,6 +108,15 @@ impl Object {
         bytes
             .map(pod_read_unaligned)
             .ok_or_else(|| Error::NoObject(format!("no field {field}")))
+    }
+
+    /// Returns the `bool` that has this name in the game's code.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the class has no such field.
+    pub(crate) fn is(&self, field: &str) -> Result<bool> {
+        Ok(self.get::<u8>(field)? != 0)
     }
 }
 
@@ -121,6 +136,7 @@ mod tests {
             3.5f32.to_bits(),
         ];
         let object = Object {
+            at: Addr::default(),
             class: Rc::new(Class {
                 fields: fields.map(|(name, at)| (name.to_owned(), at)).into(),
                 size: size_of_val(&numbers),
@@ -128,6 +144,7 @@ mod tests {
             bytes: numbers.iter().flat_map(|n: &u32| n.to_le_bytes()).collect(),
         };
         assert_eq!(object.get::<i32>("Stage").unwrap(), 4);
+        assert!(object.is("Stage").unwrap());
         assert_eq!(object.get::<[f32; 3]>("Place.X").unwrap(), [1.5, 2.5, 3.5]);
         let error = object.get::<i32>("Bait").unwrap_err();
         assert_eq!(error.to_string(), "no field Bait");

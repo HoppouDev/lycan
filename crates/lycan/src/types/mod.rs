@@ -5,6 +5,7 @@
 
 #![expect(dead_code, reason = "only some of the fields are read")]
 
+pub(crate) mod animation;
 pub(crate) mod component;
 pub(crate) mod connection_info;
 pub(crate) mod dictionary;

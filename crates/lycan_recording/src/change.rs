@@ -17,6 +17,7 @@ const WORLD: i32 = -2;
 /// Tells what a [`Change`] is about.
 ///
 /// The value has up to three numbers, and those that are not described here are 0.
+/// A number that can be negative is an `i32`.
 /// Old recordings have these numbers, so none may change or get another meaning.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, CheckedBitPattern)]
@@ -29,6 +30,30 @@ pub enum Channel {
     ServerName = 3,
     /// Has how many people fit on the server.
     PlayerLimit = 4,
+    /// Has 1 for standing on something, and 0 in the air.
+    Ground = 5,
+    /// Has where the player wants to go, and how much of their speed they want in percent.
+    ///
+    /// The direction is in whole degrees from above -180 to 180, with 0 along +x and 90 along +y.
+    Input = 6,
+    /// Has where somebody who climbs wants to go, first right and then up, both in percent from -100 to 100.
+    ClimbInput = 7,
+    /// Has 1 for sliding.
+    Slide = 8,
+    /// Has 1 for swimming.
+    Swim = 9,
+    /// Has 1 for scrambling up a wall.
+    Scramble = 10,
+    /// Has 1 for standing on an animal or 2 for climbing it, and then the line of its name in `texts.txt`.
+    Ride = 11,
+    /// Has 1 for pushing something.
+    Push = 12,
+    /// Has 1 for being on a swing.
+    Swing = 13,
+    /// Has 1 for flying with a dandelion.
+    Dandelion = 14,
+    /// Has 1 for lying around as a ragdoll.
+    Ragdoll = 15,
 }
 
 /// Holds what is different from now on.

@@ -8,7 +8,7 @@ use crate::error::Result;
 use crate::facts::{Facts, Look, Watch};
 use crate::game::GAME;
 use crate::objects::Objects;
-use crate::players::{self, Sample};
+use crate::players::{self, Index, Sample};
 use crate::server::{self, Server};
 
 /// Is the time between two looks at the players.
@@ -39,6 +39,8 @@ pub enum State {
 pub struct Session {
     sbox: Process,
     objects: Objects,
+    /// Belongs to the players that were read last.
+    index: Index,
     watch: Watch,
     checks_left: u32,
 }
@@ -54,6 +56,7 @@ impl Session {
             sbox: Process::find(GAME)?,
             // Nobody is found with an empty map, and that gets a real one.
             objects: Objects::default(),
+            index: Index::default(),
             watch: Watch::default(),
             checks_left: CHECKS,
         })
@@ -68,11 +71,12 @@ impl Session {
         if !self.sbox.is_running() {
             return Ok(State::Closed);
         }
-        let mut samples = match players::read(&self.sbox, &self.objects) {
+        let (mut samples, index) = match players::read(&self.sbox, &self.objects) {
             Err(e @ mat::Error::Denied { .. }) => return Err(e.into()),
             Err(e) if e.is_fatal() => return Ok(State::Closed),
             found => found.unwrap_or_default(),
         };
+        self.index = index;
         if samples.is_empty() {
             // Rejoining leaves old copies of a game loaded, and each new map picks one at random.
             if let Ok(map) = self.sbox.map() {
@@ -110,6 +114,7 @@ impl Session {
         self.watch.read(&Look {
             sbox: &self.sbox,
             objects: &self.objects,
+            index: &self.index,
             samples,
         })
     }
