@@ -10,8 +10,7 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan_recording::{Captures, MapId, Recording};
-
-use lycan_volume::{Area, Build, Choice, Grid, SCALE, SIDE, Tree, Voxels};
+use lycan_volume::{Area, Build, Choice, Grid, SCALE, Tree, Voxels};
 
 use crate::live::{self, Ticket};
 use crate::recording::{MapChoice, Opened};
@@ -57,11 +56,19 @@ pub(crate) struct Built {
 }
 
 impl Built {
-    /// Returns what a camera needs to know about the voxels.
+    /// Returns the levels that get the first and the last color.
     ///
     /// In 2D, colors stand for the time in whole columns.
+    pub(crate) fn ends(&self, is_flat: bool) -> [f32; 2] {
+        match is_flat {
+            true => self.build.columns,
+            false => self.build.voxels,
+        }
+    }
+
+    /// Returns what a camera needs to know about the voxels.
     pub(crate) fn rays(&self, is_flat: bool) -> Rays {
-        let [cold, hot] = self.build.ends(is_flat);
+        let [cold, hot] = self.ends(is_flat);
         Rays {
             low: self.grid.low,
             voxel: self.grid.voxel,
@@ -77,9 +84,8 @@ impl Built {
 
     /// Returns the middle of each brick in meters.
     pub(crate) fn places(&self) -> impl Iterator<Item = Vec3> {
-        let brick = self.grid.voxel * SIDE as f32;
-        let places = self.tree.places.iter();
-        places.map(move |place| self.grid.low + (place.as_vec3() + 0.5) * brick)
+        let places = self.tree.places().iter();
+        places.map(|place| self.grid.middle(*place))
     }
 }
 
@@ -293,7 +299,7 @@ fn build(
         let mut locked = voxels.write().unwrap_or_else(PoisonError::into_inner);
         let build = locked.build(&order.choice, order.reach);
         textures.update(&locked, &build.changed, queue);
-        let (grid, bricks, tree) = (locked.grid, locked.bricks, Arc::clone(&locked.tree));
+        let (grid, bricks, tree) = (*locked.grid(), locked.bricks(), Arc::clone(locked.tree()));
         drop(locked);
         let built = Built {
             textures: textures.clone(),

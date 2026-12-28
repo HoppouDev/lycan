@@ -9,10 +9,11 @@ use lycan_recording::{MapId, Recording};
 use rayon::prelude::*;
 
 use crate::area::Area;
+use crate::grid::Grid;
 use crate::jumps::pack;
 use crate::smooth::{BORDERED, Smoother, Weights, step};
-use crate::stays::{Choice, Grid, Stays};
-use crate::tree::{CUBE, SIDE, Tree, neighbors, place};
+use crate::stays::{Choice, Stays};
+use crate::tree::{CUBE, NEIGHBORS, SIDE, Tree, neighbors, place};
 
 /// Is the least time that voxels can tell apart, in seconds for a cubic meter.
 const LEAST: f32 = 1.0 / 128.0;
@@ -35,35 +36,40 @@ pub const CORNERS: usize = 2;
 ///
 /// `density` is in seconds for a cubic meter. Someone who stands still would outshine all ways on
 /// a plain scale.
+#[must_use]
 pub fn level(density: f32) -> f32 {
     ((density / LEAST).log2() / DOUBLINGS).clamp(0.0, 1.0)
 }
 
 /// Returns the seconds for a cubic meter that a level stands for.
+#[must_use]
 pub fn density(level: f32) -> f32 {
     LEAST * (level * DOUBLINGS).exp2()
 }
+
+/// Is how many voxels apart [`Voxels::hit`] looks, which misses nothing that is as wide as one.
+const HIT_STEP: f32 = 0.7;
 
 /// Has the voxels of a recording at one level of detail.
 #[derive(Debug)]
 pub struct Voxels {
     /// Says where voxels are.
-    pub grid: Grid,
+    grid: Grid,
     /// Has the bricks with voxels.
-    pub tree: Arc<Tree>,
+    tree: Arc<Tree>,
     stays: Stays,
     /// Has the seconds in each voxel of each brick.
     seconds: Vec<[f32; CUBE]>,
     /// Is how many bricks the textures have on each axis.
-    pub bricks: UVec3,
+    bricks: UVec3,
     /// Has the level of each voxel, in bricks with a border.
-    pub levels: Vec<f16>,
+    levels: Vec<f16>,
     /// Has the highest level in each brick with its border, from 0 to 255.
     highest: Vec<u8>,
     /// Tells the shader where bricks are.
-    pub nodes: Vec<u32>,
+    nodes: Vec<u32>,
     /// Has the level around the corners of each brick, which gives voxels a color.
-    pub corners: Vec<f16>,
+    corners: Vec<f16>,
     /// Is the reach of the smoothing, or missing before the first build.
     reach: Option<usize>,
 }
@@ -73,22 +79,12 @@ pub struct Voxels {
 pub struct Build {
     /// Has the numbers of the bricks whose levels changed, in order.
     pub changed: Vec<usize>,
-    /// Are the levels that get the first and the last color.
-    voxels: [f32; 2],
-    /// Are the same for the time in a column, in seconds for a square meter.
-    columns: [f32; 2],
+    /// Are the levels that get the first and the last color in 3D.
+    pub voxels: [f32; 2],
+    /// Are the same in 2D, for the time in a column in seconds for a square meter.
+    pub columns: [f32; 2],
     /// Is how many voxels apart a ray through fog has to look.
     pub step: f32,
-}
-
-impl Build {
-    /// Returns the levels that get the first and the last color, in 2D or 3D.
-    pub fn ends(&self, is_flat: bool) -> [f32; 2] {
-        match is_flat {
-            true => self.columns,
-            false => self.voxels,
-        }
-    }
 }
 
 /// Is what a build knows about a brick.
@@ -104,6 +100,7 @@ impl Voxels {
         let grid = Grid::new(area, voxel);
         let (tree, stays) = Stays::find(recording, map, area, &grid);
         let count = tree.places.len();
+        let nodes = vec![0; tree.nodes.len()];
         // A cube of bricks fits every graphics card and wastes little.
         let side = (count as f32).cbrt().ceil().max(1.0) as u32;
         let layers = count.div_ceil((side * side) as usize).max(1) as u32;
@@ -117,10 +114,46 @@ impl Voxels {
             bricks,
             levels: vec![f16::ZERO; size(BORDERED)],
             highest: vec![0; size(1)],
-            nodes: Vec::new(),
+            nodes,
             corners: vec![f16::ZERO; size(CORNERS)],
             reach: None,
         }
+    }
+
+    /// Returns where the voxels are.
+    #[must_use]
+    pub fn grid(&self) -> &Grid {
+        &self.grid
+    }
+
+    /// Returns the bricks that have voxels.
+    #[must_use]
+    pub fn tree(&self) -> &Arc<Tree> {
+        &self.tree
+    }
+
+    /// Returns how many bricks the textures have on each axis.
+    #[must_use]
+    pub fn bricks(&self) -> UVec3 {
+        self.bricks
+    }
+
+    /// Returns the level of each voxel, in bricks with a border.
+    #[must_use]
+    pub fn levels(&self) -> &[f16] {
+        &self.levels
+    }
+
+    /// Returns the level around the corners of each brick, which gives voxels a color.
+    #[must_use]
+    pub fn corners(&self) -> &[f16] {
+        &self.corners
+    }
+
+    /// Returns the numbers that tell the shader where bricks are, whose count never changes.
+    #[must_use]
+    pub fn nodes(&self) -> &[u32] {
+        &self.nodes
     }
 
     /// Counts the chosen stays, and lets their time spread over `reach` voxels in each direction.
@@ -149,7 +182,7 @@ impl Voxels {
         let changed = self.smooth(&sums, &Weights::new(reach));
         self.nodes = pack(&self.tree, self.bricks, &self.highest);
         self.color(&sums);
-        let side = self.grid.voxel * SIDE as f32;
+        let side = self.grid.brick();
         let bricks = sums.iter().map(|sum| sum.seconds / side.powi(3));
         let columns = self.columns(&sums).into_iter();
         Build {
@@ -174,7 +207,7 @@ impl Voxels {
                 let mut changed = Vec::new();
                 let numbers = layer * in_layer..sums.len().min((layer + 1) * in_layer);
                 for number in numbers {
-                    let mut around = [None; 27];
+                    let mut around = [None; NEIGHBORS];
                     let mut is_reached = false;
                     for (brick, by) in around.iter_mut().zip(neighbors()) {
                         let Some(other) = tree.find(tree.places[number] + by) else {
@@ -209,7 +242,7 @@ impl Voxels {
     /// Writes the level at the corners of each brick, as the average of the bricks that meet there.
     fn color(&mut self, sums: &[Sum]) {
         let tree = &self.tree;
-        let volume = (self.grid.voxel * SIDE as f32).powi(3);
+        let volume = self.grid.brick().powi(3);
         let [width, height] = [self.bricks.x, self.bricks.y].map(|side| side as usize);
         let corners: Vec<[f32; CORNERS.pow(3)]> = (0..sums.len())
             .into_par_iter()
@@ -252,12 +285,13 @@ impl Voxels {
     }
 
     /// Returns how far away a ray first meets a level, in meters.
+    #[must_use]
     pub fn hit(&self, origin: Vec3, direction: Vec3, level: f32) -> Option<f32> {
-        let size = (self.grid.blocks * (SIDE * SIDE) as u32).as_vec3() * self.grid.voxel;
-        let walls = [self.grid.low, self.grid.low + size].map(|wall| (wall - origin) / direction);
+        let walls = [self.grid.low, self.grid.low + self.grid.size()]
+            .map(|wall| (wall - origin) / direction);
         let start = walls[0].min(walls[1]).max_element().max(0.0);
         let end = walls[0].max(walls[1]).min_element();
-        let step = self.grid.voxel * 0.7;
+        let step = self.grid.voxel * HIT_STEP;
         let steps =
             (0..((end - start) / step).max(0.0) as u32).map(|index| start + index as f32 * step);
         steps
@@ -266,10 +300,9 @@ impl Voxels {
     }
 
     /// Returns the level around a place in meters.
+    #[must_use]
     pub fn level(&self, place: Vec3) -> f32 {
-        let voxel = ((place - self.grid.low) / self.grid.voxel)
-            .floor()
-            .as_ivec3();
+        let voxel = self.grid.voxel(place);
         let Some(number) = self.tree.find(voxel >> SIDE.ilog2()) else {
             return 0.0;
         };

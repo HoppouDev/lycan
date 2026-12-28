@@ -95,7 +95,7 @@ pub(super) fn show_legend(
         show.set_hottest("".into());
         return;
     }
-    let [cold, hot] = built.build.ends(pilot.is_flat);
+    let [cold, hot] = built.ends(pilot.is_flat);
     // Without any voxels, the colors stand for nothing.
     if cold <= 0.0 {
         show.set_coldest("No voxels for this choice".into());

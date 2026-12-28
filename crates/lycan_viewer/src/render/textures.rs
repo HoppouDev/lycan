@@ -40,7 +40,7 @@ impl Textures {
     /// Creates empty textures for voxels.
     pub(crate) fn new(voxels: &Voxels, device: &RenderDevice) -> Self {
         let texture = |label, side: usize| {
-            let size = voxels.bricks * side as u32;
+            let size = voxels.bricks() * side as u32;
             device.create_texture(&TextureDescriptor {
                 label: Some(label),
                 size: Extent3d {
@@ -61,7 +61,7 @@ impl Textures {
         Textures {
             nodes: device.create_buffer(&BufferDescriptor {
                 label: Some("voxel nodes"),
-                size: size_of_val(&voxels.tree.nodes[..]) as u64,
+                size: size_of_val(voxels.nodes()) as u64,
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -76,17 +76,17 @@ impl Textures {
     /// Uploads these bricks, whose numbers are in order, and all colors and nodes.
     pub(crate) fn update(&mut self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
         self.build += 1;
-        queue.write_buffer(&self.nodes, 0, cast_slice(&voxels.nodes));
-        let row = voxels.bricks.x as usize;
+        queue.write_buffer(&self.nodes, 0, cast_slice(voxels.nodes()));
+        let row = voxels.bricks().x as usize;
         let mut waiting = 0;
         for bricks in changed.chunk_by(|a, b| a / row == b / row && b - a <= NEAR) {
             let count = bricks[bricks.len() - 1] - bricks[0] + 1;
             write(
                 queue,
                 &self.levels_texture,
-                voxels.bricks,
-                &voxels.levels,
-                place(bricks[0], voxels.bricks).as_uvec3(),
+                voxels.bricks(),
+                voxels.levels(),
+                place(bricks[0], voxels.bricks()).as_uvec3(),
                 UVec3::new(count as u32, 1, 1),
             );
             waiting += count;
@@ -98,10 +98,10 @@ impl Textures {
         write(
             queue,
             &self.corners_texture,
-            voxels.bricks,
-            &voxels.corners,
+            voxels.bricks(),
+            voxels.corners(),
             UVec3::ZERO,
-            voxels.bricks,
+            voxels.bricks(),
         );
     }
 }

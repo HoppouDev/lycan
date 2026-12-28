@@ -1,15 +1,15 @@
 //! Tells who was in which voxel, when and for how long.
 
-use std::collections::HashMap;
 use std::ops::Range;
 use std::time::Duration;
 
-use glam::{IVec3, UVec3, Vec3};
+use glam::{IVec3, UVec3};
 use lycan_recording::steps::{Piece, parts, steps};
 use lycan_recording::{MapId, Moment, PlayerId, Recording};
 use rayon::prelude::*;
 
 use crate::area::Area;
+use crate::grid::Grid;
 use crate::tree::{CUBE, SIDE, Tree, index};
 
 /// Is the time after which a stay is split.
@@ -20,36 +20,6 @@ const LONGEST: Duration = Duration::from_secs(5);
 const UNIT: Duration = Duration::from_micros(100);
 /// Is how many of them make a second.
 const UNITS: f32 = 10_000.0;
-
-/// Says how to divide a part of the world into voxels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Grid {
-    /// Is the lowest corner in meters.
-    pub low: Vec3,
-    /// Is the side of a voxel in meters.
-    pub voxel: f32,
-    /// Is how many blocks there are on each axis.
-    pub blocks: UVec3,
-}
-
-impl Grid {
-    /// Creates a grid that covers an area, with room for the neighbors of its bricks.
-    pub(crate) fn new(area: &Area, voxel: f32) -> Self {
-        let brick = voxel * SIDE as f32;
-        let low = area.low.as_vec3() - brick;
-        let size = area.high.as_vec3() + brick - low;
-        Grid {
-            low,
-            voxel,
-            blocks: (size / (brick * SIDE as f32)).ceil().as_uvec3(),
-        }
-    }
-
-    /// Returns the voxel around a place in meters, counted from the lowest corner.
-    fn voxel(&self, place: Vec3) -> IVec3 {
-        ((place - self.low) / self.voxel).floor().as_ivec3()
-    }
-}
 
 /// Is an uninterrupted time of a person in a voxel.
 #[derive(Clone, Copy, Debug)]
@@ -147,29 +117,61 @@ fn pieces_inside(
     });
 }
 
-/// Returns the lowest and the highest voxel with any time in it, for each brick that has some.
-fn visited(recording: &Recording, map: MapId, area: &Area, grid: &Grid) -> Vec<[IVec3; 2]> {
-    let add = |bricks: &mut HashMap<IVec3, [IVec3; 2]>, [low, high]: [IVec3; 2]| {
-        let visited = bricks.entry(low >> SIDE.ilog2()).or_insert([low, high]);
-        *visited = [visited[0].min(low), visited[1].max(high)];
-    };
-    let bricks = parts(recording)
+/// Is the lowest and the highest voxel in a brick with any time in it.
+type Visited = [IVec3; 2];
+
+/// Returns the brick that a voxel is in.
+fn brick_of(voxel: IVec3) -> IVec3 {
+    voxel >> SIDE.ilog2()
+}
+
+fn widen(all: &mut Visited, [low, high]: Visited) {
+    *all = [all[0].min(low), all[1].max(high)];
+}
+
+/// Returns which voxels have any time in them, for each brick that has some.
+fn visited(recording: &Recording, map: MapId, area: &Area, grid: &Grid) -> Vec<Visited> {
+    let mut visits: Vec<Visited> = parts(recording)
         .into_par_iter()
-        .map(|part| {
-            let mut bricks = HashMap::default();
-            pieces_inside(recording, map, part, area, grid.voxel, |_, piece| {
-                if let Some(piece) = piece {
-                    add(&mut bricks, [grid.voxel(piece.middle); 2]);
-                }
-            });
-            bricks
-        })
-        .reduce(HashMap::default, |mut all, part| {
-            part.into_values()
-                .for_each(|visited| add(&mut all, visited));
-            all
-        });
-    bricks.into_values().collect()
+        .flat_map_iter(|part| part_visits(recording, map, part, area, grid))
+        .collect();
+    let brick = |visited: &Visited| brick_of(visited[0]);
+    visits.par_sort_unstable_by_key(|visited| brick(visited).to_array());
+    // Sorting is faster than a map of bricks, because it runs in parallel.
+    let bricks = visits.chunk_by(|a, b| brick(a) == brick(b));
+    let merged = bricks.map(|visits| {
+        let mut all = visits[0];
+        for visited in visits {
+            widen(&mut all, *visited);
+        }
+        all
+    });
+    merged.collect()
+}
+
+/// Returns which voxels someone was in, each time that they came into a brick.
+fn part_visits(
+    recording: &Recording,
+    map: MapId,
+    part: Range<usize>,
+    area: &Area,
+    grid: &Grid,
+) -> Vec<Visited> {
+    let mut visits = Vec::new();
+    let mut last: Vec<Option<Visited>> = vec![None; recording.names().len()];
+    pieces_inside(recording, map, part, area, grid.voxel, |player, piece| {
+        let Some(piece) = piece else { return };
+        let voxel = grid.voxel(piece.middle);
+        let last = &mut last[player.index()];
+        match last {
+            Some(visited) if brick_of(visited[0]) == brick_of(voxel) => {
+                widen(visited, [voxel; 2]);
+            }
+            _ => visits.extend(last.replace([voxel; 2])),
+        }
+    });
+    visits.extend(last.into_iter().flatten());
+    visits
 }
 
 /// Is a stay that may still go on.
@@ -220,15 +222,16 @@ fn part_stays(
         let (Some(piece), Some(voxel)) = (piece, voxel) else {
             return;
         };
-        let place = |voxel: IVec3| voxel >> SIDE.ilog2();
-        let same = last.filter(|last| place(last.voxel) == place(voxel));
+        let same = last.filter(|last| brick_of(last.voxel) == brick_of(voxel));
         let brick = same.map(|last| last.brick);
-        *open = brick.or_else(|| tree.find(place(voxel))).map(|brick| Open {
-            voxel,
-            brick,
-            start: piece.start,
-            length: piece.length,
-        });
+        *open = brick
+            .or_else(|| tree.find(brick_of(voxel)))
+            .map(|brick| Open {
+                voxel,
+                brick,
+                start: piece.start,
+                length: piece.length,
+            });
     });
     let rest = recording.players().zip(open);
     stays.extend(rest.filter_map(|(player, stay)| Some(stay?.close(player))));

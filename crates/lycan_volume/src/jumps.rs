@@ -1,8 +1,11 @@
 //! Packs the tree of bricks for the shader, with how far a ray can jump from each empty place.
 
+use std::array;
+
 use glam::{IVec3, UVec3};
 use rayon::prelude::*;
 
+use crate::counts::Counts;
 use crate::tree::{CUBE, SIDE, Tree, index, neighbors, place};
 
 /// Marks a block without any time in it.
@@ -16,49 +19,25 @@ const BLOCK_BITS: u32 = 5;
 /// Is the side of a block together with the ones around it, in bricks.
 const WINDOW: u32 = 3 * SIDE as u32;
 
-/// Has a bit for each brick with time in a block, in one number for each layer.
-type Filled = [u64; SIDE];
-
 /// Returns the nodes of a tree as the shader needs them.
 ///
 /// `bricks` is how many the textures have on each axis, and `highest` has the highest level of each
 /// brick. A brick becomes its place in the textures with its highest level. One without any time
 /// becomes the box of empty bricks around it, and a block without any the box of empty blocks.
 pub(crate) fn pack(tree: &Tree, bricks: UVec3, highest: &[u8]) -> Vec<u32> {
-    let count = tree.blocks.element_product() as usize;
+    let filled = Filled::new(tree, highest);
     let mut nodes = tree.nodes.clone();
+    let count = tree.block_count();
     let (blocks, entries) = nodes.split_at_mut(count);
-    let highest_of = |entry: u32| match entry {
-        0 => 0,
-        _ => highest[entry as usize - 1],
-    };
-    let filled: Vec<Filled> = entries
-        .par_chunks_exact(CUBE)
-        .map(|entries| {
-            let (layers, _) = entries.as_chunks::<{ SIDE * SIDE }>();
-            std::array::from_fn(|z| {
-                let entries = layers[z].iter().rev();
-                entries.fold(0, |bits, entry| {
-                    bits << 1 | u64::from(highest_of(*entry) > 0)
-                })
-            })
-        })
-        .collect();
-    let find = |place: IVec3| {
-        let is_inside = place.min_element() >= 0 && place.as_uvec3().cmplt(tree.blocks).all();
-        let start = is_inside.then(|| tree.nodes[index(place.as_uvec3(), tree.blocks) as usize])?;
-        filled.get((start as usize).checked_sub(count)? / CUBE)
-    };
-
     // The bricks of blocks are in the same order as the blocks.
     let with_bricks: Vec<usize> = (0..count).filter(|block| blocks[*block] != 0).collect();
     entries
         .par_chunks_exact_mut(CUBE)
         .zip(&with_bricks)
         .for_each(|(entries, block)| {
-            let around = window(place(*block, tree.blocks), find);
+            let around = filled.around(place(*block, tree.blocks));
             for (number, entry) in entries.iter_mut().enumerate() {
-                *entry = match highest_of(*entry) {
+                *entry = match highest_of(*entry, highest) {
                     0 => {
                         let at = place(number, UVec3::splat(SIDE as u32)) + SIDE as i32;
                         around.grow(at.as_uvec3(), BRICK_BITS)
@@ -70,105 +49,82 @@ pub(crate) fn pack(tree: &Tree, bricks: UVec3, highest: &[u8]) -> Vec<u32> {
                 };
             }
         });
-    let is_filled = |place: UVec3| {
-        find(place.as_ivec3()).is_some_and(|layers| layers.iter().any(|bits| *bits != 0))
-    };
-    let all = Counts::new(tree.blocks, is_filled);
+    let all = Counts::new(tree.blocks, |block| filled.has_time(block));
     blocks
         .par_iter_mut()
         .enumerate()
         .for_each(|(number, node)| {
             let at = place(number, tree.blocks).as_uvec3();
-            if !is_filled(at) {
+            if !filled.has_time(at) {
                 *node = EMPTY | all.grow(at, BLOCK_BITS);
             }
         });
     nodes
 }
 
-/// Counts the bricks with time in a block and the ones around it.
-fn window<'a>(block: IVec3, find: impl Fn(IVec3) -> Option<&'a Filled>) -> Counts {
-    let near: Vec<Option<&Filled>> = neighbors().map(|by| find(block + by)).collect();
-    let side = SIDE as u32;
-    Counts::new(UVec3::splat(WINDOW), |at| {
-        let brick = at % side;
-        near[index(at / side, UVec3::splat(3)) as usize]
-            .is_some_and(|layers| layers[brick.z as usize] >> (brick.x + side * brick.y) & 1 != 0)
-    })
+/// Returns the highest level of the brick with an entry, which is 0 for a missing one.
+fn highest_of(entry: u32, highest: &[u8]) -> u8 {
+    match entry {
+        0 => 0,
+        _ => highest[entry as usize - 1],
+    }
 }
 
-/// Knows how much of any box is filled.
-struct Counts {
-    size: UVec3,
-    /// Has the number of filled places before each corner on all axes.
-    before: Vec<u32>,
+/// Has a bit for each brick with time in a block, in one number for each layer.
+type Layers = [u64; SIDE];
+
+/// Knows which bricks have any time in them.
+struct Filled<'a> {
+    tree: &'a Tree,
+    /// Is in the order of the blocks that have bricks.
+    layers: Vec<Layers>,
 }
 
-impl Counts {
-    fn new(size: UVec3, is_filled: impl Fn(UVec3) -> bool) -> Self {
-        let corners = size + 1;
-        let mut before = vec![0; corners.element_product() as usize];
-        let [row, layer] = [corners.x, corners.x * corners.y].map(|step| step as usize);
-        for z in 0..size.z {
-            for y in 0..size.y {
-                let mut in_row = 0;
-                for x in 0..size.x {
-                    let at = UVec3::new(x, y, z);
-                    in_row += u32::from(is_filled(at));
-                    let corner = index(at + 1, corners) as usize;
-                    before[corner] = in_row + before[corner - row] + before[corner - layer]
-                        - before[corner - row - layer];
-                }
-            }
+impl<'a> Filled<'a> {
+    fn new(tree: &'a Tree, highest: &[u8]) -> Self {
+        let entries = &tree.nodes[tree.block_count()..];
+        let layers = entries.par_chunks_exact(CUBE).map(|entries| {
+            let (layers, _) = entries.as_chunks::<{ SIDE * SIDE }>();
+            array::from_fn(|z| {
+                let entries = layers[z].iter().rev();
+                entries.fold(0, |bits, entry| {
+                    bits << 1 | u64::from(highest_of(*entry, highest) > 0)
+                })
+            })
+        });
+        Filled {
+            tree,
+            layers: layers.collect(),
         }
-        Counts { size, before }
     }
 
-    /// Returns whether nothing is filled from the corner `low` to the corner `high`.
-    fn is_empty(&self, low: UVec3, high: UVec3) -> bool {
-        let before = |x, y, z| self.before[index(UVec3::new(x, y, z), self.size + 1) as usize];
-        let up_to = |x, y| before(x, y, high.z) - before(x, y, low.z);
-        up_to(high.x, high.y) + up_to(low.x, low.y) == up_to(low.x, high.y) + up_to(high.x, low.y)
+    /// Returns the bricks of a block, if it has any.
+    fn block(&self, place: IVec3) -> Option<&Layers> {
+        let blocks = self.tree.blocks;
+        if place.min_element() < 0 || place.as_uvec3().cmpge(blocks).any() {
+            return None;
+        }
+        let start = self.tree.nodes[index(place.as_uvec3(), blocks) as usize] as usize;
+        let entry = start.checked_sub(self.tree.block_count())?;
+        self.layers.get(entry / CUBE)
     }
 
-    /// Returns how far an empty box around a place reaches, with this many bits for each direction.
-    ///
-    /// The three directions to lower places come first. A box can be flat, so rays that go along
-    /// the ground jump far although they are close to it.
-    fn grow(&self, at: UVec3, bits: u32) -> u32 {
-        let most = (1 << bits) - 1;
-        let (mut low, mut high) = (at, at + 1);
-        let mut is_open = [true; 6];
-        while is_open.contains(&true) {
-            for axis in 0..3 {
-                if is_open[axis] {
-                    let mut end = high;
-                    end[axis] = low[axis];
-                    let mut start = low;
-                    start[axis] = low[axis].saturating_sub(1);
-                    is_open[axis] =
-                        low[axis] > 0 && at[axis] - low[axis] < most && self.is_empty(start, end);
-                    low[axis] -= u32::from(is_open[axis]);
-                }
-                if is_open[axis + 3] {
-                    let mut start = low;
-                    start[axis] = high[axis];
-                    let mut end = high;
-                    end[axis] = (high[axis] + 1).min(self.size[axis]);
-                    is_open[axis + 3] = high[axis] < self.size[axis]
-                        && high[axis] - at[axis] <= most
-                        && self.is_empty(start, end);
-                    high[axis] += u32::from(is_open[axis + 3]);
-                }
-            }
-        }
-        let reach = [at - low, high - at - 1]
-            .map(|reach| reach.to_array())
-            .concat();
-        reach
-            .iter()
-            .rev()
-            .fold(0, |packed, reach| packed << bits | reach)
+    /// Returns whether a block has any time in it.
+    fn has_time(&self, block: UVec3) -> bool {
+        let layers = self.block(block.as_ivec3());
+        layers.is_some_and(|layers| layers.iter().any(|bits| *bits != 0))
+    }
+
+    /// Counts the bricks with time in a block and the ones around it.
+    fn around(&self, block: IVec3) -> Counts {
+        let near: Vec<Option<&Layers>> = neighbors().map(|by| self.block(block + by)).collect();
+        let side = SIDE as u32;
+        Counts::new(UVec3::splat(WINDOW), |at| {
+            let brick = at % side;
+            near[index(at / side, UVec3::splat(3)) as usize].is_some_and(|layers| {
+                layers[brick.z as usize] >> (brick.x + side * brick.y) & 1 != 0
+            })
+        })
     }
 }
 

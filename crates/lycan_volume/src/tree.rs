@@ -10,9 +10,12 @@ use rayon::prelude::*;
 use crate::smooth::FARTHEST;
 
 /// Is the side of a brick in voxels, and of a block in bricks.
-pub const SIDE: usize = 8;
+pub(crate) const SIDE: usize = 8;
 /// Is the number of voxels in a brick, and of bricks in a block.
 pub(crate) const CUBE: usize = SIDE * SIDE * SIDE;
+
+/// Is the number of bricks around a brick, and the brick itself.
+pub(crate) const NEIGHBORS: usize = 27;
 
 /// Has the bricks of a volume in order, and where each of them is.
 #[derive(Debug)]
@@ -22,9 +25,9 @@ pub struct Tree {
     /// Has a number for each block, which is 0 without bricks, or where its bricks are in here.
     ///
     /// Those are 0 for a missing brick, or the brick's number plus 1.
-    pub nodes: Vec<u32>,
+    pub(crate) nodes: Vec<u32>,
     /// Has the place of each brick.
-    pub places: Vec<IVec3>,
+    pub(crate) places: Vec<IVec3>,
 }
 
 impl Tree {
@@ -67,6 +70,17 @@ impl Tree {
         }
     }
 
+    /// Returns how many blocks there are, whose numbers come before those of bricks.
+    pub(crate) fn block_count(&self) -> usize {
+        self.blocks.element_product() as usize
+    }
+
+    /// Returns the place of each brick, counted in bricks from the lowest corner.
+    #[must_use]
+    pub fn places(&self) -> &[IVec3] {
+        &self.places
+    }
+
     /// Returns the number of the brick at a place, if there is one.
     pub(crate) fn find(&self, place: IVec3) -> Option<usize> {
         let key = key(self.blocks, place)? as usize;
@@ -79,7 +93,7 @@ impl Tree {
 
 /// Returns the way to each of the 26 neighbors, and to the brick itself in the middle.
 pub(crate) fn neighbors() -> impl Iterator<Item = IVec3> {
-    (0..27).map(|index| ivec3(index % 3, index / 3 % 3, index / 9) - 1)
+    (0..NEIGHBORS as i32).map(|index| ivec3(index % 3, index / 3 % 3, index / 9) - 1)
 }
 
 /// Returns the block and then the brick in it as one number, unless the place is outside.
@@ -99,6 +113,7 @@ pub(crate) fn index(place: UVec3, size: UVec3) -> u32 {
 }
 
 /// Returns the place in a box that a number stands for, with x running fastest.
+#[must_use]
 pub fn place(index: usize, size: UVec3) -> IVec3 {
     let (x, y) = (size.x as usize, size.y as usize);
     ivec3(

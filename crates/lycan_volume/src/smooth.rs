@@ -1,6 +1,6 @@
 //! Smooths the time in voxels, so that single ones melt into shapes.
 
-use crate::tree::{CUBE, SIDE};
+use crate::tree::{CUBE, NEIGHBORS, SIDE};
 
 /// Is the side of a brick with a border of one voxel.
 ///
@@ -80,7 +80,7 @@ impl Smoother {
     /// `bricks` has the brick in the middle of its 26 neighbors, with nothing for missing ones.
     pub(crate) fn smooth(
         &mut self,
-        bricks: &[Option<&[f32; CUBE]>; 27],
+        bricks: &[Option<&[f32; CUBE]>; NEIGHBORS],
         weights: &Weights,
         smoothed: &mut [f32; BORDERED * BORDERED * BORDERED],
     ) {
@@ -109,7 +109,7 @@ impl Smoother {
     }
 
     /// Copies a brick and `margin` voxels on each side of it.
-    fn gather(&mut self, bricks: &[Option<&[f32; CUBE]>; 27], margin: usize, side: usize) {
+    fn gather(&mut self, bricks: &[Option<&[f32; CUBE]>; NEIGHBORS], margin: usize, side: usize) {
         for (at, row) in self
             .around
             .chunks_exact_mut(side)
@@ -246,7 +246,7 @@ mod tests {
             // The time spreads into all neighbors, so each of them is smoothed as well.
             for brick in 0..27 {
                 let place = [brick % 3, brick / 3 % 3, brick / 9];
-                let mut around = [None; 27];
+                let mut around = [None; NEIGHBORS];
                 around[2 - place[0] + 3 * (2 - place[1] + 3 * (2 - place[2]))] = Some(&middle);
                 let mut smoothed = [0.0; BORDERED * BORDERED * BORDERED];
                 smoother.smooth(&around, &weights, &mut smoothed);
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn missing_bricks_are_empty() {
         let mut smoothed = [1.0; BORDERED * BORDERED * BORDERED];
-        Smoother::default().smooth(&[None; 27], &Weights::new(3), &mut smoothed);
+        Smoother::default().smooth(&[None; NEIGHBORS], &Weights::new(3), &mut smoothed);
         assert!(smoothed.iter().all(|value| *value == 0.0));
     }
 }

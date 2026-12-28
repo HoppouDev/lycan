@@ -17,10 +17,11 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | File | Job |
 | --- | --- |
 | `area.rs` | Finds the part of a map where enough people were |
+| `grid.rs` | Says where voxels are in the world |
 | `stays.rs` | Tells who was in which voxel, when and for how long |
 | `tree.rs` | Finds bricks by their place |
 | `smooth.rs` | Spreads the time of a voxel to its neighbors |
-| `jumps.rs` | Packs for each empty place how far a ray can jump |
+| `jumps.rs`, `counts.rs` | Pack for each empty place how far a ray can jump |
 | `voxels.rs` | Puts all of this together |
 
 ## Rules
