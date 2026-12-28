@@ -1,14 +1,16 @@
 //! Reads materials, and what the shaders of the game need to know about them.
 
+pub(crate) mod water;
+
 use glam::{Vec2, Vec3, Vec4, Vec4Swizzles};
 use serde_json::Value;
 
-use crate::find::Folders;
+use self::water::Water;
+use crate::folders::Folders;
 use crate::kv3;
 use crate::model::Mesh;
 use crate::resource::{Error, Resource};
 use crate::texture::{self, Content};
-use crate::water::Water;
 
 /// Says how the surface of a mesh looks, with numbers of textures.
 #[derive(Clone, Debug, PartialEq)]

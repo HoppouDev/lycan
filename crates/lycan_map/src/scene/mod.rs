@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use glam::{Affine3A, Quat, Vec3};
 use serde_json::Value;
 
-use crate::find::Folders;
+use crate::folders::Folders;
 use crate::light::Light;
 use crate::resource::{Error, Reader, Resource, blob};
 

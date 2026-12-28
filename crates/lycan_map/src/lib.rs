@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod cut;
-mod find;
+mod folders;
 mod ground;
 mod kv3;
 mod light;
@@ -16,7 +16,6 @@ mod pieces;
 mod resource;
 mod scene;
 mod texture;
-mod water;
 
 use std::collections::HashMap;
 
@@ -24,11 +23,12 @@ use glam::{Quat, Vec3};
 use rayon::prelude::*;
 
 pub use crate::cut::Area;
-use crate::find::Folders;
+use crate::folders::Folders;
 use crate::ground::Heights;
 pub use crate::ground::{Ground, Layer};
 pub use crate::light::Light;
 use crate::material::Paint;
+pub use crate::material::water::{Flow, Water};
 pub use crate::material::{Bank, BankLayer, Bumps, Fur, Fuzz, Kind, Material, Plant, Varied, Wind};
 pub use crate::model::Mesh;
 use crate::model::Part;
@@ -37,7 +37,6 @@ pub use crate::resource::Error;
 use crate::resource::Resource;
 use crate::scene::Scene;
 pub use crate::texture::{Content, Format, Texture};
-pub use crate::water::{Flow, Water};
 
 /// Is a mesh that can stand in many places.
 #[derive(Clone, Debug, PartialEq)]

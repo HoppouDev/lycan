@@ -8,15 +8,15 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 | File | Job |
 | --- | --- |
-| `find.rs` | Finds the workshop item with a map in Steam's folders |
-| `resource.rs`, `kv3.rs` | Read the container of all compiled files, and the data in models and materials |
-| `scene.rs` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
-| `model.rs`, `material.rs`, `texture.rs` | Read meshes, how they look, and their textures |
+| `folders.rs` | Finds the workshop item with a map in Steam's folders |
+| `resource/`, `kv3.rs` | Read the container of all compiled files, and the data in models and materials |
+| `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
+| `model/`, `material/`, `texture.rs` | Read meshes, how they look, and their textures |
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
-| `water.rs` | Reads the values of the shader for water |
-| `ground.rs` | Reads the painted ground, and gives it fewer triangles |
-| `pieces.rs` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
-| `cut.rs` | Cuts meshes at the edge of the area where one can walk |
+| `material/water.rs` | Reads the values of the shader for water |
+| `ground/` | Reads the painted ground, and gives it fewer triangles |
+| `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
+| `cut/` | Cuts meshes at the edge of the area where one can walk |
 
 ## Rules
 
@@ -25,7 +25,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The shaders of the game are not run.
-  Those that maps use are ported to `render/` of the viewer, and `material.rs`, `ground.rs` and `water.rs` read their values.
+  Those that maps use are ported to `render/` of the viewer, and `material/` and `ground/` read their values.
   Each shader is a `Kind`, and what lacks a texture becomes a simpler one.
   A material without a value has the default from the shader of the game.
   Colors in files stay as they are, because only the standard shader converts its own.

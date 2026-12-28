@@ -8,7 +8,7 @@ use glam::{Affine3A, Vec2, Vec3};
 use meshopt::SimplifyOptions;
 use rayon::prelude::*;
 
-use crate::find::Folders;
+use crate::folders::Folders;
 use crate::model::Mesh;
 use crate::resource::{Error, Reader, Resource, blob};
 use crate::texture::Content;
