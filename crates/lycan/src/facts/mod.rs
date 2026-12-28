@@ -1,0 +1,187 @@
+//! Reads what else there is to know about players and the world.
+//!
+//! Each group of channels has a file, and one that can't be read leaves the others alone.
+
+mod server;
+
+use lycan_recording::change::Channel;
+use mat::Process;
+
+use crate::error::{Error, Result};
+use crate::objects::Objects;
+use crate::players::Sample;
+use crate::session::INTERVAL;
+
+/// Is how often in a row a group has to fail until it counts as broken.
+///
+/// The garbage collector can move an object between two reads, but not every time.
+const FAILURES: u32 = 20;
+/// Counts the looks in a second, which is often enough for what rarely changes.
+const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
+
+const GROUPS: [Group; 1] = [Group {
+    name: "the server",
+    every: SECOND,
+    read: server::read,
+}];
+
+/// Reads channels that belong together.
+struct Group {
+    /// Is what a message calls it.
+    name: &'static str,
+    /// Is after how many looks it is read again.
+    every: u32,
+    read: fn(&Look, &mut Facts) -> Result<()>,
+}
+
+/// Has what the groups read from.
+#[derive(Debug)]
+pub(crate) struct Look<'a> {
+    pub(crate) sbox: &'a Process,
+    pub(crate) objects: &'a Objects,
+    pub(crate) samples: &'a [Sample],
+}
+
+/// Has what was found in one look.
+#[derive(Debug, Default)]
+pub(crate) struct Facts {
+    pub(crate) list: Vec<Fact>,
+    /// Has a message for each group that broke.
+    pub(crate) broken: Vec<String>,
+}
+
+/// Tells how something is, or that it happened.
+#[derive(Debug)]
+pub(crate) struct Fact {
+    /// Is the place of the player in the samples, or nothing for the world.
+    pub(crate) player: Option<usize>,
+    pub(crate) channel: Channel,
+    pub(crate) value: [Word; 3],
+}
+
+/// Is a part of a value, which only becomes a number in a file.
+#[derive(Debug)]
+pub(crate) enum Word {
+    Number(u32),
+    Text(String),
+}
+
+impl Facts {
+    /// Adds a fact, whose value has 0 for the words that are left out.
+    fn add<const N: usize>(&mut self, player: Option<usize>, channel: Channel, words: [Word; N]) {
+        let mut words = words.into_iter();
+        self.list.push(Fact {
+            player,
+            channel,
+            value: std::array::from_fn(|_| words.next().unwrap_or(Word::Number(0))),
+        });
+    }
+}
+
+impl From<u32> for Word {
+    fn from(number: u32) -> Self {
+        Word::Number(number)
+    }
+}
+
+impl From<i32> for Word {
+    /// Keeps the bits, so that a reader gets the sign back.
+    fn from(number: i32) -> Self {
+        Word::Number(number.cast_unsigned())
+    }
+}
+
+impl From<String> for Word {
+    fn from(text: String) -> Self {
+        Word::Text(text)
+    }
+}
+
+/// Reads each group as often as it needs.
+#[derive(Debug, Default)]
+pub(crate) struct Watch {
+    /// Counts the looks.
+    looks: u32,
+    failures: [Failures; GROUPS.len()],
+}
+
+impl Watch {
+    /// Reads the groups whose turn it is.
+    pub(crate) fn read(&mut self, look: &Look) -> Facts {
+        let mut facts = Facts::default();
+        for (group, failures) in GROUPS.iter().zip(&mut self.failures) {
+            if self.looks.is_multiple_of(group.every)
+                && let Some(e) = failures.count((group.read)(look, &mut facts))
+            {
+                let message = format!("leaving out {}: {e}", group.name);
+                facts.broken.push(message);
+            }
+        }
+        self.looks = self.looks.wrapping_add(1);
+        facts
+    }
+}
+
+/// Counts how often in a row a group failed.
+#[derive(Clone, Copy, Debug, Default)]
+struct Failures(u32);
+
+impl Failures {
+    /// Returns the error once it came too often in a row to be a coincidence.
+    fn count(&mut self, result: Result<()>) -> Option<Error> {
+        let Err(e) = result else {
+            self.0 = 0;
+            return None;
+        };
+        self.0 = self.0.saturating_add(1);
+        (self.0 == FAILURES).then_some(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::thread::sleep;
+
+    use super::*;
+    use crate::session::{Session, State};
+
+    #[test]
+    #[ignore = "needs s&box running with a player in Mouse Fishing, on a server that others can join"]
+    fn facts_are_read_from_the_running_game() {
+        let mut session = Session::find().unwrap();
+        let mut found = HashSet::new();
+        for _ in 0..3 * SECOND {
+            if let State::Playing(samples) = session.players().unwrap() {
+                let facts = session.facts(&samples);
+                assert!(facts.broken.is_empty(), "{:?}", facts.broken);
+                found.extend(facts.list.iter().map(|fact| fact.channel));
+            }
+            sleep(INTERVAL);
+        }
+        let always = [
+            Channel::Ping,
+            Channel::Joined,
+            Channel::ServerName,
+            Channel::PlayerLimit,
+        ];
+        for channel in always {
+            assert!(found.contains(&channel), "{channel:?} is missing");
+        }
+    }
+
+    #[test]
+    fn a_group_is_only_broken_when_it_keeps_failing_and_that_is_told_once() {
+        let mut failures = Failures::default();
+        let mut told = |failed: bool, times: u32| {
+            let mut result = || failures.count(if failed { Err(Error::Nobody) } else { Ok(()) });
+            (0..times).filter(|_| result().is_some()).count()
+        };
+        assert_eq!(told(true, FAILURES - 1), 0);
+        assert_eq!(told(false, 1), 0);
+        assert_eq!(told(true, FAILURES - 1), 0);
+        assert_eq!(told(true, 10 * FAILURES), 1);
+        assert_eq!(told(false, 1), 0);
+        assert_eq!(told(true, FAILURES), 1);
+    }
+}

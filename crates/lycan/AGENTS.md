@@ -1,6 +1,6 @@
 # lycan
 
-This library finds the players in the running game by reading its memory, and records them.
+This library finds the players in the running game by reading its memory, and records them and what they do.
 
 The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole project, and [STYLE.md](../../STYLE.md) the style.
 
@@ -12,12 +12,14 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `players/` | Reads everyone's name, place and direction, with a file for each kind of game |
 | `players/layout.rs` | Checks that the classes of the game are still as we know them |
 | `server.rs` | Reads the server and who is connected |
+| `facts/` | Reads what else gets recorded, with a file for each group of channels |
 | `game.rs` | Finds things by their names in the game's code |
 | `types/` | Mirrors the engine's classes as they lie in memory, with a file for each |
 | `objects.rs` | Reads objects of a gamemode by the names of their fields |
 | `error.rs` | Tells why the game can't be read |
 | `ids.rs` | Gives players and maps their ids, and turns players into captures |
 | `recorder/tape.rs` | Writes captures to the files of a recording |
+| `recorder/log.rs` | Writes the facts that are different from before |
 | `clock.rs` | Tells the time for captures, which never goes back |
 | `recorder/mod.rs` | Records until the program is stopped |
 | `recorder/background.rs` | Starts, finds and stops recorders, which are processes of their own |
@@ -30,6 +32,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - Look up classes in `decompiled`, but take the offsets from the running game, because .NET orders fields itself.
 - The game goes on while it is read, so every read can fail or return garbage.
   Limit lengths, and try again instead of giving up.
+- A group in `facts/` returns everything as it is now and knows nothing about files, because only `recorder/log.rs` decides what gets written.
+- A group that can't be read is left out with a message, so that an update of the game never stops a recording.
 - The player at this computer always gets id 0, so a recording can only start with them.
 - Captures are in the order of time, so date them with `clock::unix_time` and not with `SystemTime`.
 - A capture is written in one piece, so that a recorder can be stopped at any time.
@@ -42,4 +46,10 @@ This one compares the mirrored classes with the game, which has to run with a pl
 
 ```sh
 cargo test -p lycan structs_match_the_running_game -- --ignored
+```
+
+This one reads every group of facts, and needs a player in Mouse Fishing on a server that others can join:
+
+```sh
+cargo test -p lycan facts_are_read_from_the_running_game -- --ignored
 ```

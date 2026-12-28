@@ -10,6 +10,7 @@ pub mod server;
 pub mod session;
 
 mod error;
+mod facts;
 mod game;
 mod objects;
 mod types;

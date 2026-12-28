@@ -1,11 +1,7 @@
 //! Loads recordings.
 
-use std::fs::{self, File};
-use std::io::{self, Read};
 use std::path::Path;
-
-use bytemuck::allocation::zeroed_vec;
-use bytemuck::cast_slice_mut;
+use std::{fs, io};
 
 use crate::capture::Captures;
 use crate::error::Error;
@@ -31,17 +27,11 @@ impl Recording {
     ///
     /// Fails when a file can't be read, or is no part of a recording.
     pub fn open(folder: &Path) -> Result<Self, Error> {
-        let mut file = File::open(folder.join(CAPTURES))?;
-        let count = file.metadata()?.len() as usize / size_of::<Entry>();
-        let mut slots: Vec<Entry> = zeroed_vec(count);
-        file.read_exact(cast_slice_mut(&mut slots))?;
+        let captures = Captures::open(&folder.join(CAPTURES))?;
         // A new name is written before its first capture, so all of them are there by now.
-        let lines = |name| -> io::Result<Vec<String>> {
-            let text = fs::read_to_string(folder.join(name))?;
-            Ok(text.lines().map(str::to_owned).collect())
-        };
-        let captures = Captures::read(slots)?;
-        Ok(Recording::new(captures, lines(NAMES)?, lines(MAPS)?))
+        let names = lines(&folder.join(NAMES))?;
+        let maps = lines(&folder.join(MAPS))?;
+        Ok(Recording::new(captures, names, maps))
     }
 
     /// Creates a recording that begins with the first of these captures.
@@ -125,8 +115,15 @@ impl Recording {
     }
 }
 
+/// Returns the lines of a file.
+pub(crate) fn lines(path: &Path) -> io::Result<Vec<String>> {
+    let text = fs::read_to_string(path)?;
+    Ok(text.lines().map(str::to_owned).collect())
+}
+
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
     use std::path::PathBuf;
 
     use glam::Vec3;

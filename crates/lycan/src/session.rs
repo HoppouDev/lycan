@@ -5,6 +5,7 @@ use std::time::Duration;
 use mat::{Memory, Process};
 
 use crate::error::Result;
+use crate::facts::{Facts, Look, Watch};
 use crate::game::GAME;
 use crate::objects::Objects;
 use crate::players::{self, Sample};
@@ -38,6 +39,7 @@ pub enum State {
 pub struct Session {
     sbox: Process,
     objects: Objects,
+    watch: Watch,
     checks_left: u32,
 }
 
@@ -52,6 +54,7 @@ impl Session {
             sbox: Process::find(GAME)?,
             // Nobody is found with an empty map, and that gets a real one.
             objects: Objects::default(),
+            watch: Watch::default(),
             checks_left: CHECKS,
         })
     }
@@ -100,5 +103,14 @@ impl Session {
     /// Fails when the game can't be read or an update changed its layout.
     pub fn server(&self, samples: &[Sample]) -> Result<Option<Server>> {
         server::read(&self.sbox, &self.objects.map, samples)
+    }
+
+    /// Reads what else there is to know about the players that were read last, and about the world.
+    pub(crate) fn facts(&mut self, samples: &[Sample]) -> Facts {
+        self.watch.read(&Look {
+            sbox: &self.sbox,
+            objects: &self.objects,
+            samples,
+        })
     }
 }

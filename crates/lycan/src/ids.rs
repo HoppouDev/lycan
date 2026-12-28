@@ -1,5 +1,6 @@
 //! Gives players and maps ids that stay the same for a whole recording.
 
+use std::collections::HashMap;
 use std::io::{self, Sink, Write};
 
 use lycan_recording::format::Entry;
@@ -103,30 +104,40 @@ impl<W: Write> Ids<W> {
 
 /// Gives each name the number of its line.
 #[derive(Debug)]
-struct Names<W> {
+pub(crate) struct Names<W> {
     names: Vec<String>,
+    lines: HashMap<String, usize>,
     file: W,
 }
 
 impl<W: Write> Names<W> {
-    fn new(file: W) -> Self {
+    pub(crate) fn new(file: W) -> Self {
         Names {
             names: Vec::new(),
+            lines: HashMap::new(),
             file,
         }
     }
 
     /// Returns the number of `name`, which goes into the file when it is new.
-    fn id(&mut self, name: &str) -> io::Result<usize> {
-        if let Some(id) = self.names.iter().position(|known| known == name) {
-            return Ok(id);
+    pub(crate) fn id(&mut self, name: &str) -> io::Result<usize> {
+        if let Some(id) = self.lines.get(name) {
+            return Ok(*id);
         }
         // Players choose their names, and a line break in one would shift the ids after it.
         let breaks_lines = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
         let line = name.replace(breaks_lines, " ") + "\n";
         self.file.write_all(line.as_bytes())?;
+        let id = self.names.len();
         self.names.push(name.to_owned());
-        Ok(self.names.len() - 1)
+        self.lines.insert(name.to_owned(), id);
+        Ok(id)
+    }
+
+    /// Returns what was written.
+    #[cfg(test)]
+    pub(crate) fn file(&self) -> &W {
+        &self.file
     }
 }
 
@@ -185,7 +196,9 @@ mod tests {
     #[test]
     fn more_names_than_ids_are_an_error() {
         let mut ids = Ids::default();
-        ids.players.names = (0..=u16::MAX).map(|number| number.to_string()).collect();
+        for number in 0..=u16::MAX {
+            ids.player(&number.to_string()).unwrap();
+        }
         assert_eq!(ids.player("7").unwrap(), PlayerId::from(7));
         assert!(matches!(ids.player("new"), Err(Error::Full)));
     }

@@ -10,6 +10,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | --- | --- |
 | `format.rs` | Describes every file and byte |
 | `capture.rs` | Is the only place that puts captures together |
+| `change.rs` | Describes and loads what else changed, with a channel for each kind of thing |
 | `time.rs`, `id.rs` | Have the types for times, moments, players and maps |
 | `place.rs` | Turns places of the game into those of the view |
 | `recording.rs`, `folder.rs` | Load a recording into memory, and find recordings on the disk |
@@ -19,8 +20,9 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 ## Rules
 
-- Old recordings have to stay readable, so the layout of `Capture` and `Entry` must not change.
-- Both have 20 bytes, because a recording is loaded as one list of slots.
+- Old recordings have to stay readable, so the layout of `Capture`, `Entry` and `Change` must not change.
+- All of them have 20 bytes, because a file is loaded as one list of slots.
+- The number of a `Channel` is in files, so new channels get new numbers.
 - A recorder may still write, or may have been cut off, so ignore half a capture at the end.
 - A recording of 10 hours has about 800 MB, so never copy one without need.
 - In the files, times are unix times in milliseconds, places are in inches with z up, and angles are in degrees.

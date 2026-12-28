@@ -1,10 +1,11 @@
-//! Records where every player is, for many hours if need be.
+//! Records where every player is and what they do, for many hours if need be.
 //!
 //! [`lycan_recording::format`] describes the files.
 
 pub mod background;
 pub mod control;
 
+mod log;
 mod tape;
 
 use std::fs::{self, File};
@@ -13,7 +14,7 @@ use std::path::Path;
 use std::thread::sleep;
 
 use lycan_recording::UnixTime;
-use lycan_recording::format::{CAPTURES, MAPS, NAMES, RECORDINGS};
+use lycan_recording::format::RECORDINGS;
 use thiserror::Error;
 
 use self::tape::Tape;
@@ -68,11 +69,16 @@ fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<()
             }
         };
         let time = unix_time();
+        let facts = session.facts(&samples);
+        for broken in &facts.broken {
+            show("");
+            eprintln!("{broken}");
+        }
         let recording = match recording {
             Some(recording) => recording,
             None => recording.insert(create(time)?),
         };
-        recording.add(time, &samples)?;
+        recording.add(time, &samples, &facts.list)?;
         let second = time.since_epoch().as_secs();
         if second != shown {
             shown = second;
@@ -95,11 +101,13 @@ fn show(status: &str) {
 fn create(started: UnixTime) -> io::Result<Tape<File>> {
     let folder = Path::new(RECORDINGS).join(started.since_epoch().as_secs().to_string());
     fs::create_dir_all(&folder)?;
-    let create = |name| File::create_new(folder.join(name));
-    let files = [create(CAPTURES)?, create(NAMES)?, create(MAPS)?];
-    // The viewer doesn't delete a recording as long as this is locked.
-    files[0].lock()?;
+    let tape = Tape::new(started, |name| {
+        let file = File::create_new(folder.join(name))?;
+        // The viewer doesn't delete a recording as long as its captures are locked.
+        file.lock()?;
+        Ok(file)
+    })?;
     show("");
     eprintln!("recording to {}, stop with Ctrl+C", folder.display());
-    Ok(Tape::new(started, files))
+    Ok(tape)
 }

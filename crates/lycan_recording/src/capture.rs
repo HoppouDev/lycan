@@ -1,6 +1,11 @@
 //! Puts captures together, and finds them again.
 
-use bytemuck::{cast, cast_ref, cast_slice};
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+use bytemuck::allocation::zeroed_vec;
+use bytemuck::{cast, cast_ref, cast_slice, cast_slice_mut};
 
 use crate::error::Error;
 use crate::format::{Capture, Entry};
@@ -17,12 +22,25 @@ pub struct Captures {
 }
 
 impl Captures {
+    /// Loads the captures of a file, without half a one at the end.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file can't be read, or when a capture does not start where the one before it ends.
+    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
+        let mut file = File::open(path)?;
+        let count = file.metadata()?.len() as usize / size_of::<Entry>();
+        let mut slots: Vec<Entry> = zeroed_vec(count);
+        file.read_exact(cast_slice_mut(&mut slots))?;
+        Captures::read(slots)
+    }
+
     /// Finds the captures in the slots of a file, without half a one at the end.
     ///
     /// # Errors
     ///
     /// Fails when a capture does not start where the one before it ends.
-    pub(crate) fn read(mut slots: Vec<Entry>) -> Result<Self, Error> {
+    fn read(mut slots: Vec<Entry>) -> Result<Self, Error> {
         let mut starts = Vec::new();
         let mut at = 0;
         while let Some(slot) = slots.get(at) {

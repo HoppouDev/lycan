@@ -1,0 +1,186 @@
+//! Tells what else changed about players and the world, and loads it.
+
+use std::io::ErrorKind;
+use std::path::Path;
+
+use bytemuck::{CheckedBitPattern, Pod, Zeroable, cast, cast_slice, checked};
+
+use crate::capture::Captures;
+use crate::error::Error;
+use crate::format::{CHANGES, Capture, Entry, TEXTS};
+use crate::id::PlayerId;
+use crate::recording::lines;
+
+/// Is in the place of a player for what is about the world.
+const WORLD: i32 = -2;
+
+/// Tells what a [`Change`] is about.
+///
+/// The value has up to three numbers, and those that are not described here are 0.
+/// Old recordings have these numbers, so none may change or get another meaning.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, CheckedBitPattern)]
+pub enum Channel {
+    /// Has the time that an answer from a player takes, in milliseconds.
+    Ping = 1,
+    /// Has the lower and the upper half of when a player joined, as a unix time in milliseconds.
+    Joined = 2,
+    /// Has the line of the server's name in `texts.txt`.
+    ServerName = 3,
+    /// Has how many people fit on the server.
+    PlayerLimit = 4,
+}
+
+/// Holds what is different from now on.
+///
+/// It stays so until the next change of the same channel, or until the player is missing from a capture.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Pod, Zeroable)]
+pub struct Change {
+    /// Is the player's line in `players.txt`, or [`WORLD`].
+    player: i32,
+    /// Is the number of a [`Channel`].
+    channel: u32,
+    /// Is as the channel describes it.
+    value: [u32; 3],
+}
+
+impl Change {
+    /// Creates a change of a player, or of the world without one.
+    pub fn new(player: Option<PlayerId>, channel: Channel, value: [u32; 3]) -> Self {
+        Change {
+            // An id has fewer bits, so it is never negative here.
+            player: player.map_or(WORLD, |player| player.index() as i32),
+            channel: channel as u32,
+            value,
+        }
+    }
+
+    /// Returns whom this is about, and nobody when it is about the world.
+    pub fn player(&self) -> Option<PlayerId> {
+        PlayerId::new(self.player.try_into().ok()?)
+    }
+
+    /// Returns what this is about, unless a newer version of this program wrote it.
+    pub fn channel(&self) -> Option<Channel> {
+        checked::try_cast(self.channel).ok()
+    }
+
+    /// Returns what the channel has from now on.
+    pub fn value(&self) -> [u32; 3] {
+        self.value
+    }
+}
+
+impl From<Change> for Entry {
+    /// Puts a change into the slot of a capture, because both have the same size.
+    fn from(change: Change) -> Self {
+        cast(change)
+    }
+}
+
+/// Holds all changes of a recording in memory.
+#[derive(Debug, Default)]
+pub struct Changes {
+    captures: Captures,
+    texts: Vec<String>,
+}
+
+impl Changes {
+    /// Loads the changes of the recording in `folder`, of which older recordings have none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a file can't be read, or is no part of a recording.
+    pub fn open(folder: &Path) -> Result<Self, Error> {
+        let captures = match Captures::open(&folder.join(CHANGES)) {
+            Err(Error::Read(e)) if e.kind() == ErrorKind::NotFound => return Ok(Changes::default()),
+            captures => captures?,
+        };
+        // A new text is written before the first change with it, so all of them are there by now.
+        let texts = lines(&folder.join(TEXTS))?;
+        Ok(Changes { captures, texts })
+    }
+
+    /// Counts the moments at which something changed.
+    pub fn len(&self) -> usize {
+        self.captures.len()
+    }
+
+    /// Returns whether nothing changed.
+    pub fn is_empty(&self) -> bool {
+        self.captures.is_empty()
+    }
+
+    /// Returns a moment at which something changed, with everything that did.
+    ///
+    /// # Panics
+    ///
+    /// Panics when there are not that many moments.
+    pub fn get(&self, index: usize) -> (&Capture, &[Change]) {
+        let (capture, slots) = self.captures.get(index);
+        (capture, cast_slice(slots))
+    }
+
+    /// Returns the texts that values refer to by their line.
+    pub fn texts(&self) -> &[String] {
+        &self.texts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::id::MapId;
+    use crate::time::UnixTime;
+
+    /// Is the size of a slot that programs which read recordings rely on.
+    const SLOT: usize = 20;
+
+    #[test]
+    fn a_change_has_the_documented_bytes() {
+        let change = Change::new(Some(7.into()), Channel::Joined, [1, 2, 3]);
+        let numbers: Vec<i32> = cast_slice(&[change]).to_vec();
+        assert_eq!(numbers, [7, 2, 1, 2, 3]);
+        let change = Change::new(None, Channel::PlayerLimit, [64, 0, 0]);
+        let numbers: Vec<i32> = cast_slice(&[change]).to_vec();
+        assert_eq!(numbers, [-2, 4, 64, 0, 0]);
+        assert_eq!((change.player(), size_of::<Change>()), (None, SLOT));
+        assert_eq!(change.channel(), Some(Channel::PlayerLimit));
+    }
+
+    #[test]
+    fn channels_of_newer_versions_are_unknown() {
+        let change: Change = cast([0, u32::MAX, 1, 2, 3]);
+        assert_eq!((change.channel(), change.value()), (None, [1, 2, 3]));
+        assert_eq!(change.player(), Some(PlayerId::YOU));
+    }
+
+    #[test]
+    fn changes_are_loaded_up_to_the_last_whole_moment() {
+        let folder = std::env::temp_dir().join(format!("lycan-changes-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        assert!(Changes::open(&folder).unwrap().is_empty());
+
+        let name = Change::new(None, Channel::ServerName, [1, 0, 0]);
+        let ping = Change::new(Some(PlayerId::YOU), Channel::Ping, [30, 0, 0]);
+        let mut written = Captures::default();
+        for (time, changes) in [(1000, &[name, ping][..]), (2000, &[ping])] {
+            let slots = changes.iter().map(|change| Entry::from(*change));
+            written.push(UnixTime::from_millis(time), MapId::default(), slots);
+        }
+        let bytes = written.as_bytes();
+        fs::write(folder.join(CHANGES), &bytes[..bytes.len() - 1]).unwrap();
+        fs::write(folder.join(TEXTS), "bait\npond\n").unwrap();
+        let changes = Changes::open(&folder).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+
+        assert_eq!(changes.len(), 1);
+        let (capture, found) = changes.get(0);
+        assert_eq!(capture.time(), UnixTime::from_millis(1000));
+        assert_eq!(found, [name, ping]);
+        assert_eq!(changes.texts()[name.value()[0] as usize], "pond");
+    }
+}

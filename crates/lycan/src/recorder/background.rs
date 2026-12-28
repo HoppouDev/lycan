@@ -48,7 +48,7 @@ pub struct Progress {
     pub folder: PathBuf,
     /// Is when it began.
     pub started: UnixTime,
-    /// Is in bytes.
+    /// Is what all of its files take, in bytes.
     pub size: u64,
     /// Is how long ago the last capture was written.
     idle: Duration,
@@ -130,10 +130,12 @@ impl Recorder {
         let started = folder.file_name()?.to_str()?.parse().ok()?;
         let file = folder.join(CAPTURES).metadata().ok()?;
         let written = file.modified().ok()?;
+        let files = fs::read_dir(&folder).ok()?.flatten();
+        let sizes = files.filter_map(|file| Some(file.metadata().ok()?.len()));
         Some(Progress {
             folder,
             started: Duration::from_secs(started).into(),
-            size: file.len(),
+            size: sizes.sum(),
             idle: SystemTime::now()
                 .duration_since(written)
                 .unwrap_or_default(),
@@ -196,6 +198,24 @@ mod tests {
         assert!(!command("vim\0record\0"));
         assert!(!command("vim\0lycan_viewer\0record\0"));
         assert!(!command(""));
+    }
+
+    #[test]
+    fn the_size_counts_every_file() {
+        let root = std::env::temp_dir().join(format!("lycan-size-{}", std::process::id()));
+        let folder = root.join("7");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(CAPTURES), [0; 40]).unwrap();
+        fs::write(folder.join("texts.txt"), "bait\n").unwrap();
+        let mut recorder = Recorder {
+            pid: std::process::id(),
+            folder: Some(folder),
+        };
+        let progress = recorder.progress();
+        fs::remove_dir_all(&root).unwrap();
+        let progress = progress.unwrap();
+        assert_eq!(progress.size, 45);
+        assert_eq!(progress.started, UnixTime::from_millis(7000));
     }
 
     #[test]

@@ -1,12 +1,13 @@
 //! Reads recordings of where players were, and tells how they moved.
 //!
-//! [`mod@format`] describes the files, and [`Recording`] loads one into memory.
+//! [`mod@format`] describes the files, and [`Recording`] and [`change::Changes`] load them into memory.
 //! [`steps`] goes along the ways of everyone, and [`area`] finds the part of a map that they share.
 
 #![forbid(unsafe_code)]
 
 pub mod area;
 mod capture;
+pub mod change;
 mod error;
 pub mod folder;
 pub mod format;

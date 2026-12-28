@@ -1,44 +1,63 @@
-//! Writes what players do into the files of a recording.
+//! Writes where players are into the files of a recording.
 //!
 //! [`lycan_recording::format`] describes them.
 
-use std::io::Write;
+use std::io::{self, Write};
 
+use lycan_recording::format::{CAPTURES, CHANGES, MAPS, NAMES, TEXTS};
 use lycan_recording::{Captures, UnixTime};
 
+use super::log::Log;
+use crate::facts::Fact;
 use crate::ids::{self, Ids};
 use crate::players::Sample;
 
-/// Writes captures, and the names that their ids stand for.
+/// Writes captures, the names that their ids stand for, and what else changed.
 #[derive(Debug)]
 pub(crate) struct Tape<W> {
     started: UnixTime,
     captures: W,
     ids: Ids<W>,
+    log: Log<W>,
     /// Keeps its memory from one capture to the next.
     buffer: Captures,
-    /// Counts the bytes of all captures.
+    /// Counts the bytes of all captures and changes.
     size: u64,
 }
 
 impl<W: Write> Tape<W> {
-    pub(crate) fn new(started: UnixTime, [captures, players, maps]: [W; 3]) -> Self {
-        Tape {
+    /// Starts a recording, for which `create` creates the file with each name.
+    pub(crate) fn new(
+        started: UnixTime,
+        create: impl Fn(&str) -> io::Result<W>,
+    ) -> io::Result<Self> {
+        Ok(Tape {
             started,
-            captures,
-            ids: Ids::new(players, maps),
+            captures: create(CAPTURES)?,
+            ids: Ids::new(create(NAMES)?, create(MAPS)?),
+            log: Log::new(create(CHANGES)?, create(TEXTS)?),
             buffer: Captures::default(),
             size: 0,
-        }
+        })
     }
 
-    /// Writes a capture of all players, and nothing when there are none.
-    pub(crate) fn add(&mut self, time: UnixTime, samples: &[Sample]) -> Result<(), ids::Error> {
+    /// Writes a capture of all players with what else was found, and nothing when there are none.
+    pub(crate) fn add(
+        &mut self,
+        time: UnixTime,
+        samples: &[Sample],
+        facts: &[Fact],
+    ) -> Result<(), ids::Error> {
+        if samples.is_empty() {
+            return Ok(());
+        }
         self.buffer.clear();
         self.ids.capture(time, samples, &mut self.buffer)?;
         // A single write keeps the capture whole when the program is stopped.
         self.captures.write_all(self.buffer.as_bytes())?;
-        self.size += self.buffer.as_bytes().len() as u64;
+        let (capture, entries) = self.buffer.get(0);
+        let changes = self.log.add(capture, entries, facts)?;
+        self.size += (self.buffer.as_bytes().len() + changes) as u64;
         Ok(())
     }
 
@@ -67,7 +86,7 @@ mod tests {
     const SLOT: usize = 20;
 
     fn tape() -> Tape<Vec<u8>> {
-        Tape::new(UnixTime::default(), Default::default())
+        Tape::new(UnixTime::default(), |_| Ok(Vec::new())).unwrap()
     }
 
     /// Returns the number at a place in a slot, as another program would read it.
@@ -81,7 +100,7 @@ mod tests {
         let mut tape = tape();
         let time = UnixTime::from_millis(1_798_227_518_123);
         let samples = [sample("me", "pond"), sample("you", "pond")];
-        tape.add(time, &samples).unwrap();
+        tape.add(time, &samples, &[]).unwrap();
 
         let bytes = tape.captures.as_slice();
         assert_eq!(bytes.len(), 3 * SLOT);
@@ -100,7 +119,7 @@ mod tests {
         let mut tape = tape();
         for names in [&["me", "you"][..], &[], &["me"], &["me", "new", "you"]] {
             let samples: Vec<Sample> = names.iter().map(|name| sample(name, "pond")).collect();
-            tape.add(UnixTime::default(), &samples).unwrap();
+            tape.add(UnixTime::default(), &samples, &[]).unwrap();
         }
         let slots = 0..tape.captures.len() / SLOT;
         let ids: Vec<i32> = slots.map(|slot| int(&tape.captures, slot, 0)).collect();
@@ -111,7 +130,7 @@ mod tests {
     fn the_status_counts_hours_and_everyone_seen() {
         let mut tape = tape();
         let samples = [sample("me", "pond"), sample("you", "pond")];
-        tape.add(UnixTime::default(), &samples).unwrap();
+        tape.add(UnixTime::default(), &samples, &[]).unwrap();
         let time = UnixTime::from(Duration::from_secs(8 * 3600 + 62));
         assert_eq!(tape.status(time, 1), "8:01:02  1 players, 2 seen, 0.0 MB");
     }

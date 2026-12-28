@@ -6,10 +6,15 @@
 //! - `recording.bin` has the captures, each with every player at one moment.
 //! - `players.txt` has a player's name on each line, and the line's number from 0 is their id.
 //! - `maps.txt` has the names of maps in the same way.
+//! - `changes.bin` has what else changed about players and the world, which older recordings lack.
+//! - `texts.txt` has the texts that changes refer to, in the way of `players.txt`.
 //!
 //! `recording.bin` is a list of slots of 20 bytes, with every number in little-endian order.
 //! A capture is a [`Capture`] and then an [`Entry`] for each player.
 //! While nobody is in a game there are no captures, which leaves a gap in the times.
+//!
+//! `changes.bin` has the same slots, with a [`Change`](crate::change::Change) in place of each entry.
+//! Its captures have the time and map of one in `recording.bin`, and are missing where nothing changed.
 
 use bytemuck::{Pod, Zeroable, cast_ref};
 use glam::Vec3;
@@ -26,6 +31,10 @@ pub const CAPTURES: &str = "recording.bin";
 pub const MAPS: &str = "maps.txt";
 /// Is the file with the names of players.
 pub const NAMES: &str = "players.txt";
+/// Is the file with what else changed.
+pub const CHANGES: &str = "changes.bin";
+/// Is the file with the texts that changes refer to.
+pub const TEXTS: &str = "texts.txt";
 
 /// Tells a [`Capture`] from an [`Entry`], which starts with an id that is never negative.
 const MARKER: i32 = -1;
