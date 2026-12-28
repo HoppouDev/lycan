@@ -3,7 +3,7 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use heatel::kv3::Value;
 
-use super::{Part, list, meshes};
+use super::{Part, list, meshes, numbers};
 use crate::error::Error;
 use crate::json;
 use crate::kv3;
@@ -128,18 +128,9 @@ fn places(mesh: &Value, bones: &[Bone]) -> Option<Vec<Bone>> {
 }
 
 /// Returns the number of the bone with a name.
-fn find(bones: &[Bone], name: &Value) -> Option<usize> {
+pub(super) fn find(bones: &[Bone], name: &Value) -> Option<usize> {
     let name = name.as_str()?;
     bones.iter().position(|bone| bone.name == name)
-}
-
-/// Returns the numbers of a list, if there are as many and all are real ones.
-fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
-    let numbers = value.as_array()?.iter().map(|number| {
-        let number = number.as_f64()? as f32;
-        number.is_finite().then_some(number)
-    });
-    numbers.collect::<Option<Vec<_>>>()?.try_into().ok()
 }
 
 #[cfg(test)]

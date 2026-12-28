@@ -3,6 +3,8 @@
 #[cfg_attr(not(test), expect(dead_code, reason = "characters are not read yet"))]
 pub(crate) mod bones;
 mod buffer;
+#[cfg_attr(not(test), expect(dead_code, reason = "characters are not read yet"))]
+pub(crate) mod physics;
 
 use heatel::kv3::Value;
 
@@ -69,6 +71,22 @@ fn list<'a>(object: &'a Value, name: &str) -> &'a [Value] {
 /// Returns a number in an object that counts something.
 fn number(object: &Value, name: &str) -> Option<usize> {
     usize::try_from(object.get(name)?.as_u64()?).ok()
+}
+
+/// Returns a number in an object that measures something.
+fn float(object: &Value, name: &str) -> Option<f32> {
+    real(object.get(name)?)
+}
+
+/// Returns the numbers of a list, if there are as many.
+fn numbers<const N: usize>(list: &Value) -> Option<[f32; N]> {
+    let numbers = list.as_array()?.iter().map(real);
+    numbers.collect::<Option<Vec<_>>>()?.try_into().ok()
+}
+
+/// Returns a number, unless it is infinite or none.
+fn real(number: &Value) -> Option<f32> {
+    Some(number.as_f64()? as f32).filter(|number| number.is_finite())
 }
 
 /// Returns what one command of the game draws.

@@ -35,6 +35,7 @@ pub use crate::material::{
 };
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::model::bones::{Bind, Bone};
+pub use crate::model::physics::{Body, Collider, Drive, Joint, Solid, Surface};
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};
