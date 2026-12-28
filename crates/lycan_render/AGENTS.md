@@ -46,6 +46,7 @@ Surfaces reflect the sun, and the pictures of `probes.rs` where the map has some
 Everything toward the sun throws a shadow, however far away it is.
 The game limits that by what the camera sees, so some places that are sunny there are shady here.
 With such a limit, the shadows of high trees would come and go whenever the camera turns.
+In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
 `shadows.rs` keeps the shadows until the camera, the sun or the map changes.
 
 ## Air

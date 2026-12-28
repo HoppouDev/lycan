@@ -2,7 +2,9 @@
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
+use bevy::light::cascade::{Cascade, Cascades};
 use bevy::prelude::*;
+use lycan_recording::METERS;
 
 use super::camera::MapView;
 use super::land::Land;
@@ -12,8 +14,13 @@ use super::{CurrentWeather, MAP_LAYER};
 pub const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
 /// Is how far shadows reach in meters.
 const SHADOWS: f32 = 1200.0;
-/// Is how far the sharpest shadows reach in meters, which is about as in the game.
-const NEAR_SHADOWS: f32 = 30.0;
+/// Is how far the sharpest shadows reach in meters, so that the whole ball below has them.
+const NEAR_SHADOWS: f32 = 34.0;
+/// Are how far ahead the ball is in which the game has its sharpest shadows, and its radius.
+const BALL_AHEAD: f32 = 258.0 * METERS;
+const BALL_RADIUS: f32 = 1054.0 * METERS;
+/// Is how far from that ball toward the sun the game looks for what throws them.
+const BEHIND: f32 = 4096.0 * METERS;
 /// Is how many times shadows get less sharp on the way.
 const CASCADES: usize = 3;
 
@@ -39,6 +46,40 @@ pub(super) fn create(mut commands: Commands) {
         Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
         RenderLayers::layer(MAP_LAYER),
     ));
+}
+
+/// Lets the depth of the sharpest shadows begin where the game has nothing that throws them.
+///
+/// What is even closer to the sun still throws them, but always has a depth of 1.
+pub(super) fn begin(
+    mut suns: Query<&mut Cascades, With<MapSun>>,
+    views: Query<&GlobalTransform, With<MapView>>,
+) {
+    for mut cascades in &mut suns {
+        for (view, parts) in &mut cascades.cascades {
+            if let (Ok(view), Some(part)) = (views.get(*view), parts.first_mut()) {
+                *part = beginning_higher(part, view);
+            }
+        }
+    }
+}
+
+/// Returns the same part of the shadows with more space toward the sun.
+fn beginning_higher(part: &Cascade, view: &GlobalTransform) -> Cascade {
+    let ball = view.translation() + view.forward() * BALL_AHEAD;
+    let [toward_sun, begin] = [
+        part.world_from_cascade.z_axis,
+        part.world_from_cascade.w_axis,
+    ]
+    .map(Vec4::truncate);
+    let more = ((ball - begin).dot(toward_sun) + BALL_RADIUS + BEHIND).max(0.0);
+    let depth = part.clip_from_cascade.z_axis.z.recip();
+    let flatter = Mat4::from_scale(vec3(1.0, 1.0, depth / (depth + more)));
+    Cascade {
+        clip_from_cascade: flatter * part.clip_from_cascade,
+        clip_from_world: flatter * part.clip_from_world,
+        ..part.clone()
+    }
 }
 
 /// Turns all lights to where the sun of the map is, and gives the map the colors of its light.
@@ -69,5 +110,38 @@ pub(super) fn shine(
         if (light.color, light.brightness) != (sky, 1.0) {
             (light.color, light.brightness) = (sky, 1.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn depth_begins_as_far_toward_the_sun_as_in_the_game() {
+        let sun = Transform::from_xyz(5.0, 40.0, -3.0).looking_to(-SUN, Vec3::Y);
+        let world_from_cascade = sun.to_matrix();
+        // This is how Bevy makes them, here 60 m wide and 50 m deep.
+        let clip_from_cascade = Mat4::from_cols(
+            Vec4::X / 30.0,
+            Vec4::Y / 30.0,
+            Vec4::Z / 50.0,
+            vec4(0.0, 0.0, 1.0, 1.0),
+        );
+        let part = Cascade {
+            world_from_cascade,
+            clip_from_cascade,
+            clip_from_world: clip_from_cascade * world_from_cascade.inverse(),
+            texel_size: 0.03,
+        };
+        let view = Transform::from_xyz(1.0, 2.0, 3.0).looking_to(Vec3::X, Vec3::Y);
+        let new = beginning_higher(&part, &view.into());
+
+        let limit = vec3(1.0 + BALL_AHEAD, 2.0, 3.0) + SUN.normalize() * (BALL_RADIUS + BEHIND);
+        assert!((new.clip_from_world.project_point3(limit).z - 1.0).abs() < 1e-4);
+        // Everything else stays where it was.
+        let end = sun.transform_point(vec3(10.0, -20.0, -50.0));
+        let [old, new] = [part, new].map(|part| part.clip_from_world.project_point3(end));
+        assert!(old.distance(new) < 1e-4, "{old} became {new}");
     }
 }

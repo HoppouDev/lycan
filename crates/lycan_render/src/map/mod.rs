@@ -109,6 +109,9 @@ impl Plugin for MapPlugin {
                 (light::shine, dew::follow)
                     .before(TransformSystems::Propagate)
                     .before(VisibilitySystems::VisibilityPropagate),
+                light::begin
+                    .after(SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(SimulationLightSystems::UpdateLightFrusta),
             ),
         );
     }
