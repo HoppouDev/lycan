@@ -40,6 +40,10 @@ pub(crate) fn find(window: &MainWindow, place: Vec2) -> Option<usize> {
 }
 
 /// Puts a mark on everyone in the view.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(super) fn place(
     front: NonSend<Front>,
     crowd: Res<Crowd>,

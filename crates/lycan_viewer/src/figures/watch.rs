@@ -43,6 +43,10 @@ fn shift(clip: Mat4, height: f32, from: &Someone, to: &Someone) -> f32 {
 }
 
 /// Finds out whether people moved so far that the view has to change, and when they will have.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(crate) fn watch(
     crowd: Res<Crowd>,
     playback: Res<Playback>,

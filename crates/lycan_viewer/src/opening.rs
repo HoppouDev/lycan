@@ -72,6 +72,10 @@ pub(crate) fn open(
 }
 
 /// Takes what the background thread finished.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(crate) fn receive(
     mut commands: Commands,
     workshop: Option<ResMut<Workshop>>,

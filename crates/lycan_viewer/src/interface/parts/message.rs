@@ -42,6 +42,10 @@ pub(super) fn show_title(front: NonSend<Front>, opened: Option<Res<Opened>>) {
 }
 
 /// Shows the [`Status`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(super) fn show_status(
     front: NonSend<Front>,
     status: Res<Status>,

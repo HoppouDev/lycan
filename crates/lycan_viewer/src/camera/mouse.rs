@@ -146,6 +146,10 @@ impl Steering<'_, '_, '_> {
 /// Lets the mouse look around in 3D, and move the map in 2D.
 ///
 /// The wheel changes how fast the camera flies, or how near it is where it doesn't fly.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(crate) fn steer(
     mut touches: MessageReader<Touch>,
     mut hand: Local<Hand>,

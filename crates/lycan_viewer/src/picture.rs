@@ -102,6 +102,10 @@ impl PictureSize {
 }
 
 /// Starts a picture of what the view shows, unless there is one already.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(crate) fn start(
     mut commands: Commands,
     mut asked: MessageReader<TakePicture>,

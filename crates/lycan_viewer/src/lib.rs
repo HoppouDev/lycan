@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 #![expect(
     clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
     clippy::type_complexity,
     reason = "Bevy gives systems everything they use as a parameter, by value"
 )]

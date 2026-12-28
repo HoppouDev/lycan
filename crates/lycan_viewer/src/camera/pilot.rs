@@ -130,6 +130,10 @@ impl Pilot {
 }
 
 /// Plans the ways that were asked for.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(crate) fn plan(
     mut asked: MessageReader<Move>,
     camera: Single<(&Camera, &Transform, &Projection, &PanOrbitCamera, &Rays), With<View>>,

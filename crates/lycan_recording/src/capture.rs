@@ -58,7 +58,7 @@ impl Captures {
 
     /// Returns these captures and later ones, for which there is only a single allocation.
     #[must_use]
-    pub fn followed_by(&self, later: &Captures) -> Self {
+    pub(crate) fn followed_by(&self, later: &Captures) -> Self {
         let end = self.slots.len();
         let starts = later.starts.iter().map(|start| end + start);
         Captures {
