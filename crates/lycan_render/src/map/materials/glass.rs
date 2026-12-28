@@ -1,0 +1,63 @@
+//! Has the material for glass on a map, whose shader is a port of that of the game.
+
+use bevy::pbr::Material;
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::shader::ShaderRef;
+
+/// Is glass on a map.
+#[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
+pub(crate) struct Glass {
+    #[uniform(0)]
+    look: Look,
+    #[sampler(1)]
+    #[texture(2)]
+    color: Option<Handle<Image>>,
+    #[texture(3)]
+    bumps: Option<Handle<Image>>,
+}
+
+/// Has the values of [`lycan_map::Glass`] in the form that shaders need.
+#[derive(Clone, Copy, Debug, ShaderType)]
+struct Look {
+    tint: Vec3,
+    roughness: f32,
+    absorption: f32,
+    blur: f32,
+    refraction: f32,
+    has_bumps: u32,
+}
+
+impl Glass {
+    /// Creates the material with the textures of the map.
+    pub(crate) fn new(
+        material: &lycan_map::Material,
+        glass: lycan_map::Glass,
+        textures: &[Handle<Image>],
+    ) -> Self {
+        let texture = |number: usize| textures[number].clone();
+        Glass {
+            look: Look {
+                tint: Vec4::from_array(material.color).truncate(),
+                roughness: material.roughness,
+                absorption: glass.absorption,
+                blur: glass.blur,
+                refraction: glass.refraction,
+                has_bumps: u32::from(material.bumps.is_some()),
+            },
+            color: material.texture.map(texture),
+            bumps: material.bumps.map(|bumps| texture(bumps.texture)),
+        }
+    }
+}
+
+impl Material for Glass {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://lycan_render/map/materials/glass.wesl".into()
+    }
+
+    /// Lets Bevy draw everything else first, because the shader bends the picture of it.
+    fn reads_view_transmission_texture(&self) -> bool {
+        true
+    }
+}

@@ -51,14 +51,14 @@ With such a limit, the shadows of high trees would come and go whenever the came
 
 ## Materials
 
-`surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, and `water.wesl` that for water.
+`surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, `water.wesl` that for water and `glass.wesl` that for glass.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
 Bumps need the directions of the texture, which only the meshes of materials with bumps keep.
 Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
 Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
 
 The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
-Bevy draws water after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
+Bevy draws water and glass after everything else on the map and gives them the picture and the depth of that, so rays end at the ground below the water.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 
 ## Files

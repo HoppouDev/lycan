@@ -3,15 +3,13 @@
 use glam::{Vec2, Vec3, Vec4Swizzles};
 
 use super::settings::Settings;
-use super::{Bank, Fuzz, Kind, Material, Varied, Water, fur, plant, standard};
+use super::{Bank, Fuzz, Kind, Material, Varied, Water, fur, glass, plant, standard};
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::mesh::Mesh;
 
 /// Is how much water hides what is in it.
 const WATER: f32 = 0.6;
-/// Is how much glass hides what is behind it.
-const GLASS: f32 = 0.35;
 
 /// Is a material as it is in its file.
 #[derive(Debug, PartialEq)]
@@ -61,7 +59,7 @@ impl Paint {
             },
             "fur" => fur::read(&settings, folders, base),
             "river" => water(&settings, base),
-            "glass" => glass(&settings, base),
+            "glass" => glass::read(&settings, base),
             "terrain_vertex_blended" => bank(&settings, folders, base),
             "colorvarients" => varied(&settings, base),
             _ => {
@@ -97,15 +95,6 @@ fn water(settings: &Settings, material: Material<String>) -> Material<String> {
         texture: None,
         casts_shadow: false,
         kind: water.map_or(Kind::Plain, Kind::Water),
-        ..material
-    }
-}
-
-fn glass(settings: &Settings, material: Material<String>) -> Material<String> {
-    let color = settings.color("g_flTintColor").unwrap_or(Vec3::ONE);
-    Material {
-        color: color.extend(GLASS).to_array(),
-        texture: None,
         ..material
     }
 }
@@ -215,6 +204,20 @@ mod tests {
         assert_eq!([standard.shine_shade, clamped.shine_shade], [0.0, 1.0]);
         let bumps = standard.bumps.unwrap();
         assert_eq!((bumps.texture.as_str(), bumps.power), ("a.vtex", 1.0));
+    }
+
+    #[test]
+    fn glass_is_never_thinner_than_air() {
+        let settings = json!({
+            "m_shaderName": "shaders/glass.shader",
+            "m_floatParams": [{ "m_name": "g_flRefractionStrength", "m_flValue": 0.0 }],
+            "m_vectorParams": [{ "m_name": "TextureRoughness", "m_value": [0.25, 0.25, 0.25, 0.0] }],
+        });
+        let material = read("glass", &settings).unwrap().material;
+        let Kind::Glass(glass) = material.kind else {
+            panic!("{:?} is no glass", material.kind);
+        };
+        assert_eq!((glass.refraction, material.roughness), (1.0, 0.25));
     }
 
     #[test]

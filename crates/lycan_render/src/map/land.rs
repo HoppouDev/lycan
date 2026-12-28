@@ -13,6 +13,7 @@ use lycan_map::{Kind, Light, Material};
 use lycan_recording::METERS;
 
 use super::light::SUN;
+use super::materials::glass::Glass;
 use super::materials::ground::Painted;
 use super::materials::surface::Surface;
 use super::materials::water::Water;
@@ -120,6 +121,7 @@ pub(super) struct Stock<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     surfaces: ResMut<'w, Assets<Surface>>,
     waters: ResMut<'w, Assets<Water>>,
+    glasses: ResMut<'w, Assets<Glass>>,
     grounds: ResMut<'w, Assets<Painted>>,
 }
 
@@ -132,6 +134,7 @@ enum Coat {
         casts_shadow: bool,
     },
     Water(MeshMaterial3d<Water>),
+    Glass(MeshMaterial3d<Glass>),
 }
 
 /// Is a shape whose meshes Bevy has already.
@@ -196,6 +199,10 @@ impl Stock<'_> {
             let water = self.waters.add(Water::new(water, images));
             return Coat::Water(MeshMaterial3d(water));
         }
+        if let Kind::Glass(glass) = material.kind {
+            let glass = self.glasses.add(Glass::new(material, glass, images));
+            return Coat::Glass(MeshMaterial3d(glass));
+        }
         let surface = Surface::new(material, images);
         Coat::Surface {
             sway: surface.sway(),
@@ -226,7 +233,8 @@ fn spawn_copies(
     coats: &[Coat],
     parent: impl Fn(&Standing) -> Entity,
 ) {
-    let (mut solid, mut lit, mut wet) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut solid, mut lit) = (Vec::new(), Vec::new());
+    let (mut wet, mut clear) = (Vec::new(), Vec::new());
     for copy in copies {
         let model = &models[copy.shape];
         let coat = &coats[model.material];
@@ -249,6 +257,7 @@ fn spawn_copies(
             );
             match coat {
                 Coat::Water(water) => wet.push((part, water.clone(), NotShadowCaster)),
+                Coat::Glass(glass) => clear.push((part, glass.clone(), NotShadowCaster)),
                 Coat::Surface {
                     material,
                     casts_shadow: true,
@@ -263,6 +272,7 @@ fn spawn_copies(
     commands.spawn_batch(solid);
     commands.spawn_batch(lit);
     commands.spawn_batch(wet);
+    commands.spawn_batch(clear);
 }
 
 /// Spawns the painted ground below `root`.

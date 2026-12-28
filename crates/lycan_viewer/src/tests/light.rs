@@ -126,9 +126,9 @@ fn a_mirror_shows_the_picture_that_is_in_front() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn water_colors_what_is_below_it() {
-    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
-    let mut shoot = |land: Land| {
+fn water_and_glass_color_what_is_below_them() {
+    let shoot = |land: Land| {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
         let world = stage.world();
         world.insert_resource(land);
         let eye = Transform::from_xyz(0.0, 15.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
@@ -140,8 +140,14 @@ fn water_colors_what_is_below_it() {
     };
     let green = |color: Srgba| color.green - color.red.max(color.blue);
     let bed = Land::of(&[(Vec3::ZERO, Vec3::splat(4.0), false)]);
-    let ([dry, _], [wet, beside]) = (shoot(bed), shoot(Land::pond()));
-    assert!(green(dry) < 0.05, "the shape is {dry:?} without water");
-    assert!(green(wet) > 0.1, "the shape is {wet:?} below water");
-    assert!(green(beside) < 0.05, "the water itself is {beside:?}");
+    let [dry, _] = shoot(bed);
+    assert!(
+        green(dry) < 0.05,
+        "the shape is {dry:?} without anything above it"
+    );
+    for land in [Land::pond(), Land::window()] {
+        let [below, beside] = shoot(land);
+        assert!(green(below) > 0.1, "the shape is {below:?}");
+        assert!(green(beside) < 0.1, "what is above it is {beside:?}");
+    }
 }

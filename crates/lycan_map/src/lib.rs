@@ -30,7 +30,7 @@ pub use crate::ground::{Ground, Layer};
 pub use crate::light::Light;
 pub use crate::map::Map;
 pub use crate::material::{
-    Bank, BankLayer, Bumps, Flow, Fur, Fuzz, Kind, Material, Plant, Varied, Water, Wind,
+    Bank, BankLayer, Bumps, Flow, Fur, Fuzz, Glass, Kind, Material, Plant, Varied, Water, Wind,
 };
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::probe::Probe;

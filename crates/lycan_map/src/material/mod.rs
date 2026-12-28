@@ -3,6 +3,7 @@
 mod bank;
 mod fur;
 mod fuzz;
+mod glass;
 mod paint;
 mod plant;
 mod settings;
@@ -13,6 +14,7 @@ mod water;
 pub use self::bank::{Bank, BankLayer};
 pub use self::fur::Fur;
 pub use self::fuzz::Fuzz;
+pub use self::glass::Glass;
 pub(crate) use self::paint::{Paint, sky};
 pub use self::plant::{Plant, Wind};
 pub use self::varied::Varied;
@@ -79,6 +81,8 @@ pub enum Kind<T = usize> {
     Fur(Fur<T>),
     /// Is the bank of a river, where corners mix four textures by their colors.
     Bank(Box<Bank<T>>),
+    /// Bends what is behind it.
+    Glass(Glass),
     /// Is water, for which the color of the material is only a simpler form.
     Water(Box<Water<T>>),
 }
@@ -145,6 +149,7 @@ impl<T> Kind<T> {
             Kind::Fuzz(fuzz) => Kind::Fuzz(fuzz.with(find)?),
             Kind::Fur(fur) => Kind::Fur(fur.with(find)?),
             Kind::Bank(bank) => Kind::Bank(Box::new(bank.with(find)?)),
+            Kind::Glass(glass) => Kind::Glass(*glass),
             Kind::Water(water) => Kind::Water(Box::new(water.with(find)?)),
         })
     }

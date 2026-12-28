@@ -96,8 +96,11 @@ fn embed_shaders(app: &mut App) {
     load_shader_library!(app, "voxels/picture.wesl");
     embedded_asset!(app, "map/materials/ground.wesl");
     embedded_asset!(app, "map/materials/water.wesl");
+    embedded_asset!(app, "map/materials/glass.wesl");
     embedded_asset!(app, "map/materials/surface.wesl");
     load_shader_library!(app, "map/materials/light.wesl");
+    load_shader_library!(app, "map/materials/behind.wesl");
+    load_shader_library!(app, "map/materials/bumps.wesl");
     load_shader_library!(app, "map/materials/probes.wesl");
     load_shader_library!(app, "map/materials/grade.wesl");
     load_shader_library!(app, "map/materials/units.wesl");

@@ -18,6 +18,7 @@ use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
 
 use self::land::Land;
+use self::materials::glass::Glass;
 use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
@@ -57,6 +58,7 @@ impl Plugin for MapPlugin {
         app.add_plugins((
             MaterialPlugin::<Painted>::default(),
             MaterialPlugin::<Water>::default(),
+            MaterialPlugin::<Glass>::default(),
             MaterialPlugin::<Surface>::default(),
         ))
         .init_resource::<Land>()

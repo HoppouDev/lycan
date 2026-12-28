@@ -100,15 +100,34 @@ impl Land {
 
     /// Returns a round shape in the middle, with green water high above it.
     pub fn pond() -> Self {
+        Land::below(lycan_map::Material {
+            kind: lycan_map::Kind::Water(Box::new(green())),
+            ..surface()
+        })
+    }
+
+    /// Returns a round shape in the middle, with green glass high above it.
+    pub fn window() -> Self {
+        Land::below(lycan_map::Material {
+            color: [0.0, 0.2, 0.0, 1.0],
+            roughness: 0.1,
+            kind: lycan_map::Kind::Glass(lycan_map::Glass {
+                absorption: 0.5,
+                blur: 0.5,
+                refraction: 1.03,
+            }),
+            ..surface()
+        })
+    }
+
+    /// Returns a round shape in the middle, below something flat with this material.
+    fn below(material: lycan_map::Material) -> Self {
         let bed = (Vec3::ZERO, Vec3::splat(4.0), false);
         let water = (vec3(0.0, 4.0, 0.0), vec3(20.0, 0.1, 20.0), false);
         Land::of(&[bed, water]).with(|ready| {
             // This looks straight up.
             ready.images.push(pixel([128, 128, 255, 255]));
-            ready.materials.push(lycan_map::Material {
-                kind: lycan_map::Kind::Water(Box::new(green())),
-                ..surface()
-            });
+            ready.materials.push(material);
             ready.shapes.push(ball(1));
             ready.copies[1].shape = 1;
         })

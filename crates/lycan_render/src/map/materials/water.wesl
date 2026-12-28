@@ -6,10 +6,11 @@
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, VertexOutput},
     mesh_view_bindings::{
-        depth_prepass_texture, globals, view, view_transmission_sampler, view_transmission_texture,
+        globals, view, view_transmission_sampler, view_transmission_texture,
     },
     view_transformations::{depth_ndc_to_view_z, position_ndc_to_world, uv_to_ndc},
 };
+import lycan_render::map::materials::behind::depth_behind;
 import lycan_render::map::materials::light::{lit, rough, to_camera};
 import lycan_render::map::materials::units::INCH;
 
@@ -62,8 +63,6 @@ const BENT: f32 = 10.0;
 ///
 /// The game allows far more and has bloom, but here it would only make edges of sparkles jagged.
 const BRIGHTEST: f32 = 12.5;
-/// Is less than any depth, so that nothing at all counts as very far away.
-const FARTHEST: f32 = 1e-7;
 
 /// Returns a texture that moves with the flow (`SampleFlowLayer`).
 ///
@@ -92,13 +91,6 @@ fn moving(
 /// Returns a texture that only moves straight on.
 fn scrolling(texture: texture_2d<f32>, uv: vec2<f32>, scroll: vec2<f32>) -> vec3<f32> {
     return textureSample(texture, repeating, uv + globals.time * scroll).rgb;
-}
-
-/// Returns the depth of what is behind the water at a pixel.
-fn depth_behind(pixel: vec2<f32>) -> f32 {
-    let last = vec2<i32>(textureDimensions(depth_prepass_texture)) - 1;
-    let at = clamp(vec2<i32>(pixel), vec2<i32>(0), last);
-    return max(textureLoad(depth_prepass_texture, at, 0), FARTHEST);
 }
 
 /// Returns how far away something with this depth is straight ahead, in inches.

@@ -23,6 +23,8 @@ import bevy_render::globals::Globals;
 @if(!PREPASS_PIPELINE)
 import bevy_pbr::render::mesh_view_bindings::globals;
 @if(!PREPASS_PIPELINE)
+import lycan_render::map::materials::bumps::bent;
+@if(!PREPASS_PIPELINE)
 import lycan_render::map::materials::light::{lit, rough, to_camera};
 import lycan_render::map::materials::units::INCH;
 
@@ -292,19 +294,6 @@ fn unfolded(folded: vec2<f32>) -> vec3<f32> {
     return normalize(vec3<f32>(side, 1.0 - abs(side.x) - abs(side.y)));
 }
 
-/// Returns a direction on the surface in the world (`TransformNormal`).
-fn bent(bump: vec3<f32>, normal: vec3<f32>, in: VertexOutput) -> vec3<f32> {
-    @if(VERTEX_TANGENTS) {
-        let tangent = in.world_tangent.xyz;
-        let right = normalize(tangent - normal * dot(tangent, normal));
-        let down = cross(normal, right) * in.world_tangent.w;
-        // Textures have their green pointing up, but go down.
-        return normalize(bump.x * right - bump.y * down + bump.z * normal);
-    }
-    @else
-    return normal;
-}
-
 /// Returns the color of a plant, which gets another one below and in the wind.
 @if(PLANT)
 fn dyed(color: vec3<f32>, in: VertexOutput) -> vec3<f32> {
@@ -386,12 +375,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let bank = mixed(in);
         surface.color = bank.color;
         surface.roughness = bank.roughness;
-        surface.normal = bent(bank.bump, normal, in);
+        @if(VERTEX_TANGENTS)
+        surface.normal = bent(bank.bump, normal, in.world_tangent);
     }
     @if(BUMPS) {
         let bump = read(own.bumps, in.uv).rgb;
         surface.roughness = pow(bump.b, look.roughness_power);
-        surface.normal = bent(unfolded(bump.rg), normal, in);
+        @if(VERTEX_TANGENTS)
+        surface.normal = bent(unfolded(bump.rg), normal, in.world_tangent);
     }
     @if(!BANK && !PLANT && !FUR)
     surface.shade = read(own.shade, in.uv).r;
