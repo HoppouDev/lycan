@@ -5,7 +5,7 @@
 use std::any::TypeId;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mat::bytemuck::{AnyBitPattern, pod_read_unaligned};
 use mat::{Addr, Error, Map, Memory, Process, Result, Row, inspect};
@@ -23,7 +23,7 @@ const UNMARKED: u64 = !7;
 pub(crate) struct Objects {
     pub(crate) map: Map,
     /// Has each class by what its objects start with, which stays in place unlike the objects.
-    classes: RefCell<HashMap<u64, Rc<Class>>>,
+    classes: RefCell<HashMap<u64, Arc<Class>>>,
     /// Has the mirrored items that were checked with it.
     checked: RefCell<HashSet<TypeId>>,
 }
@@ -40,7 +40,7 @@ struct Class {
 #[derive(Debug)]
 pub(crate) struct Object {
     at: Addr,
-    class: Rc<Class>,
+    class: Arc<Class>,
     bytes: Vec<u8>,
 }
 
@@ -77,12 +77,12 @@ impl Objects {
     pub(crate) fn read(&self, sbox: &Process, at: impl Into<Addr>) -> Result<Object> {
         let at = at.into();
         let start = sbox.read::<u64>(at)? & UNMARKED;
-        let known = self.classes.borrow().get(&start).map(Rc::clone);
+        let known = self.classes.borrow().get(&start).map(Arc::clone);
         let class = match known {
             Some(class) => class,
             None => {
-                let class = Rc::new(Class::of(sbox, &self.map, at)?);
-                self.classes.borrow_mut().insert(start, Rc::clone(&class));
+                let class = Arc::new(Class::of(sbox, &self.map, at)?);
+                self.classes.borrow_mut().insert(start, Arc::clone(&class));
                 class
             }
         };
@@ -160,7 +160,7 @@ mod tests {
         ];
         let object = Object {
             at: Addr::default(),
-            class: Rc::new(Class {
+            class: Arc::new(Class {
                 fields: fields.map(|(name, at)| (name.to_owned(), at)).into(),
                 size: size_of_val(&numbers),
             }),
