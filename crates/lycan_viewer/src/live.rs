@@ -13,7 +13,7 @@ use lycan::clock::unix_time;
 use lycan::ids::Ids;
 use lycan::players::Sample;
 use lycan::server::Server;
-use lycan::session::{Moment, SEARCH_INTERVAL, Session};
+use lycan::session::{INTERVAL, SEARCH_INTERVAL, Session, State};
 use lycan_recording::format::{CAPTURES, RECORDINGS};
 use lycan_recording::steps::{GAP, beat};
 use lycan_recording::{Captures, MapId, PlayerId, Recording, UnixTime, folder};
@@ -21,11 +21,9 @@ use lycan_recording::{Captures, MapId, PlayerId, Recording, UnixTime, folder};
 use crate::recording::Opened;
 use crate::volume::News;
 
-/// Is the time between two looks at the game, between which people move in a line.
-const INTERVAL: Duration = Duration::from_millis(50);
 /// Is how far the view stays behind the game.
 ///
-/// It has to be longer than [`INTERVAL`], so that people move smoothly.
+/// It has to be longer than [`INTERVAL`], between which people move in a line, so that people move smoothly.
 pub(crate) const DELAY: Duration = Duration::from_millis(100);
 /// Is for how long all captures are kept, until a summary has them.
 const RECENT: Duration = Duration::from_secs(10);
@@ -135,12 +133,12 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
         };
         loop {
             match session.players() {
-                Ok(Moment::Playing(samples)) if self.can_add(&samples) => {
+                Ok(State::Playing(samples)) if self.can_add(&samples) => {
                     self.add(&session, &samples)?;
                     sleep(INTERVAL);
                 }
-                Ok(Moment::Closed) => return ControlFlow::Continue(()),
-                Ok(Moment::Playing(_) | Moment::Searching) => {
+                Ok(State::Closed) => return ControlFlow::Continue(()),
+                Ok(State::Playing(_) | State::Searching) => {
                     let text = "Looking for you in the sandbox gamemode or Mouse Fishing";
                     self.wait(text.to_owned())?;
                     sleep(SEARCH_INTERVAL);

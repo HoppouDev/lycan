@@ -9,6 +9,7 @@ publish = false
 glam.workspace = true
 lycan_recording.workspace = true
 mat.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

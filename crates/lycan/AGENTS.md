@@ -9,10 +9,12 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | File | Job |
 | --- | --- |
 | `session.rs` | Follows a game through rejoining and map changes, and is where reading starts |
-| `players/` | Reads everyone's name, place and direction |
+| `players/` | Reads everyone's name, place and direction, with a file for each kind of game |
+| `players/layout.rs` | Checks that the classes of the game are still as we know them |
 | `server.rs` | Reads the server and who is connected |
 | `game.rs` | Finds things by their names in the game's code |
-| `types/` | Mirrors the game's classes as they lie in memory |
+| `types/` | Mirrors the game's classes as they lie in memory, with a file for each |
+| `error.rs` | Tells why the game can't be read |
 | `ids.rs` | Gives players and maps their ids, and turns players into captures |
 | `recorder/tape.rs` | Writes captures to the files of a recording |
 | `clock.rs` | Tells the time for captures, which never goes back |

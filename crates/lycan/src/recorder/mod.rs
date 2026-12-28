@@ -7,33 +7,45 @@ pub mod control;
 
 mod tape;
 
-use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::thread::sleep;
-use std::time::Duration;
 
 use lycan_recording::UnixTime;
 use lycan_recording::format::{CAPTURES, MAPS, NAMES, RECORDINGS};
+use thiserror::Error;
 
 use self::tape::Tape;
 use crate::clock::unix_time;
-use crate::session::{Moment, SEARCH_INTERVAL, Session};
+use crate::ids;
+use crate::session::{INTERVAL, SEARCH_INTERVAL, Session, State};
 
-/// Follows running players closely, while 8 hours with 60 players stay below 700 MB.
-const INTERVAL: Duration = Duration::from_millis(50);
+/// Tells why nothing is recorded any more.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// Means that the game can't be read.
+    #[error(transparent)]
+    Game(#[from] crate::Error),
+    /// Means that no files can be created for the recording.
+    #[error(transparent)]
+    Create(#[from] io::Error),
+    /// Means that a capture can't be written.
+    #[error(transparent)]
+    Add(#[from] ids::Error),
+}
 
 /// Records every player until the program is stopped, also when the game closes and starts again.
 ///
 /// # Errors
 ///
 /// Fails when the recording can't be written, the game can't be read or an update changed its layout.
-pub fn record() -> Result<(), Box<dyn Error>> {
+pub fn record() -> Result<(), Error> {
     let mut recording = None;
     loop {
         match Session::find() {
-            Err(e @ mat::Error::Denied { .. }) => return Err(e.into()),
+            Err(e @ mat::Error::Denied { .. }) => return Err(Error::Game(e.into())),
             Err(e) => show(&format!("waiting for the game: {e}")),
             Ok(session) => follow(session, &mut recording).inspect_err(|_| show(""))?,
         }
@@ -42,13 +54,13 @@ pub fn record() -> Result<(), Box<dyn Error>> {
 }
 
 /// Records the players in a running game until it closes.
-fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<(), Box<dyn Error>> {
+fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<(), Error> {
     let mut shown = 0;
     loop {
         let samples = match session.players()? {
-            Moment::Closed => return Ok(()),
+            State::Closed => return Ok(()),
             // The local player gets id 0, so only a capture with them can be the first.
-            Moment::Playing(samples) if recording.is_some() || samples[0].is_local => samples,
+            State::Playing(samples) if recording.is_some() || samples[0].is_local => samples,
             _ => {
                 show("looking for you in the sandbox gamemode or Mouse Fishing");
                 sleep(SEARCH_INTERVAL);

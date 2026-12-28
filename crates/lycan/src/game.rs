@@ -3,13 +3,13 @@
 use mat::bytemuck::AnyBitPattern;
 use mat::{Addr, Expr, Map, Memory, Process, Ptr64, Result};
 
-use crate::types::collections::ARRAY_ITEMS;
-
 /// Is the name of the process.
 pub(crate) const GAME: &str = "sbox";
 
 /// Is where the UTF-16 text of a .NET string starts, behind its class and length.
 const STRING_TEXT: u64 = 12;
+/// Is where the items of a .NET array start, behind its class and length.
+const ARRAY_ITEMS: u64 = 0x10;
 /// Limits how much is read when the game replaces a name meanwhile.
 const NAME_MAX: usize = 256;
 /// Limits how much is read when the game replaces a list meanwhile and its length is garbage.

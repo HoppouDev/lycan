@@ -1,25 +1,12 @@
-//! Mirrors the objects of s&box that tell who is connected.
+//! Mirrors who is connected to a server.
 
 use std::mem::offset_of;
 
 use mat::Ptr64;
 use mat::bytemuck::{Pod, Zeroable};
 
+use super::guid::Guid;
 use super::mirror::Mirror;
-use super::sandbox::{GameObject, Guid};
-
-/// Starts what connects a [`GameObject`] to other computers.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-#[bytemuck(crate = "mat::bytemuck")]
-pub(crate) struct NetworkObject {
-    pub(crate) class: Ptr64,
-    pub(crate) game_object: Ptr64<GameObject>,
-    _state: [u64; 13],
-    pub(crate) creator: Guid,
-    /// Is [`ConnectionInfo::id`] of the player who controls the object.
-    pub(crate) owner: Guid,
-}
 
 /// Holds a connection in a `Dictionary<Guid, ConnectionInfo>`.
 #[repr(C)]
@@ -61,14 +48,6 @@ pub(crate) struct ConnectionInfo {
     _pad2: [u8; 4],
     /// Is a .NET `DateTime` in UTC.
     pub(crate) connection_time: u64,
-}
-
-impl Mirror for NetworkObject {
-    const FIELDS: &[(&str, usize)] = &[
-        ("GameObject", offset_of!(Self, game_object)),
-        ("Creator._a", offset_of!(Self, creator)),
-        ("Owner._a", offset_of!(Self, owner)),
-    ];
 }
 
 impl Mirror for ConnectionInfo {

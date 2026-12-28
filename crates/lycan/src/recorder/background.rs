@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lycan_recording::UnixTime;
 use lycan_recording::format::{CAPTURES, RECORDINGS};
+use thiserror::Error;
 
 /// Is the argument that makes this program a recorder.
 pub const RECORD: &str = "record";
@@ -22,9 +23,19 @@ const THIS_PROGRAM: &str = "/proc/self/exe";
 /// Has what recorders without a terminal would print.
 const LOG: &str = "recorder.log";
 
+/// Tells why a recorder can't be stopped.
+#[derive(Debug, Error)]
+pub(crate) enum StopError {
+    #[error(transparent)]
+    Kill(#[from] io::Error),
+    /// Has what the system says, such as that the process belongs to someone else.
+    #[error("{0}")]
+    Refused(String),
+}
+
 /// Is a running recorder, no matter who started it.
 #[derive(Debug)]
-pub struct Recorder {
+pub(crate) struct Recorder {
     pid: u32,
     /// Is missing until the first capture.
     folder: Option<PathBuf>,
@@ -40,7 +51,7 @@ pub struct Progress {
     /// Is in bytes.
     pub size: u64,
     /// Is how long ago the last capture was written.
-    pub idle: Duration,
+    idle: Duration,
 }
 
 impl Progress {
@@ -58,7 +69,7 @@ impl Progress {
 /// # Errors
 ///
 /// Fails when the folder for recordings can't be written or no process can be started.
-pub fn start() -> io::Result<Child> {
+pub(crate) fn start() -> io::Result<Child> {
     fs::create_dir_all(RECORDINGS)?;
     let log = File::create(Path::new(RECORDINGS).join(LOG))?;
     Command::new(THIS_PROGRAM)
@@ -73,7 +84,7 @@ pub fn start() -> io::Result<Child> {
 }
 
 /// Returns why a recorder that ran at the time `since` failed, if [`start`] started it.
-pub fn failure(since: SystemTime) -> Option<String> {
+pub(crate) fn failure(since: SystemTime) -> Option<String> {
     let path = Path::new(RECORDINGS).join(LOG);
     // An older reason belongs to an earlier recorder.
     path.metadata()
@@ -90,7 +101,7 @@ pub fn failure(since: SystemTime) -> Option<String> {
 
 impl Recorder {
     /// Finds a running recorder, and the latest one when there are several.
-    pub fn find() -> Option<Self> {
+    pub(crate) fn find() -> Option<Self> {
         let processes = fs::read_dir("/proc").ok()?.flatten();
         let pids = processes.filter_map(|entry| entry.file_name().to_str()?.parse().ok());
         let pid = pids.filter(|pid| is_recorder(*pid)).max()?;
@@ -106,12 +117,12 @@ impl Recorder {
     }
 
     /// Returns whether it still records.
-    pub fn is_running(&self) -> bool {
+    pub(crate) fn is_running(&self) -> bool {
         is_recorder(self.pid)
     }
 
     /// Returns the progress, or nothing before the first capture.
-    pub fn progress(&mut self) -> Option<Progress> {
+    pub(crate) fn progress(&mut self) -> Option<Progress> {
         if self.folder.is_none() {
             self.folder = recorded_folder(self.pid);
         }
@@ -134,7 +145,7 @@ impl Recorder {
     /// # Errors
     ///
     /// Fails when the process belongs to someone else.
-    pub fn stop(&self) -> io::Result<()> {
+    pub(crate) fn stop(&self) -> Result<(), StopError> {
         // By now the number could belong to another program.
         if !self.is_running() {
             return Ok(());
@@ -142,9 +153,10 @@ impl Recorder {
         let output = Command::new("kill").arg(self.pid.to_string()).output()?;
         match output.status.success() {
             true => Ok(()),
-            false => Err(io::Error::other(
-                String::from_utf8_lossy(&output.stderr).trim(),
-            )),
+            false => {
+                let reason = String::from_utf8_lossy(&output.stderr);
+                Err(StopError::Refused(reason.trim().to_owned()))
+            }
         }
     }
 }

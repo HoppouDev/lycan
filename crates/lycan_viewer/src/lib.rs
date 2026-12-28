@@ -64,7 +64,7 @@ use crate::volume::Source;
 pub fn run() -> Result<(), Box<dyn Error>> {
     let argument = env::args_os().nth(1);
     if argument.as_deref() == Some(OsStr::new(background::RECORD)) {
-        return recorder::record();
+        return Ok(recorder::record()?);
     }
     let source = argument.map(|folder| Source::Folder(PathBuf::from(folder), MapChoice::Longest));
     let stage = Stage::new(source.or_else(first), ());

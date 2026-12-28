@@ -1,14 +1,18 @@
 //! Follows the players of a running game, through rejoining and map changes, until it closes.
 
-use std::error::Error;
 use std::time::Duration;
 
 use mat::{Map, Memory, Process};
 
+use crate::error::Result;
 use crate::game::GAME;
 use crate::players::{self, Sample};
 use crate::server::{self, Server};
 
+/// Is the time between two looks at the players.
+///
+/// It follows running players closely, while 8 hours with 60 players stay below 700 MB.
+pub const INTERVAL: Duration = Duration::from_millis(50);
 /// Is how long to wait before searching again, because a search is slow and a menu can stay open for hours.
 pub const SEARCH_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -19,7 +23,7 @@ const CHECKS: u32 = 10;
 
 /// Tells what a game is doing.
 #[derive(Debug)]
-pub enum Moment {
+pub enum State {
     /// Means that the game is gone, and a new session is needed when it returns.
     Closed,
     /// Means that nobody is found, such as in a menu.
@@ -56,13 +60,13 @@ impl Session {
     /// # Errors
     ///
     /// Fails when the game can't be read or an update changed its layout.
-    pub fn players(&mut self) -> Result<Moment, Box<dyn Error>> {
+    pub fn players(&mut self) -> Result<State> {
         if !self.sbox.is_running() {
-            return Ok(Moment::Closed);
+            return Ok(State::Closed);
         }
         let mut samples = match players::read(&self.sbox, &self.map) {
             Err(e @ mat::Error::Denied { .. }) => return Err(e.into()),
-            Err(e) if e.is_fatal() => return Ok(Moment::Closed),
+            Err(e) if e.is_fatal() => return Ok(State::Closed),
             found => found.unwrap_or_default(),
         };
         if samples.is_empty() {
@@ -70,7 +74,7 @@ impl Session {
             if let Ok(map) = self.sbox.map() {
                 self.map = map;
             }
-            return Ok(Moment::Searching);
+            return Ok(State::Searching);
         }
         if self.checks_left > 0 {
             self.checks_left -= 1;
@@ -81,11 +85,11 @@ impl Session {
                     self.players()
                 }
                 Err(e) if self.checks_left == 0 => Err(e),
-                Err(_) => Ok(Moment::Searching),
+                Err(_) => Ok(State::Searching),
             };
         }
         samples.sort_by_key(|sample| !sample.is_local);
-        Ok(Moment::Playing(samples))
+        Ok(State::Playing(samples))
     }
 
     /// Reads the server that the players are on, or nothing when nobody else can join.
@@ -93,7 +97,7 @@ impl Session {
     /// # Errors
     ///
     /// Fails when the game can't be read or an update changed its layout.
-    pub fn server(&self, samples: &[Sample]) -> Result<Option<Server>, Box<dyn Error>> {
+    pub fn server(&self, samples: &[Sample]) -> Result<Option<Server>> {
         server::read(&self.sbox, &self.map, samples)
     }
 }

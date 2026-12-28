@@ -1,17 +1,18 @@
 //! Reads the server that the game is on and who is connected to it.
 
-use std::error::Error;
 use std::time::Duration;
 
 use lycan_recording::UnixTime;
 use mat::{Addr, Map, Memory, Process};
 
+use crate::error::Result;
 use crate::game::{entries, find, text};
 use crate::players::Sample;
-use crate::types::collections::Dictionary;
+use crate::types::connection_info::{ConnectionEntry, ConnectionInfo};
+use crate::types::dictionary::Dictionary;
+use crate::types::guid::Guid;
 use crate::types::mirror::check;
-use crate::types::network::{ConnectionEntry, ConnectionInfo, NetworkObject};
-use crate::types::sandbox::Guid;
+use crate::types::network_object::NetworkObject;
 
 /// Is the class whose static fields describe the server.
 const NETWORKING: &str = "Sandbox.Engine!Sandbox.Networking";
@@ -50,11 +51,7 @@ pub struct Connection {
 /// # Errors
 ///
 /// Fails when a game update moved a field, or when the game can't be read.
-pub(crate) fn read(
-    sbox: &Process,
-    map: &Map,
-    samples: &[Sample],
-) -> Result<Option<Server>, Box<dyn Error>> {
+pub(crate) fn read(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Option<Server>> {
     let field = |path: &str| find(sbox, map, &format!("{NETWORKING}.{path}"));
     if sbox.read_ptr(field("_system")?)? == Addr::default() {
         return Ok(None);
@@ -86,7 +83,7 @@ pub(crate) fn read(
 }
 
 /// Returns the connection that controls each player.
-fn owners(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Vec<Guid>, Box<dyn Error>> {
+fn owners(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Vec<Guid>> {
     if let Some(sample) = samples.iter().find(|sample| !sample.network.is_null()) {
         check::<NetworkObject>(sbox, map, sample.network.into())?;
     }

@@ -47,8 +47,7 @@ impl State {
 /// Finds, starts and stops recorders.
 #[derive(Debug, Default)]
 pub struct Control {
-    /// Tells what the recorder does.
-    pub state: State,
+    state: State,
     recorder: Option<Recorder>,
     /// Is the recorder if this program started it, which then has to collect it.
     child: Option<Child>,
@@ -57,6 +56,11 @@ pub struct Control {
 }
 
 impl Control {
+    /// Tells what the recorder does.
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
     /// Returns whether a recorder runs.
     pub fn is_active(&self) -> bool {
         self.recorder.is_some()

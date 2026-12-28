@@ -4,8 +4,21 @@ use std::io::{self, Sink, Write};
 
 use lycan_recording::format::Entry;
 use lycan_recording::{Captures, MapId, PlayerId, UnixTime};
+use thiserror::Error;
 
 use crate::players::Sample;
+
+/// Tells why someone or a map gets no id.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// Means that there are more names than ids.
+    #[error("there are too many names for one recording")]
+    Full,
+    /// Means that a new name can't be written.
+    #[error(transparent)]
+    Write(#[from] io::Error),
+}
 
 /// Knows the ids of all players and maps, and writes each new name into a file.
 #[derive(Debug)]
@@ -39,11 +52,11 @@ impl<W: Write> Ids<W> {
         time: UnixTime,
         samples: &[Sample],
         captures: &mut Captures,
-    ) -> io::Result<()> {
+    ) -> Result<(), Error> {
         let Some(first) = samples.first() else {
             return Ok(());
         };
-        let map = MapId::new(self.maps.id(&first.scene)?).ok_or_else(full)?;
+        let map = MapId::new(self.maps.id(&first.scene)?).ok_or(Error::Full)?;
         let players = self.players(samples)?;
         let entry =
             |(sample, player): (&Sample, PlayerId)| Entry::new(player, sample.position, sample.yaw);
@@ -56,8 +69,8 @@ impl<W: Write> Ids<W> {
     /// # Errors
     ///
     /// Fails when the name can't be written, or when there are too many.
-    pub fn player(&mut self, name: &str) -> io::Result<PlayerId> {
-        PlayerId::new(self.players.id(name)?).ok_or_else(full)
+    pub fn player(&mut self, name: &str) -> Result<PlayerId, Error> {
+        PlayerId::new(self.players.id(name)?).ok_or(Error::Full)
     }
 
     /// Returns the ids of everyone at one moment, which all differ.
@@ -67,7 +80,7 @@ impl<W: Write> Ids<W> {
     /// # Errors
     ///
     /// Fails when a name can't be written, or when there are too many.
-    pub fn players(&mut self, samples: &[Sample]) -> io::Result<Vec<PlayerId>> {
+    pub fn players(&mut self, samples: &[Sample]) -> Result<Vec<PlayerId>, Error> {
         // Whoever is first can change when one of them leaves, which only Steam ids could prevent.
         let mut ids = Vec::with_capacity(samples.len());
         for sample in samples {
@@ -86,11 +99,6 @@ impl<W: Write> Ids<W> {
     pub fn names(&self) -> &[String] {
         &self.players.names
     }
-}
-
-/// Tells that there are more names than ids.
-fn full() -> io::Error {
-    io::Error::other("there are too many names for one recording")
 }
 
 /// Gives each name the number of its line.
@@ -179,6 +187,6 @@ mod tests {
         let mut ids = Ids::default();
         ids.players.names = (0..=u16::MAX).map(|number| number.to_string()).collect();
         assert_eq!(ids.player("7").unwrap(), PlayerId::from(7));
-        assert!(ids.player("new").is_err());
+        assert!(matches!(ids.player("new"), Err(Error::Full)));
     }
 }

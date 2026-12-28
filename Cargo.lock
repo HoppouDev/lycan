@@ -4147,6 +4147,7 @@ dependencies = [
  "glam",
  "lycan_recording",
  "mat",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

@@ -2,11 +2,11 @@
 //!
 //! [`lycan_recording::format`] describes them.
 
-use std::io::{self, Write};
+use std::io::Write;
 
 use lycan_recording::{Captures, UnixTime};
 
-use crate::ids::Ids;
+use crate::ids::{self, Ids};
 use crate::players::Sample;
 
 /// Writes captures, and the names that their ids stand for.
@@ -33,7 +33,7 @@ impl<W: Write> Tape<W> {
     }
 
     /// Writes a capture of all players, and nothing when there are none.
-    pub(crate) fn add(&mut self, time: UnixTime, samples: &[Sample]) -> io::Result<()> {
+    pub(crate) fn add(&mut self, time: UnixTime, samples: &[Sample]) -> Result<(), ids::Error> {
         self.buffer.clear();
         self.ids.capture(time, samples, &mut self.buffer)?;
         // A single write keeps the capture whole when the program is stopped.

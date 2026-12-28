@@ -9,5 +9,8 @@ pub mod recorder;
 pub mod server;
 pub mod session;
 
+mod error;
 mod game;
 mod types;
+
+pub use self::error::Error;
