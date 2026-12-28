@@ -1,16 +1,15 @@
 //! Reads the pixels of textures, which stay packed as the graphics card wants them.
 
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::mem::offset_of;
 
 use bytemuck::{CheckedBitPattern, NoUninit, Pod, Zeroable, checked};
+use png::{BitDepth, ColorType};
 use ruzstd::decoding::StreamingDecoder;
 
 use crate::error::Error;
 use crate::resource::{Resource, list_at, read_at};
 
-/// Is the most pixels on a side, because the running game needs the memory more.
-const MOST: u32 = 1024;
 /// Is how many pixels each side of a packed square has.
 const BLOCK: u32 = 4;
 
@@ -35,10 +34,15 @@ struct Head {
 impl Head {
     /// Is the flag of a texture that surrounds everything.
     const CUBE: u16 = 0x10;
+    /// Is the format of a texture whose pixels are a whole PNG file.
+    const PNG: u8 = 16;
 
     /// Returns what the texture looks like in the file, with all of its sizes.
     fn pixels(&self, content: Content) -> Result<Pixels, Error> {
-        let format = checked::try_cast(self.format).map_err(|_| Error::Unknown("texture"))?;
+        let format = match self.format {
+            Head::PNG => Format::Rgba8,
+            format => checked::try_cast(format).map_err(|_| Error::Unknown("texture"))?,
+        };
         let size = self.size.map(u32::from);
         let levels = u32::from(self.levels);
         let most = size[0].max(size[1]);
@@ -203,13 +207,16 @@ impl Texture {
         }
     }
 
-    /// Reads a texture without the sizes that are too large.
-    pub(crate) fn read(file: &Resource, content: Content) -> Result<Self, Error> {
+    /// Reads a texture without the sizes that have more pixels than this on a side.
+    pub(crate) fn read(file: &Resource, content: Content, most: u32) -> Result<Self, Error> {
         let block = file.block("DATA")?;
         let head: Head = read_at(block, 0)?;
         let mut pixels = head.pixels(content)?;
+        if head.format == Head::PNG {
+            return Texture::new(pixels, unpack_png(file.rest()?, pixels.size, most)?);
+        }
         let packed = lengths(block, &head)?;
-        let (first, pictures) = pictures(file.rest()?, &pixels, packed.as_deref())?;
+        let (first, pictures) = pictures(file.rest()?, &pixels, packed.as_deref(), most)?;
         pixels.size = pixels.size_at(first);
         if pixels.format != Format::Rgba8 {
             // The graphics card wants the largest size to fill whole squares.
@@ -269,13 +276,30 @@ impl Picture<'_> {
     }
 }
 
+/// Returns the pixels of a PNG file, which has to have this size.
+fn unpack_png(file: &[u8], size: [u32; 2], most: u32) -> Result<Vec<u8>, Error> {
+    let broken = |_| Error::Unknown("picture");
+    let mut reader = png::Decoder::new(Cursor::new(file))
+        .read_info()
+        .map_err(broken)?;
+    let has_bytes = reader.output_color_type() == (ColorType::Rgba, BitDepth::Eight);
+    // The size decides how much memory it takes, whatever is in the file.
+    if !has_bytes || reader.info().size() != size.into() || size.iter().any(|side| *side > most) {
+        return Err(Error::Unknown("picture"));
+    }
+    let mut data = vec![0; Format::Rgba8.length(size)];
+    reader.next_frame(&mut data).map_err(broken)?;
+    Ok(data)
+}
+
 /// Returns the first size that is small enough, and the pictures from it on.
 fn pictures<'a>(
     mut rest: &'a [u8],
     pixels: &Pixels,
     packed: Option<&[u32]>,
+    most: u32,
 ) -> Result<(u32, Vec<Picture<'a>>), Error> {
-    let is_small = |level: &u32| pixels.size_at(*level).iter().all(|side| *side <= MOST);
+    let is_small = |level: &u32| pixels.size_at(*level).iter().all(|side| *side <= most);
     let first = (0..pixels.levels).find(is_small);
     let first = first.unwrap_or(pixels.levels - 1);
     let mut pictures = Vec::new();
@@ -380,7 +404,7 @@ pub(crate) mod tests {
     }
 
     fn read(bytes: Vec<u8>) -> Result<Texture, Error> {
-        Texture::read(&Resource::new(bytes)?, Content::Colors)
+        Texture::read(&Resource::new(bytes)?, Content::Colors, 1024)
     }
 
     #[test]
@@ -414,6 +438,46 @@ pub(crate) mod tests {
         let pixels = texture.pixels;
         assert_eq!((pixels.size, pixels.levels), ([1024, 1024], 3));
         assert_eq!(texture.data[0], 2);
+    }
+
+    /// Writes a texture that says it has this size, and has a PNG file with 2 x 1 pixels.
+    fn write_png(size: [u16; 2], color: ColorType) -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 2, 1);
+        encoder.set_color(color);
+        let pixels = [1, 2, 3, 4, 5, 6, 7, 8];
+        let mut writer = encoder.write_header().unwrap();
+        let pixels = &pixels[..2 * color.samples()];
+        writer.write_image_data(pixels).unwrap();
+        writer.finish().unwrap();
+        let head = Head {
+            size,
+            format: Head::PNG,
+            levels: 1,
+            ..head(0, Format::Rgba8)
+        };
+        file(&[("DATA", bytes_of(&head))], &png)
+    }
+
+    #[test]
+    fn unpacks_pictures_that_are_files_themselves() {
+        let texture = read(write_png([2, 1], ColorType::Rgba)).unwrap();
+        assert_eq!(texture.pixels.format, Format::Rgba8);
+        assert_eq!(texture.data, [1, 2, 3, 4, 5, 6, 7, 8]);
+        let others = [
+            write_png([2, 2], ColorType::Rgba),
+            write_png([2, 1], ColorType::Rgb),
+        ];
+        for other in others {
+            assert!(matches!(read(other), Err(Error::Unknown("picture"))));
+        }
+    }
+
+    #[test]
+    fn leaves_out_pictures_that_need_too_much_memory() {
+        let file = Resource::new(write_png([2, 1], ColorType::Rgba)).unwrap();
+        assert!(Texture::read(&file, Content::Colors, 2).is_ok());
+        assert!(Texture::read(&file, Content::Colors, 1).is_err());
     }
 
     #[test]

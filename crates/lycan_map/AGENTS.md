@@ -36,6 +36,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - The shaders of the game are not run.
   Those that maps use are ported to [lycan_render](../lycan_render/AGENTS.md), and `material/` and `ground/` read their values.
   Each shader is a `Kind`, and what lacks a texture becomes a simpler one.
+  Only faces are left out then, because their material has no pictures of its own.
   A material without a value has the default from the shader of the game.
   Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.

@@ -25,6 +25,9 @@ use crate::weather::Weather;
 /// Is how many inches are left over the highest ground, which is enough for a person with a name.
 const HEADROOM: f32 = 140.0;
 
+/// Is the most pixels on a side of a texture, because the running game needs the memory more.
+const MOST: u32 = 1024;
+
 /// Has everything that stands on a map and never moves.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Map {
@@ -208,7 +211,7 @@ impl Map {
             .par_iter()
             .map(|(name, content)| {
                 let path = folders.path(name).ok_or(Error::Missing("texture"))?;
-                Texture::read(&Resource::open(&path)?, *content)
+                Texture::read(&Resource::open(&path)?, *content, MOST)
             })
             .collect();
         let mut numbers = Vec::with_capacity(names.len());

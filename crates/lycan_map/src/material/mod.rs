@@ -1,22 +1,26 @@
 //! Reads materials, and what the shaders of the game need to know about them.
 
 mod bank;
+mod face;
 mod fur;
 mod fuzz;
 mod glass;
 mod paint;
 mod plant;
 mod settings;
+mod skin;
 mod standard;
 mod varied;
 mod water;
 
 pub use self::bank::{Bank, BankLayer};
+pub use self::face::{Face, Pictures, Tile};
 pub use self::fur::Fur;
 pub use self::fuzz::Fuzz;
 pub use self::glass::Glass;
 pub(crate) use self::paint::{Paint, sky};
 pub use self::plant::{Plant, Wind};
+pub use self::skin::Skin;
 pub use self::varied::Varied;
 pub use self::water::{Flow, Water};
 use crate::texture::Content;
@@ -51,8 +55,12 @@ pub struct Material<T = usize> {
     pub sun_shade: f32,
     /// Is the same for the sun that it reflects.
     pub shine_shade: f32,
+    /// Says where it reflects the sun, if its roughness does not say all about that.
+    pub shine: Option<Shine<T>>,
     /// Is the brightest it can look, if it has a limit.
     pub brightest: Option<f32>,
+    /// Says whether it keeps more of its colors in the end, as [`Light::exemption`](crate::Light::exemption) says.
+    pub is_exempt: bool,
     /// Says what else the game does with it.
     pub kind: Kind<T>,
 }
@@ -63,6 +71,19 @@ pub struct Bumps<T = usize> {
     /// Has the direction folded into two numbers, and the roughness in the third one.
     pub texture: T,
     /// Is the power by which the roughness is raised.
+    pub power: f32,
+}
+
+/// Says where a surface reflects the sun, and how strongly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shine<T = usize> {
+    /// Is how much each place reflects in red, or nothing if all of it does.
+    pub mask: Option<T>,
+    /// Is how often the mask repeats.
+    pub repeats: f32,
+    /// Is multiplied with what it reflects.
+    pub strength: f32,
+    /// Is the power by which that is raised.
     pub power: f32,
 }
 
@@ -83,6 +104,10 @@ pub enum Kind<T = usize> {
     Bank(Box<Bank<T>>),
     /// Bends what is behind it.
     Glass(Glass),
+    /// Is the body of a player.
+    Skin(Skin<T>),
+    /// Is the face of a player.
+    Face(Box<Face<T>>),
     /// Is water, for which the color of the material is only a simpler form.
     Water(Box<Water<T>>),
 }
@@ -101,7 +126,9 @@ impl Default for Material<String> {
             shade: None,
             sun_shade: 0.0,
             shine_shade: 1.0,
+            shine: None,
             brightest: None,
+            is_exempt: false,
             kind: Kind::Plain,
         }
     }
@@ -133,7 +160,17 @@ impl<T> Material<T> {
                 .and_then(|name| find(name, Content::Numbers)),
             sun_shade: self.sun_shade,
             shine_shade: self.shine_shade,
+            shine: self.shine.as_ref().map(|shine| Shine {
+                mask: shine
+                    .mask
+                    .as_ref()
+                    .and_then(|name| find(name, Content::Numbers)),
+                repeats: shine.repeats,
+                strength: shine.strength,
+                power: shine.power,
+            }),
             brightest: self.brightest,
+            is_exempt: self.is_exempt,
             kind: self.kind.with(find).unwrap_or(Kind::Plain),
         }
     }
@@ -150,6 +187,8 @@ impl<T> Kind<T> {
             Kind::Fur(fur) => Kind::Fur(fur.with(find)?),
             Kind::Bank(bank) => Kind::Bank(Box::new(bank.with(find)?)),
             Kind::Glass(glass) => Kind::Glass(*glass),
+            Kind::Skin(skin) => Kind::Skin(skin.with(find)?),
+            Kind::Face(face) => Kind::Face(Box::new(face.with(find)?)),
             Kind::Water(water) => Kind::Water(Box::new(water.with(find)?)),
         })
     }

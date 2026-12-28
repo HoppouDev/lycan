@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::material::{Material, Paint};
+use crate::material::{Material, Paint, Pictures};
 use crate::texture::Content;
 
 /// Has all materials and textures that a map needs, each of them once.
@@ -15,6 +15,8 @@ pub(crate) struct Names {
     materials: Vec<Material>,
     /// Are the names of textures, and what their pixels stand for.
     textures: Vec<(String, Content)>,
+    /// Are the pictures for faces, without which those are left out.
+    face: Option<Pictures<String>>,
 }
 
 impl Names {
@@ -38,7 +40,8 @@ impl Names {
         problems: &mut Vec<String>,
     ) -> Option<&(usize, Paint)> {
         if !self.paints.contains_key(name) {
-            let paint = Paint::read(folders, name).unwrap_or_else(|e: Error| {
+            let paint = Paint::read(folders, name, self.face.as_ref());
+            let paint = paint.unwrap_or_else(|e: Error| {
                 problems.push(format!("{name}: {e}"));
                 Some(Paint::default())
             });

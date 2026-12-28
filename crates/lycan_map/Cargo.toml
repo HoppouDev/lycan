@@ -12,6 +12,7 @@ glam.workspace = true
 half.workspace = true
 heatel.workspace = true
 meshopt.workspace = true
+png.workspace = true
 rayon.workspace = true
 ruzstd.workspace = true
 serde_json.workspace = true

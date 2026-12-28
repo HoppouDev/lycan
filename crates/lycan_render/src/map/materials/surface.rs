@@ -167,7 +167,7 @@ impl Surface {
     ) -> Option<&'static str> {
         let look = &mut self.look;
         match kind {
-            Kind::Plain | Kind::Glass(_) | Kind::Water(_) => None,
+            Kind::Plain | Kind::Glass(_) | Kind::Water(_) | Kind::Skin(_) | Kind::Face(_) => None,
             Kind::Plant(plant) => {
                 self.specialize_for_plant(plant, texture);
                 Some("PLANT")

@@ -11,8 +11,12 @@ pub(super) fn read(settings: &Settings, material: Material<String>) -> Material<
     let color = settings.color("g_vColorTint").unwrap_or(Vec3::ONE);
     let color = Vec3::from_array(color.to_array().map(linear));
     let has_holes = settings.is_on("F_ALPHA_TEST");
+    let opacity = match settings.is_on("F_TRANSLUCENT") {
+        true => settings.float_or("g_flOpacityScale", 1.0),
+        false => 1.0,
+    };
     Material {
-        color: color.extend(1.0).to_array(),
+        color: color.extend(opacity).to_array(),
         texture: settings.texture("g_tColor"),
         cutout: has_holes.then(|| settings.float_or("g_flAlphaTestReference", CUTOUT)),
         metalness: settings.float_or("g_flMetalness", 0.0),

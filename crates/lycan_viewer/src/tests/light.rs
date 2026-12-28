@@ -75,6 +75,7 @@ fn the_map_has_the_colors_of_the_game() {
         exposure: 1.319_508,
         brightness: 1.185,
         saturation: 1.04,
+        ..default()
     };
     let dirt = [0.217_09, 0.109_49, 0.033_42];
     let [sunny, shady] = [[183, 127, 63], [131, 72, 19]];

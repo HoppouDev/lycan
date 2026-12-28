@@ -22,6 +22,10 @@ pub struct Light {
     pub brightness: f32,
     /// Is how colorful everything is in the end, where 1 changes nothing.
     pub saturation: f32,
+    /// Is how much exempt materials keep their own colors in the end, from 0 to 1.
+    pub exemption: f32,
+    /// Is how much the exposure leaves out these colors, from 0 to 1.
+    pub exposure_exemption: f32,
 }
 
 impl Default for Light {
@@ -33,6 +37,8 @@ impl Default for Light {
             exposure: 1.0,
             brightness: 1.0,
             saturation: 1.0,
+            exemption: 0.0,
+            exposure_exemption: 0.0,
         }
     }
 }
@@ -70,6 +76,10 @@ impl Light {
                 self.brightness = number("Brightness", 1.0);
                 self.saturation = number("Saturation", 1.0);
             }
+            "Sandbox.ToonExemptTonemapping" => {
+                self.exemption = number("Strength", 1.0);
+                self.exposure_exemption = number("ExposureExemption", 0.0);
+            }
             _ => {}
         }
     }
@@ -94,6 +104,7 @@ mod tests {
                 "MinimumExposure": 1.0, "MaximumExposure": 1.0, "ExposureCompensation": 1.0,
             }),
             json!({ "__type": "Sandbox.ColorAdjustments", "Saturation": 1.5 }),
+            json!({ "__type": "Sandbox.ToonExemptTonemapping", "ExposureExemption": 0.75 }),
             json!({ "__type": "Sandbox.Bloom", "Brightness": 9.0 }),
         ] {
             light.read(&component, Affine3A::IDENTITY);
@@ -105,6 +116,8 @@ mod tests {
             exposure: 2.0,
             brightness: 1.0,
             saturation: 1.5,
+            exemption: 1.0,
+            exposure_exemption: 0.75,
         };
         assert_eq!(light, expected);
     }

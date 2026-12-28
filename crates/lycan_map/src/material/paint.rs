@@ -3,13 +3,18 @@
 use glam::{Vec2, Vec3, Vec4Swizzles};
 
 use super::settings::Settings;
-use super::{Bank, Fuzz, Kind, Material, Varied, Water, fur, glass, plant, standard};
+use super::{
+    Bank, CUTOUT, Face, Fuzz, Kind, Material, Pictures, Shine, Skin, Varied, Water, fur, glass,
+    plant, standard,
+};
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::mesh::Mesh;
 
 /// Is how much water hides what is in it.
 const WATER: f32 = 0.6;
+/// Is the value above which the game takes the setting of an exempt material for true.
+const EXEMPT: f32 = 0.5;
 
 /// Is a material as it is in its file.
 #[derive(Debug, PartialEq)]
@@ -30,7 +35,13 @@ impl Default for Paint {
 
 impl Paint {
     /// Reads a material, or returns nothing for one that can't be shown.
-    pub(crate) fn read(folders: &Folders, name: &str) -> Result<Option<Paint>, Error> {
+    ///
+    /// A face can only be shown with these pictures, because its material has none.
+    pub(crate) fn read(
+        folders: &Folders,
+        name: &str,
+        face: Option<&Pictures<String>>,
+    ) -> Result<Option<Paint>, Error> {
         let settings = Settings::open(folders, name)?;
         let color = settings.color("BaseColor").unwrap_or(Vec3::ONE);
         let base = Material {
@@ -52,10 +63,17 @@ impl Paint {
                 },
                 None => return Ok(None),
             },
-            "lit_clamped" | "toon_lit" => Material {
-                cutout: settings.float("g_flClipThreshold"),
-                brightest: Some(settings.float_or("g_flMaxLitValue", 1.0)),
-                ..base
+            "lit_clamped" | "toon_lit" => clamped(&settings, base),
+            "toon_lit_mouse" => Material {
+                kind: Skin::read(&settings).map_or(Kind::Plain, Kind::Skin),
+                ..clamped(&settings, base)
+            },
+            "toon_face" => match face {
+                Some(pictures) => Material {
+                    kind: Kind::Face(Box::new(Face::read(&settings, pictures.clone()))),
+                    ..masked(&settings, base)
+                },
+                None => return Ok(None),
             },
             "fur" => fur::read(&settings, folders, base),
             "river" => water(&settings, base),
@@ -75,14 +93,42 @@ impl Paint {
     /// Prepares a mesh for this material.
     pub(crate) fn dress(&self, mesh: &mut Mesh) {
         // The other shaders of the game don't look at the colors of corners.
-        if matches!(self.material.kind, Kind::Plain | Kind::Varied(_)) {
+        let kind = &self.material.kind;
+        if matches!(
+            kind,
+            Kind::Plain | Kind::Varied(_) | Kind::Skin(_) | Kind::Face(_)
+        ) {
             mesh.remove_colors();
         }
         // Only bumps need to know where the texture goes.
-        if self.material.bumps.is_none() && !matches!(self.material.kind, Kind::Bank(_)) {
+        if self.material.bumps.is_none() && !matches!(kind, Kind::Bank(_)) {
             mesh.remove_tangents();
         }
         mesh.repeat_texture(self.repeat);
+    }
+}
+
+/// Returns a material that has holes, and only gets as bright as it says.
+fn clamped(settings: &Settings, material: Material<String>) -> Material<String> {
+    Material {
+        cutout: Some(settings.float_or("g_flClipThreshold", CUTOUT)),
+        brightest: Some(settings.float_or("g_flMaxLitValue", 1.0)),
+        ..masked(settings, material)
+    }
+}
+
+/// Returns a material with a mask for what it reflects.
+fn masked(settings: &Settings, material: Material<String>) -> Material<String> {
+    Material {
+        roughness: settings.float_or("g_flRoughness", 1.0),
+        shine: Some(Shine {
+            mask: settings.texture("g_tSpecularMask"),
+            repeats: settings.float_or("g_flSpecularMaskTiling", 1.0),
+            strength: settings.float_or("g_flSpecularMultiplier", 1.0),
+            power: settings.float_or("g_flSpecularPower", 1.0),
+        }),
+        is_exempt: settings.float_or("g_flTonemapExempt", 0.0) > EXEMPT,
+        ..material
     }
 }
 
@@ -133,17 +179,23 @@ mod tests {
 
     use super::*;
     use crate::kv3::tests::write;
-    use crate::material::Fur;
+    use crate::material::{Fur, Tile};
     use crate::mesh::Corners;
     use crate::resource::tests::{Packing, file};
+    use crate::texture::Content;
 
     /// Reads a material with these settings.
     fn read(name: &str, settings: &Value) -> Option<Paint> {
+        read_with(name, settings, None)
+    }
+
+    /// Reads a material with these settings, and with the pictures of a face.
+    fn read_with(name: &str, settings: &Value, face: Option<&Pictures<String>>) -> Option<Paint> {
         let folder = env::temp_dir().join(format!("lycan_map-{name}-{}", process::id()));
         fs::create_dir_all(&folder).unwrap();
         let bytes = file(&[("DATA", &write(settings, Packing::Packed))], b"");
         fs::write(folder.join("a.vmat_c"), bytes).unwrap();
-        let paint = Paint::read(&Folders::only(folder.clone()), "a.vmat");
+        let paint = Paint::read(&Folders::only(folder.clone()), "a.vmat", face);
         fs::remove_dir_all(folder).unwrap();
         paint.unwrap()
     }
@@ -204,6 +256,134 @@ mod tests {
         assert_eq!([standard.shine_shade, clamped.shine_shade], [0.0, 1.0]);
         let bumps = standard.bumps.unwrap();
         assert_eq!((bumps.texture.as_str(), bumps.power), ("a.vtex", 1.0));
+    }
+
+    #[test]
+    fn clothes_have_holes_and_shine_even_if_nothing_says_so() {
+        let simple = json!({ "m_shaderName": "shaders/lit_clamped.shader" });
+        let simple = read("simple", &simple).unwrap().material;
+        let shine = Shine {
+            mask: None,
+            repeats: 1.0,
+            strength: 1.0,
+            power: 1.0,
+        };
+        assert_eq!((simple.cutout, simple.brightest), (Some(0.5), Some(1.0)));
+        assert_eq!((simple.roughness, simple.is_exempt), (1.0, false));
+        assert_eq!(simple.shine, Some(shine));
+
+        let numbers = [
+            ("g_flClipThreshold", 0.25),
+            ("g_flMaxLitValue", 1.75),
+            ("g_flRoughness", 0.5),
+            ("g_flSpecularMaskTiling", 0.0),
+            ("g_flSpecularMultiplier", 3.0),
+            ("g_flSpecularPower", 2.0),
+            ("g_flTonemapExempt", 1.0),
+        ]
+        .map(|(name, value)| json!({ "m_name": name, "m_flValue": value }));
+        let settings = json!({
+            "m_shaderName": "shaders/lit_clamped.shader",
+            // The shader looks at neither of these.
+            "m_intParams": [{ "m_name": "F_ALPHA_TEST", "m_nValue": 1 }],
+            "m_floatParams": numbers.into_iter().chain([
+                json!({ "m_name": "g_flAlphaTestReference", "m_flValue": 0.75 }),
+            ]).collect::<Vec<_>>(),
+            "m_textureParams": [{ "m_name": "g_tSpecularMask", "m_pValue": "a.vtex" }],
+        });
+        let hair = read("hair", &settings).unwrap().material;
+        let shine = Shine {
+            mask: Some("a.vtex".to_owned()),
+            repeats: 0.0,
+            strength: 3.0,
+            power: 2.0,
+        };
+        assert_eq!((hair.cutout, hair.brightest), (Some(0.25), Some(1.75)));
+        assert_eq!((hair.roughness, hair.is_exempt), (0.5, true));
+        assert_eq!(hair.shine, Some(shine));
+    }
+
+    #[test]
+    fn skin_needs_to_know_where_it_is() {
+        let settings = json!({
+            "m_shaderName": "shaders/toon_lit_mouse.shader",
+            "m_floatParams": [{ "m_name": "g_flAmbientWeight", "m_flValue": 0.75 }],
+            "m_textureParams": [
+                { "m_name": "g_tMainTex", "m_pValue": "a.vtex" },
+                { "m_name": "g_tGradientMask", "m_pValue": "b.vtex" },
+            ],
+        });
+        let body = read("body", &settings).unwrap().material;
+        let mut textures = Vec::new();
+        let known = body.with(&mut |name, content| {
+            textures.push((name.clone(), content));
+            Some(textures.len() - 1)
+        });
+        let Kind::Skin(skin) = known.kind else {
+            panic!("{:?} is no skin", known.kind);
+        };
+        assert_eq!((skin.ambience, skin.weight), (0.75, 1.0));
+        assert_eq!((skin.mask, skin.covers), (1, [None; 2]));
+        assert_eq!(textures[1], ("b.vtex".to_owned(), Content::Numbers));
+        let broken = body.with(&mut |name, _| (name != "b.vtex").then_some(0));
+        assert_eq!(broken.kind, Kind::Plain);
+    }
+
+    #[test]
+    fn a_face_is_only_shown_with_pictures() {
+        let settings = json!({
+            "m_shaderName": "shaders/toon_face.shader",
+            "m_intParams": [{ "m_name": "F_DO_NOT_CAST_SHADOWS", "m_nValue": 1 }],
+            "m_floatParams": [{ "m_name": "g_flTest", "m_flValue": 999.0 }],
+        });
+        assert_eq!(read("no-face", &settings), None);
+        let tile = |sheet: &str| Tile {
+            sheet: sheet.to_owned(),
+            corner: [0.25, 0.5],
+            size: [0.25; 2],
+        };
+        let pictures = Pictures {
+            eyes: tile("eyes"),
+            eye_mask: tile("eye mask"),
+            irises: tile("irises"),
+            extra: tile("extra"),
+            mouth: tile("mouth"),
+            eyebrows: tile("eyebrows"),
+        };
+        let face = read_with("face", &settings, Some(&pictures)).unwrap();
+        // It has no holes, because it is see-through.
+        assert_eq!(
+            (face.material.cutout, face.material.casts_shadow),
+            (None, false)
+        );
+        let mut numbers = Vec::new();
+        let known = face.material.with(&mut |name, content| {
+            numbers.extend((content == Content::Numbers).then(|| name.clone()));
+            Some(name.len())
+        });
+        assert_eq!(numbers, ["eye mask"]);
+        let Kind::Face(face) = known.kind else {
+            panic!("{:?} is no face", known.kind);
+        };
+        assert_eq!((face.extra_weight, face.threshold), (999.0, 0.5));
+        assert_eq!(
+            (face.pictures.mouth.sheet, face.pictures.eyebrows.sheet),
+            (5, 8)
+        );
+        assert_eq!(face.pictures.irises.corner, [0.25, 0.5]);
+    }
+
+    #[test]
+    fn only_see_through_materials_look_at_their_opacity() {
+        let [solid, lens] = [0, 1].map(|is_on| {
+            let settings = json!({
+                "m_shaderName": "shaders/standard.shader",
+                "m_intParams": [{ "m_name": "F_TRANSLUCENT", "m_nValue": is_on }],
+                "m_floatParams": [{ "m_name": "g_flOpacityScale", "m_flValue": 0.25 }],
+            });
+            read(&format!("lens-{is_on}"), &settings).unwrap().material
+        });
+        assert_eq!([solid.color[3], lens.color[3]], [1.0, 0.25]);
     }
 
     #[test]

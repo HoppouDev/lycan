@@ -54,6 +54,8 @@ lz4_flex = { version = "1.0.0", default-features = false, features = ["std"] }
 mat = { git = "https://github.com/HoppouDev/mat.git", default-features = false }
 # Unpacks and simplifies the meshes of a map, which the game packs with the same library.
 meshopt = "0.7.0"
+# Some textures of characters are such files, and Bevy uses the same crate.
+png = "0.18.1"
 rayon = "1.12.0"
 # Unpacks the textures of a map, without any C code.
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }

@@ -22,7 +22,9 @@ fn surface() -> lycan_map::Material {
         shade: None,
         sun_shade: 0.0,
         shine_shade: 1.0,
+        shine: None,
         brightest: None,
+        is_exempt: false,
         kind: lycan_map::Kind::Plain,
     }
 }

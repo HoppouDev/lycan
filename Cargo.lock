@@ -4179,6 +4179,7 @@ dependencies = [
  "heatel",
  "lz4_flex 1.0.0",
  "meshopt",
+ "png",
  "rayon",
  "ruzstd",
  "serde_json",
