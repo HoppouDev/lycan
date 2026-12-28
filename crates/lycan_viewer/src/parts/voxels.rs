@@ -1,6 +1,6 @@
 //! Shows how voxels look, and explains them on the lower edge of the view.
 
-use crate::colors::heat_at_night;
+use crate::render::colors::heat_at_night;
 use crate::words::SCALES;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;

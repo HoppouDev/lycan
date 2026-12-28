@@ -3,7 +3,7 @@
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
-use crate::colors;
+use crate::render::colors;
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, RenderTarget, SubCameraView};

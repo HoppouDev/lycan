@@ -13,7 +13,6 @@ use lycan_recording::format::RECORDINGS;
 use lycan_recording::{Moment, folder};
 
 use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch, View};
-use crate::colors::Rgb;
 use crate::map::{self, Land, MapPlugin};
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
@@ -21,6 +20,7 @@ use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::{self, MapChoice};
 use crate::render::Textures;
+use crate::render::colors::Rgb;
 use crate::render::{Look, PassesPlugin, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;

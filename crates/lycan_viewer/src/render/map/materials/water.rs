@@ -115,7 +115,7 @@ impl Water {
 
 impl Material for Water {
     fn fragment_shader() -> ShaderRef {
-        "embedded://lycan_viewer/render/water.wesl".into()
+        "embedded://lycan_viewer/render/map/materials/water.wesl".into()
     }
 
     /// Lets Bevy draw everything else first, because the shader bends the picture of it.

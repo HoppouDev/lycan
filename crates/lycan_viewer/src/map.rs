@@ -44,11 +44,11 @@ use lycan_recording::METERS;
 
 use crate::camera::{self, SUN};
 use crate::recording::Opened;
+use crate::render::map::materials::surface::Surface;
+use crate::render::map::materials::water::{self, Water};
 use crate::render::{Halved, Rest};
 use crate::settings::Settings;
 use crate::stage::Wake;
-use crate::surface::Surface;
-use crate::water::{self, Water};
 
 /// Keeps the map apart from everything that the other cameras draw.
 const MAP_LAYER: usize = 2;
@@ -129,7 +129,7 @@ struct Paint {
 
 impl Material for Painted {
     fn fragment_shader() -> ShaderRef {
-        "embedded://lycan_viewer/render/ground.wesl".into()
+        "embedded://lycan_viewer/render/map/materials/ground.wesl".into()
     }
 
     fn specialize(

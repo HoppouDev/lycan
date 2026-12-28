@@ -47,19 +47,19 @@ Moss is a third of all triangles, so each copy stands there once per form in `Sh
 The view from above always has the simplest form, because its camera is 2 km high.
 Rays end where the map is, and people behind it shine through as they do behind the surface.
 The map has the light and the colors of the game, which are not those of Bevy.
-`render/light.wesl` lights each surface, and `render/grade.wesl` turns the light into colors once `blend_map` in `render/voxels.wesl` adds the frame to the picture of the map.
+`render/map/materials/light.wesl` lights each surface, and `render/map/materials/grade.wesl` turns the light into colors once `blend_map` in `render/voxels/voxels.wesl` adds the frame to the picture of the map.
 That pass also puts the sky where nothing else is, but not behind a map that is cut open.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
 `reach` limits how far toward the sun something can be and still throw a shadow, because trees far away would shade places that are sunny in the game.
-`render/shadows.rs` keeps the shadows until the camera, the sun or the map changes, so nothing that throws one may ever move.
-`render/surface.wesl` has ports of all shaders for things and plants, and `render/ground.wesl` that for the ground.
+`render/map/shadows.rs` keeps the shadows until the camera, the sun or the map changes, so nothing that throws one may ever move.
+`render/map/materials/surface.wesl` has ports of all shaders for things and plants, and `render/map/materials/ground.wesl` that for the ground.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
 Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
 Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
 The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
 What differs from copy to copy, such as the wind or the color of a flower, is calculated from its place in the shader, so that copies stay copies.
 Plants that sway need a larger `Aabb`, or they vanish at the edge of the view.
-`render/water.wesl` is a port of the shader of the game for water, and `water.rs` its material.
+`render/map/materials/water.wesl` is a port of the shader of the game for water, and `water.rs` its material.
 Bevy draws it after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 Never change materials to move something, because Bevy then prepares all of their copies again.
@@ -88,11 +88,11 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 | `camera.rs`, `picture.rs` | Move the camera, and save pictures |
 | `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
 | `parts/` | Fills one part of the window in each file |
-| `map.rs`, `surface.rs`, `water.rs` | Show the map of the game, with the materials of its shapes and its water |
+| `map.rs` | Shows the map of the game |
 | `workshop.rs` | Reads recordings and builds voxels in the background |
-| `render/` | Draws voxels and the map with its own shaders |
+| `render/` | Draws voxels and the map with its own shaders, and has the materials of the map and all colors |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
-| `text.rs`, `words.rs`, `colors.rs` | Write times and names, and have the colors |
+| `text.rs`, `words.rs` | Write times and names |
 
 ## Rules
 

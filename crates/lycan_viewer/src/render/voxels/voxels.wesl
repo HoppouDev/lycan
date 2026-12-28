@@ -4,7 +4,7 @@
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_render::view::View;
-import lycan_viewer::render::grade::graded;
+import lycan_viewer::render::map::materials::grade::graded;
 
 struct Rays {
     /// Is the lowest corner of the volume in meters.

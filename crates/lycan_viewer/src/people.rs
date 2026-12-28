@@ -10,9 +10,9 @@ use bevy::prelude::*;
 use lycan_recording::{METERS, PlayerId};
 
 use crate::camera::{Followed, Motion, Stir, View};
-use crate::colors::Rgb;
 use crate::playback::{FRESH, Playback, Someone, everyone, trails};
 use crate::recording::Opened;
+use crate::render::colors::Rgb;
 use crate::settings::Settings;
 use crate::viewer::color;
 

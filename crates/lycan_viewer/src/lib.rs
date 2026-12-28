@@ -15,7 +15,6 @@
 
 mod act;
 mod camera;
-mod colors;
 mod diary;
 mod interface;
 mod keys;
@@ -33,12 +32,10 @@ pub mod scene;
 mod settings;
 mod stage;
 mod status;
-mod surface;
 #[cfg(test)]
 mod tests;
 mod text;
 mod viewer;
-mod water;
 mod words;
 mod workshop;
 

@@ -1,7 +1,7 @@
 //! Blends the textures that are painted on the ground, like `terrain_surface_layers.slang` of the game.
 
 import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
-import lycan_viewer::render::light::{lit, rough};
+import lycan_viewer::render::map::materials::light::{lit, rough};
 
 /// Is how many textures there can be.
 const LAYERS: u32 = 8u;

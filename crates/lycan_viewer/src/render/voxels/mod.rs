@@ -1,6 +1,8 @@
 //! Sends rays through the voxels, and shows them together with the people.
 
-use crate::colors;
+pub(super) mod textures;
+
+use crate::render::colors;
 use bevy::asset::load_embedded_asset;
 use bevy::camera::Viewport;
 use bevy::core_pipeline::FullscreenShader;
@@ -34,9 +36,9 @@ use bevy::render::view::{
     ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms,
 };
 
-use super::layer::{Layer, Rest, half};
 use crate::map::{Backdrop, MapView};
 use crate::render::Textures;
+use crate::render::layer::{Layer, Rest, half};
 
 /// Is how many colors the shader blends between.
 const COLORS: u32 = 256;

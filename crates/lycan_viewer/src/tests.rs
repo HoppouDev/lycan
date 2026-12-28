@@ -218,7 +218,7 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     let mut view = world.query_filtered::<(&Camera, &GlobalTransform, &Rays), With<View>>();
     let (camera, transform, rays) = view.single(world).unwrap();
     let voxels = world.resource::<Built>().voxels.read().unwrap();
-    let back = color(crate::colors::NIGHT).to_srgba();
+    let back = color(crate::render::colors::NIGHT).to_srgba();
     let is_drawn = |pixel: UVec2| {
         let color = color_at(&picture, pixel);
         (color.to_vec3() - back.to_vec3()).length() > 0.05
@@ -662,7 +662,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
         few > 0.0 && few * 2.0 < many,
         "{few} of {many} corners are drawn"
     );
-    let back = color(crate::colors::NIGHT).to_srgba();
+    let back = color(crate::render::colors::NIGHT).to_srgba();
     let wall = difference(color_at(&all, all.size() / 2), back);
     assert!(wall > 0.05, "there is no wall");
     let change = largest_difference(&culled, &all);

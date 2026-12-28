@@ -11,7 +11,7 @@ use crate::map::{Backdrop, MapView};
 
 /// Has what the shadows show that were drawn last, if they are complete.
 #[derive(Debug, Default, Resource)]
-pub(super) struct Kept(Option<Drawn>);
+pub(crate) struct Kept(Option<Drawn>);
 
 /// Is everything that the shadows depend on.
 #[derive(Debug)]
@@ -26,7 +26,7 @@ struct Drawn {
 /// Leaves out all parts of the shadows that are in their picture already.
 ///
 /// Bevy neither looks for what is in such a part nor draws it.
-pub(super) fn leave_out(
+pub(crate) fn leave_out(
     mut kept: ResMut<Kept>,
     backdrops: Query<&Backdrop>,
     mut views: Query<
@@ -65,7 +65,7 @@ pub(super) fn leave_out(
 }
 
 /// Forgets shadows from which something may be missing, because its shader is not ready yet.
-pub(super) fn check(mut kept: ResMut<Kept>, pipelines: Res<PipelineCache>) {
+pub(crate) fn check(mut kept: ResMut<Kept>, pipelines: Res<PipelineCache>) {
     if pipelines.waiting_pipelines().next().is_some() {
         kept.0 = None;
     }

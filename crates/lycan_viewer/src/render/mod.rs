@@ -1,9 +1,9 @@
 //! Draws voxels with shaders of our own, in between what Bevy draws.
 
 mod average;
+pub(crate) mod colors;
 mod layer;
-mod shadows;
-mod textures;
+pub(crate) mod map;
 mod voxels;
 
 use bevy::camera::MainPassResolutionOverride;
@@ -20,9 +20,9 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
 pub(crate) use self::layer::Rest;
-pub(crate) use self::textures::Textures;
 pub use self::voxels::Look;
 pub(crate) use self::voxels::Rays;
+pub(crate) use self::voxels::textures::Textures;
 use crate::map::{Backdrop, MapView};
 
 /// Has half of the size of a camera's image while it draws at half of the resolution.
@@ -53,13 +53,13 @@ pub(crate) struct PassesPlugin;
 
 impl Plugin for PassesPlugin {
     fn build(&self, app: &mut App) {
-        bevy::asset::embedded_asset!(app, "voxels.wesl");
+        bevy::asset::embedded_asset!(app, "voxels/voxels.wesl");
         bevy::asset::embedded_asset!(app, "average.wesl");
-        bevy::asset::embedded_asset!(app, "ground.wesl");
-        bevy::asset::embedded_asset!(app, "water.wesl");
-        bevy::asset::embedded_asset!(app, "surface.wesl");
-        load_shader_library!(app, "light.wesl");
-        load_shader_library!(app, "grade.wesl");
+        bevy::asset::embedded_asset!(app, "map/materials/ground.wesl");
+        bevy::asset::embedded_asset!(app, "map/materials/water.wesl");
+        bevy::asset::embedded_asset!(app, "map/materials/surface.wesl");
+        load_shader_library!(app, "map/materials/light.wesl");
+        load_shader_library!(app, "map/materials/grade.wesl");
         app.add_plugins((
             ExtractComponentPlugin::<Rays>::default(),
             ExtractComponentPlugin::<Look>::default(),
@@ -74,15 +74,15 @@ impl Plugin for PassesPlugin {
             return;
         };
         render
-            .init_resource::<shadows::Kept>()
+            .init_resource::<map::shadows::Kept>()
             .add_systems(RenderStartup, (voxels::prepare, average::prepare))
             .add_systems(
                 Render,
                 (
                     // The shader gets the number of the frame together with everything else.
                     layer::prepare.in_set(RenderSystems::PrepareViews),
-                    shadows::leave_out.in_set(RenderSystems::PrepareViews),
-                    shadows::check.in_set(RenderSystems::Cleanup),
+                    map::shadows::leave_out.in_set(RenderSystems::PrepareViews),
+                    map::shadows::check.in_set(RenderSystems::Cleanup),
                     average::create_sums.in_set(RenderSystems::PrepareResources),
                 ),
             )
