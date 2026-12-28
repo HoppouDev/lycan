@@ -10,7 +10,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use lycan_map::Kind;
 
-const SHADER: &str = "embedded://lycan_viewer/render/map/materials/surface.wesl";
+const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
 /// Is brighter than anything that the picture can show.
 const ANY_BRIGHTNESS: f32 = 1e4;
 /// Is the smallest cutout, with which Bevy still looks for holes.

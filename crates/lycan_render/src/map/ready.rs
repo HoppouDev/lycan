@@ -19,7 +19,7 @@ use super::materials::ground::LAYERS;
 
 /// Is a map in the form that Bevy needs.
 #[derive(Debug)]
-pub(crate) struct Ready {
+pub struct Ready {
     pub(super) images: Vec<Image>,
     pub(super) materials: Vec<lycan_map::Material>,
     pub(super) shapes: Vec<Shape>,
@@ -66,7 +66,7 @@ pub(super) struct Ground {
 
 impl Ready {
     /// Prepares a map.
-    pub(crate) fn new(map: lycan_map::Map) -> Self {
+    pub fn new(map: lycan_map::Map) -> Self {
         let copies = map.placements.iter().map(|copy| Standing {
             shape: copy.shape,
             place: Transform {

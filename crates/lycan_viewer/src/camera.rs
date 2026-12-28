@@ -3,7 +3,6 @@
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
-use crate::render::colors;
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, RenderTarget, SubCameraView};
@@ -16,18 +15,15 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::view::NoIndirectDrawing;
 use bevy::window::RequestRedraw;
 use lycan_recording::{METERS, PlayerId};
+use lycan_render::{
+    Backdrop, HIGH, Halved, Look, Rays, Rest, SUN, Terrain, add_camera, colors, shake,
+};
+use lycan_volume::Voxels;
 
 use crate::people::{Chosen, Crowd, VIEW_LAYER};
-use crate::render::map::camera::{Backdrop, add_camera};
-use crate::render::map::land::Terrain;
-use crate::render::map::light::SUN;
-use crate::render::rest::{HIGH, Halved, shake};
-use crate::render::{Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
-use crate::viewer::color;
 use crate::workshop::Built;
-use lycan_volume::Voxels;
 
 /// Is how high the eyes of a player are in meters.
 pub(crate) const EYES: f32 = 52.0 * METERS;
@@ -633,7 +629,7 @@ pub(crate) fn camera(
         Camera {
             order,
             sub_camera_view,
-            clear_color: color(colors::NIGHT).into(),
+            clear_color: colors::color(colors::NIGHT).into(),
             ..default()
         },
         RenderTarget::Image(image.into()),

@@ -1,22 +1,20 @@
 //! Shows how voxels look, and explains them on the lower edge of the view.
 
-use crate::render::colors::heat_at_night;
 use crate::words::SCALES;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;
+use lycan_render::{Look, Rays, Terrain, colors::heat_at_night};
+use lycan_volume::{FARTHEST, density};
 use lycan_window::Show;
 use slint::{Color, ComponentHandle};
 
 use super::{Front, model};
 use crate::camera::{Pilot, View, height, middle};
 use crate::map::Reading;
-use crate::render::map::land::Terrain;
-use crate::render::{Look, Rays};
 use crate::settings::Detail;
 use crate::settings::{LEAST, Settings, Viewpoint};
 use crate::text::about;
 use crate::workshop::Built;
-use lycan_volume::{FARTHEST, density};
 
 /// Is by which factor the least time changes with each step, because times differ by thousands.
 const FACTOR: f32 = 1.584_893_2;

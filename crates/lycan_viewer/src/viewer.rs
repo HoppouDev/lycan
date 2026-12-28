@@ -9,6 +9,8 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
 use lycan_recording::format::RECORDINGS;
 use lycan_recording::{Moment, folder};
+use lycan_render::{Land, Look, MapSystems, Rays, RenderPlugin, Rest, Textures};
+use lycan_volume::{Choice, level};
 
 use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch, View};
 use crate::map::ReadingPlugin;
@@ -17,15 +19,10 @@ use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::{self, MapChoice};
-use crate::render::colors::Rgb;
-use crate::render::map::land::Land;
-use crate::render::map::{MapPlugin, MapSystems};
-use crate::render::{Look, PassesPlugin, Rays, Rest, Textures};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;
 use crate::status::Status;
 use crate::workshop::{Built, News, Order, Source, Workshop};
-use lycan_volume::{Choice, level};
 
 /// Is how much light a meter of the hottest fog holds back.
 const FOG: f32 = 8.0;
@@ -39,11 +36,6 @@ pub(crate) struct Open(pub(crate) Source);
 /// Says what to do when there is nothing to open.
 const NOTHING: &str =
     "There are no recordings yet. Press R to start one, or L to watch the running game.";
-
-/// Returns a color for Bevy.
-pub(crate) fn color([red, green, blue]: Rgb) -> Color {
-    Color::srgb_u8(red, green, blue)
-}
 
 /// Is everything but the window and its interface.
 #[derive(Debug)]
@@ -66,72 +58,67 @@ pub(crate) fn first() -> Option<Source> {
 
 impl Plugin for ViewerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            MinimalPanOrbitCameraPlugin,
-            PassesPlugin,
-            MapPlugin,
-            ReadingPlugin,
-        ))
-        .init_resource::<Status>()
-        .init_resource::<Settings>()
-        .init_resource::<Playback>()
-        .init_resource::<Crowd>()
-        .init_resource::<Chosen>()
-        .init_resource::<Now>()
-        .init_resource::<Pilot>()
-        .init_resource::<Drive>()
-        .init_resource::<Flight>()
-        .init_resource::<Stir>()
-        .init_resource::<Motion>()
-        .init_resource::<Room>()
-        .init_resource::<Saved>()
-        .add_message::<Open>()
-        .add_message::<TakePicture>()
-        .add_message::<Cancel>()
-        .add_message::<Move>()
-        .add_message::<Touch>()
-        .add_message::<Click>()
-        .add_systems(Startup, people::prepare)
-        .add_systems(
-            PreUpdate,
-            camera::steer.before(PanOrbitCamera::update_camera_positions),
-        )
-        .add_systems(
-            Update,
-            (
-                (open, receive).chain(),
-                picture::finish,
-                // Everyone in a picture stands still until all of its frames are averaged.
-                (playback::play, people::look)
-                    .chain()
-                    .run_if(not(any_with_component::<Painter>)),
-                people::watch,
-                people::move_figures,
-                people::hide,
+        app.add_plugins((MinimalPanOrbitCameraPlugin, RenderPlugin, ReadingPlugin))
+            .init_resource::<Status>()
+            .init_resource::<Settings>()
+            .init_resource::<Playback>()
+            .init_resource::<Crowd>()
+            .init_resource::<Chosen>()
+            .init_resource::<Now>()
+            .init_resource::<Pilot>()
+            .init_resource::<Drive>()
+            .init_resource::<Flight>()
+            .init_resource::<Stir>()
+            .init_resource::<Motion>()
+            .init_resource::<Room>()
+            .init_resource::<Saved>()
+            .add_message::<Open>()
+            .add_message::<TakePicture>()
+            .add_message::<Cancel>()
+            .add_message::<Move>()
+            .add_message::<Touch>()
+            .add_message::<Click>()
+            .add_systems(Startup, people::prepare)
+            .add_systems(
+                PreUpdate,
+                camera::steer.before(PanOrbitCamera::update_camera_positions),
+            )
+            .add_systems(
+                Update,
                 (
-                    camera::make_room,
-                    camera::plan,
-                    camera::drive,
-                    camera::follow,
-                    camera::glide,
+                    (open, receive).chain(),
+                    picture::finish,
+                    // Everyone in a picture stands still until all of its frames are averaged.
+                    (playback::play, people::look)
+                        .chain()
+                        .run_if(not(any_with_component::<Painter>)),
+                    people::watch,
+                    people::move_figures,
+                    people::hide,
+                    (
+                        camera::make_room,
+                        camera::plan,
+                        camera::drive,
+                        camera::follow,
+                        camera::glide,
+                    )
+                        .chain(),
+                    now::look,
+                    (picture::cancel, picture::start).chain(),
+                    order.run_if(not(any_with_component::<Painter>)),
+                    show_voxels,
+                    people::draw_trails,
                 )
                     .chain(),
-                now::look,
-                (picture::cancel, picture::start).chain(),
-                order.run_if(not(any_with_component::<Painter>)),
-                show_voxels,
-                people::draw_trails,
             )
-                .chain(),
-        )
-        .add_systems(
-            PostUpdate,
-            (picture::go_on, camera::rest)
-                .chain()
-                .after(TransformSystems::Propagate)
-                .after(MapSystems::Aim)
-                .before(MapSystems::Rest),
-        );
+            .add_systems(
+                PostUpdate,
+                (picture::go_on, camera::rest)
+                    .chain()
+                    .after(TransformSystems::Propagate)
+                    .after(MapSystems::Aim)
+                    .before(MapSystems::Rest),
+            );
         match &self.source {
             Some(source) => {
                 app.world_mut().write_message(Open(source.clone()));

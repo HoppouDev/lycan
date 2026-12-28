@@ -26,7 +26,6 @@ mod people;
 mod picture;
 mod playback;
 mod recording;
-mod render;
 mod saved;
 pub mod scene;
 mod settings;

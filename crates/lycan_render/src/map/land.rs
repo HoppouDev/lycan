@@ -24,7 +24,7 @@ const FRESH: u32 = 3;
 
 /// Is the map that is shown.
 #[derive(Debug, Default, Resource)]
-pub(crate) struct Land {
+pub struct Land {
     /// Is a map that is not in the world yet.
     pub(super) next: Option<Box<Ready>>,
     /// Has all entities of the map.
@@ -44,12 +44,12 @@ pub(crate) struct Land {
 
 impl Land {
     /// Puts a map into the world with the next update.
-    pub(crate) fn show(&mut self, ready: Box<Ready>) {
+    pub fn show(&mut self, ready: Box<Ready>) {
         self.next = Some(ready);
     }
 
     /// Removes the map from the world.
-    pub(crate) fn clear(&mut self, commands: &mut Commands) {
+    pub fn clear(&mut self, commands: &mut Commands) {
         if let Some(root) = self.root {
             commands.entity(root).despawn();
         }
@@ -57,13 +57,13 @@ impl Land {
     }
 
     /// Returns where the sun is, which lights people and voxels as well.
-    pub(crate) fn sun(&self) -> Vec3 {
+    pub fn sun(&self) -> Vec3 {
         let sun = self.light.sun.map(|sun| vec3(sun.x, sun.z, -sun.y));
         sun.unwrap_or(SUN).normalize()
     }
 
     /// Returns the exposure, the brightness and the saturation, which are no part of the light.
-    pub(crate) fn film(&self) -> Vec3 {
+    pub fn film(&self) -> Vec3 {
         vec3(
             self.light.exposure,
             self.light.brightness,
@@ -93,14 +93,15 @@ struct Part;
 
 /// Finds places on the map that is shown.
 #[derive(SystemParam)]
-pub(crate) struct Terrain<'w, 's> {
+#[expect(missing_debug_implementations, reason = "its queries have none")]
+pub struct Terrain<'w, 's> {
     caster: MeshRayCast<'w, 's>,
     parts: Query<'w, 's, (), With<Part>>,
 }
 
 impl Terrain<'_, '_> {
     /// Returns how far away the map is along a ray.
-    pub(crate) fn hit(&mut self, ray: Ray3d) -> Option<f32> {
+    pub fn hit(&mut self, ray: Ray3d) -> Option<f32> {
         let parts = &self.parts;
         let is_part = |entity| parts.contains(entity);
         let how = MeshRayCastSettings::default()

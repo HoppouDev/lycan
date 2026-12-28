@@ -5,8 +5,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use lycan_recording::Moment;
-
-use crate::render::Look;
+use lycan_render::Look;
 
 /// Are the least and the most time that [`Settings::least`] can have.
 pub(crate) const LEAST: RangeInclusive<f32> = 0.05..=300.0;

@@ -7,7 +7,7 @@ pub(crate) mod land;
 pub(crate) mod light;
 pub(crate) mod materials;
 pub(crate) mod ready;
-#[cfg(test)]
+#[cfg(any(test, feature = "samples"))]
 mod samples;
 pub(crate) mod shadows;
 
@@ -26,17 +26,19 @@ const MAP_LAYER: usize = 2;
 
 /// Is how much of the map is shown.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
-pub(crate) enum Scenery {
+pub enum Scenery {
+    /// Shows nothing of it.
     Hidden,
     /// Leaves out trees and far scenery while the camera looks at the map from outside.
     #[default]
     Cut,
+    /// Shows everything.
     Whole,
 }
 
 /// Are the steps in which the map gets into the picture.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-pub(crate) enum MapSystems {
+pub enum MapSystems {
     /// Puts a new map into the world.
     Place,
     /// Lets the cameras for the map see the same as their parents.

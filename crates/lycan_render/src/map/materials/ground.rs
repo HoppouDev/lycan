@@ -99,6 +99,6 @@ impl Painted {
 
 impl Material for Painted {
     fn fragment_shader() -> ShaderRef {
-        "embedded://lycan_viewer/render/map/materials/ground.wesl".into()
+        "embedded://lycan_render/map/materials/ground.wesl".into()
     }
 }

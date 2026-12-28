@@ -17,7 +17,7 @@ use bevy::render::render_resource::{TextureFormat, TextureUsages};
 
 use super::land::Land;
 use super::{MAP_LAYER, Scenery};
-use crate::render::rest::{Halved, Rest};
+use crate::rest::{Halved, Rest};
 
 /// Is how far away the map can be seen in meters, which is much more than its size.
 const FAR: f32 = 10_000.0;
@@ -27,7 +27,7 @@ const LARGEST: u32 = 4096;
 /// Is the camera that draws the map for its parent.
 #[derive(Clone, Component, Copy, Debug, Default, ExtractComponent)]
 #[extract_app(RenderApp)]
-pub(crate) struct MapView {
+pub struct MapView {
     /// Is the projection of the parent.
     clip: Mat4,
 }
@@ -35,17 +35,17 @@ pub(crate) struct MapView {
 /// Names the camera that draws the map for a view.
 #[derive(Clone, Component, Copy, Debug, ExtractComponent)]
 #[extract_app(RenderApp)]
-pub(crate) struct Backdrop {
-    pub(in crate::render) camera: Entity,
+pub struct Backdrop {
+    pub(crate) camera: Entity,
     /// Changes whenever the map looks different, and is 0 without one.
-    pub(in crate::render) version: u32,
+    pub(crate) version: u32,
     /// Is the texture of the sky, if it is shown.
-    pub(in crate::render) sky: Option<AssetId<Image>>,
+    pub(crate) sky: Option<AssetId<Image>>,
 }
 
 impl Backdrop {
     /// Returns a number that changes whenever the map looks different, and is 0 without one.
-    pub(crate) fn version(&self) -> u32 {
+    pub fn version(&self) -> u32 {
         self.version
     }
 }
@@ -85,12 +85,7 @@ impl CameraProjection for Copied {
 /// Adds a camera for the map to one that draws everything else.
 ///
 /// `order` has to be lower than that of the other one.
-pub(crate) fn add_camera(
-    commands: &mut Commands,
-    images: &mut Assets<Image>,
-    view: Entity,
-    order: isize,
-) {
+pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Entity, order: isize) {
     // Nobody looks at this picture, but Bevy would draw nothing without it.
     let picture = images.add(empty_picture(UVec2::ONE));
     let camera = commands

@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan_recording::{Captures, MapId, Recording};
+use lycan_render::{Rays, Textures};
 use lycan_volume::{Area, Build, Choice, Grid, SCALE, Tree, Voxels};
 
 use crate::live::{self, Ticket};
 use crate::recording::{MapChoice, Opened};
-use crate::render::{Rays, Textures};
 use crate::settings::Detail;
 
 /// Is the least time between two builds for what happened meanwhile in the running game.

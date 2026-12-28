@@ -15,19 +15,16 @@ use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use lycan_recording::samples::recording;
 use lycan_recording::{MapId, PlayerId};
+use lycan_render::{Land, Look, MapView, Rays, Rest, STILL, colors};
 
 use crate::camera::{Drive, EYES, Motion, Move, Pilot, Stir, Touch, View, is_flat};
 use crate::map::Reading;
 use crate::people::Chosen;
 use crate::playback::Playback;
-use crate::render::map::camera::MapView;
-use crate::render::map::land::Land;
-use crate::render::rest::STILL;
-use crate::render::{Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Stage;
 use crate::status::Status;
-use crate::viewer::{Open, color};
+use crate::viewer::Open;
 use crate::workshop::{Built, Source};
 
 /// Is the size of the view that nobody sees.
@@ -222,7 +219,7 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     let mut view = world.query_filtered::<(&Camera, &GlobalTransform, &Rays), With<View>>();
     let (camera, transform, rays) = view.single(world).unwrap();
     let voxels = world.resource::<Built>().voxels.read().unwrap();
-    let back = color(crate::render::colors::NIGHT).to_srgba();
+    let back = colors::color(colors::NIGHT).to_srgba();
     let is_drawn = |pixel: UVec2| {
         let color = color_at(&picture, pixel);
         (color.to_vec3() - back.to_vec3()).length() > 0.05
@@ -730,7 +727,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
         few > 0.0 && few * 2.0 < many,
         "{few} of {many} corners are drawn"
     );
-    let back = color(crate::render::colors::NIGHT).to_srgba();
+    let back = colors::color(colors::NIGHT).to_srgba();
     let wall = difference(color_at(&all, all.size() / 2), back);
     assert!(wall > 0.05, "there is no wall");
     let change = largest_difference(&culled, &all);

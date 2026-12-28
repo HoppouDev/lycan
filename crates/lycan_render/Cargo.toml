@@ -1,0 +1,22 @@
+[package]
+name = "lycan_render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# Has made up maps for the tests of other crates.
+samples = []
+
+[dependencies]
+bevy.workspace = true
+bytemuck.workspace = true
+colorous.workspace = true
+half.workspace = true
+lycan_map.workspace = true
+lycan_recording.workspace = true
+lycan_volume.workspace = true
+
+[lints]
+workspace = true

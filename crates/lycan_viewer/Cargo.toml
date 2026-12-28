@@ -11,14 +11,12 @@ name = "render"
 
 [dependencies]
 bevy.workspace = true
-bytemuck.workspace = true
-colorous.workspace = true
-half.workspace = true
 icu_normalizer.workspace = true
 jiff.workspace = true
 lycan.workspace = true
 lycan_map.workspace = true
 lycan_recording.workspace = true
+lycan_render.workspace = true
 lycan_volume.workspace = true
 lycan_window.workspace = true
 rayon.workspace = true
@@ -31,6 +29,7 @@ unicode-width.workspace = true
 criterion.workspace = true
 glam.workspace = true
 lycan_recording = { workspace = true, features = ["samples"] }
+lycan_render = { workspace = true, features = ["samples"] }
 
 [lints]
 workspace = true

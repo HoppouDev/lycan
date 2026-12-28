@@ -9,7 +9,7 @@ use super::camera::MapView;
 use super::land::Land;
 
 /// Points to the sun without a map that has one, high enough to light most ways.
-pub(crate) const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
+pub const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
 /// Is how far shadows reach in meters.
 const SHADOWS: f32 = 1200.0;
 /// Is how far the sharpest shadows reach in meters, which is about as in the game.

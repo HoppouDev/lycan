@@ -1,10 +1,21 @@
-//! Draws voxels with shaders of our own, in between what Bevy draws.
+//! Draws voxels and the map of the game with shaders of its own, in between what Bevy draws.
+//!
+//! [`RenderPlugin`] adds all of it.
+//! A camera with [`Rays`], [`Look`] and [`Rest`] shows voxels, and [`add_camera`] puts the map behind them.
+
+#![forbid(unsafe_code)]
+#![expect(
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    reason = "Bevy gives systems everything they use as a parameter, by value"
+)]
 
 mod average;
-pub(crate) mod colors;
+pub mod colors;
 mod layer;
-pub(crate) mod map;
-pub(crate) mod rest;
+mod map;
+mod rest;
 mod voxels;
 
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
@@ -15,18 +26,20 @@ use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
-use self::map::camera::{Backdrop, MapView};
-use self::rest::Halved;
-pub(crate) use self::rest::Rest;
-pub use self::voxels::Look;
-pub(crate) use self::voxels::Rays;
-pub(crate) use self::voxels::textures::Textures;
+pub use self::map::camera::{Backdrop, MapView, add_camera};
+pub use self::map::land::{Land, Terrain};
+pub use self::map::light::SUN;
+pub use self::map::ready::Ready;
+pub use self::map::{MapSystems, Scenery};
+pub use self::rest::{HIGH, Halved, Rest, STILL, shake};
+pub use self::voxels::textures::Textures;
+pub use self::voxels::{Look, Rays};
 
-/// Adds the passes for voxels to every camera with [`Rays`].
+/// Adds everything that draws voxels and maps.
 #[derive(Debug)]
-pub(crate) struct PassesPlugin;
+pub struct RenderPlugin;
 
-impl Plugin for PassesPlugin {
+impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "voxels/voxels.wesl");
         bevy::asset::embedded_asset!(app, "average.wesl");
@@ -36,6 +49,7 @@ impl Plugin for PassesPlugin {
         load_shader_library!(app, "map/materials/light.wesl");
         load_shader_library!(app, "map/materials/grade.wesl");
         app.add_plugins((
+            map::MapPlugin,
             ExtractComponentPlugin::<Rays>::default(),
             ExtractComponentPlugin::<Look>::default(),
             ExtractComponentPlugin::<Halved>::default(),

@@ -8,13 +8,12 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_recording::{METERS, PlayerId};
+use lycan_render::colors::{Rgb, color};
 
 use crate::camera::{Followed, Motion, Stir, View};
 use crate::playback::{FRESH, Playback, Someone, everyone, trails};
 use crate::recording::Opened;
-use crate::render::colors::Rgb;
 use crate::settings::Settings;
-use crate::viewer::color;
 
 /// Is how high a player is who stands, in meters.
 pub(crate) const HEIGHT: f32 = 72.0 * METERS;

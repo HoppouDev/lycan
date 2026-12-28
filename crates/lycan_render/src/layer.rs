@@ -16,9 +16,9 @@ use bevy::render::sync_world::MainEntity;
 use bevy::render::view::ExtractedView;
 
 use super::{Look, Rays};
-use crate::render::Textures;
-use crate::render::map::camera::{Backdrop, MapView};
-use crate::render::rest::{Rest, shake, spread};
+use crate::Textures;
+use crate::map::camera::{Backdrop, MapView};
+use crate::rest::{Rest, shake, spread};
 
 /// Is how many frames of a map that moves are blended, so that its edges are smooth.
 const BLENDED: u32 = 16;

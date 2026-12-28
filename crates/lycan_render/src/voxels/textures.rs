@@ -26,7 +26,7 @@ const MOST_WAITING: usize = 32_000;
 /// Has what the shader needs to find the voxels.
 #[derive(Clone, Debug, ExtractResource, Resource)]
 #[extract_app(RenderApp)]
-pub(crate) struct Textures {
+pub struct Textures {
     pub(crate) nodes: Buffer,
     pub(crate) levels: TextureView,
     pub(crate) corners: TextureView,
@@ -38,7 +38,7 @@ pub(crate) struct Textures {
 
 impl Textures {
     /// Creates empty textures for voxels.
-    pub(crate) fn new(voxels: &Voxels, device: &RenderDevice) -> Self {
+    pub fn new(voxels: &Voxels, device: &RenderDevice) -> Self {
         let texture = |label, side: usize| {
             let size = voxels.bricks() * side as u32;
             device.create_texture(&TextureDescriptor {
@@ -74,7 +74,7 @@ impl Textures {
     }
 
     /// Uploads these bricks, whose numbers are in order, and all colors and nodes.
-    pub(crate) fn update(&mut self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
+    pub fn update(&mut self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
         self.build += 1;
         queue.write_buffer(&self.nodes, 0, cast_slice(voxels.nodes()));
         let row = voxels.bricks().x as usize;

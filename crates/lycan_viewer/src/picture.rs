@@ -14,13 +14,11 @@ use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::RequestRedraw;
+use lycan_render::{Look, Rays, Rest, STILL, add_camera, shake};
 
 use crate::camera::{View, camera};
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::render::map::camera::add_camera;
-use crate::render::rest::{STILL, shake};
-use crate::render::{Look, Rays, Rest};
 use crate::settings::PictureSize;
 use crate::stage::Wake;
 use crate::status::Status;

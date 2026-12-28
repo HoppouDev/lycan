@@ -69,7 +69,7 @@ impl Land {
     /// Returns a map of round shapes, each with its middle and its size in meters.
     ///
     /// All of them are copies of one shape, and those that are marked are outside.
-    pub(crate) fn of(shapes: &[(Vec3, Vec3, bool)]) -> Self {
+    pub fn of(shapes: &[(Vec3, Vec3, bool)]) -> Self {
         // On a map, z is up and north is the other way.
         let copies = shapes.iter().map(|(place, size, is_outside)| {
             let place = vec3(place.x, -place.z, place.y) / METERS;
@@ -98,7 +98,7 @@ impl Land {
     }
 
     /// Returns a round shape in the middle, with green water high above it or without.
-    pub(crate) fn pond(has_water: bool) -> Self {
+    pub fn pond(has_water: bool) -> Self {
         let bed = (Vec3::ZERO, Vec3::splat(4.0), false);
         let water = (vec3(0.0, 4.0, 0.0), vec3(20.0, 0.1, 20.0), false);
         Land::of(&[bed, water]).with(|ready| {
@@ -118,7 +118,7 @@ impl Land {
     }
 
     /// Returns the same map with another light and with shapes of another color.
-    pub(crate) fn lit(self, light: Light, color: [f32; 3]) -> Self {
+    pub fn lit(self, light: Light, color: [f32; 3]) -> Self {
         self.with(|ready| {
             ready.light = light;
             ready.materials[0].color = Vec3::from_array(color).extend(1.0).to_array();
@@ -126,7 +126,7 @@ impl Land {
     }
 
     /// Returns the same map with shapes that are plants, which get this color in the wind.
-    pub(crate) fn windy(self, color: [f32; 3]) -> Self {
+    pub fn windy(self, color: [f32; 3]) -> Self {
         self.with(|ready| {
             ready.images.push(pixel([255; 4]));
             ready.materials[0].kind = lycan_map::Kind::Plant(lycan_map::Plant {

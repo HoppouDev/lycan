@@ -10,7 +10,7 @@ import bevy_pbr::render::{
     },
     view_transformations::{depth_ndc_to_view_z, position_ndc_to_world, uv_to_ndc},
 };
-import lycan_viewer::render::map::materials::light::{lit, rough, to_camera};
+import lycan_render::map::materials::light::{lit, rough, to_camera};
 
 /// Has the same fields as `Look` in `water.rs`, and `Flow` in `lycan_map` explains them.
 struct Look {

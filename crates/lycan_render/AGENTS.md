@@ -1,0 +1,82 @@
+# lycan_render
+
+This library draws voxels and the map of the game into the pictures of Bevy cameras, with its own shaders.
+It knows nothing about recordings in files, settings or the window.
+
+The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole project, and [STYLE.md](../../STYLE.md) the style.
+
+## Views that rest
+
+`layer.rs` keeps the voxels and the map as two pictures, because sending rays takes far longer than everything else.
+Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
+People are drawn in front of both pictures, and averaged once the voxels are finished.
+
+`Rest` tells how far a view has come, and the program that uses this library calls `Rest::go_on` for each frame.
+`Rest::is_live` lets the map go on, with water that flows and plants that sway.
+It is then drawn with every refresh of the screen, and each frame is blended into the last ones where nothing moved away.
+Otherwise the last picture of the map stays until the view changes.
+
+## Voxels
+
+Rays jump over everything that is empty or below the least level, by what `jumps.rs` in [lycan_volume](../lycan_volume/AGENTS.md) packs for the shader.
+Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
+Each time, pixels whose neighbors look the same are blended from them, and need no ray.
+Rays end where the map is, and people behind it shine through as they do behind the surface.
+
+## Map
+
+A thread turns a map into `Ready`, and `Land::show` puts it into the world with the next update.
+Each camera has a second one below it that draws only the map, with exactly the same projection and size.
+It only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
+
+Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
+Moss is a third of all triangles, so each copy stands there once per form in `Shape::forms`, and its `VisibilityRange` picks the one for its distance.
+The view from above always has the simplest form, because its camera is 2 km high.
+Crowns of trees and far scenery are below `Land::outside`, which only shows while the camera is in the area where one can walk, or with `Scenery::Whole`.
+
+## Light
+
+The map has the light and the colors of the game, which are not those of Bevy.
+`light.wesl` lights each surface, and `grade.wesl` turns the light into colors once `blend_map` adds the frame to the picture of the map.
+That pass also puts the sky where nothing else is, but not behind a map that is cut open.
+`MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
+`Land::sun` is where the sun of the map is, and lights people and voxels too.
+
+Everything toward the sun throws a shadow, however far away it is.
+The game limits that by what the camera sees, so some places that are sunny there are shady here.
+With such a limit, the shadows of high trees would come and go whenever the camera turns.
+`shadows.rs` keeps the shadows until the camera, the sun or the map changes.
+
+## Materials
+
+`surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, and `water.wesl` that for water.
+`surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
+Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
+
+The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
+Bevy draws water after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
+Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
+
+## Files
+
+| Files | Job |
+| --- | --- |
+| `lib.rs` | Adds all passes in their order |
+| `rest.rs`, `layer.rs`, `average.rs` | Bring a view to rest, keep its pictures, and average its frames |
+| `voxels/` | Sends rays through the voxels and keeps them on the graphics card |
+| `map/` | Puts maps into the world, with their cameras, their light and their shadows |
+| `map/materials/` | Has the materials of the map and their shaders |
+| `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |
+| `colors.rs` | Has the colors |
+
+## Rules
+
+- Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view keeps showing the old picture.
+- Never change materials to move something, because Bevy then prepares all of their copies again.
+- Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
+- Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
+- Never move anything that throws a shadow, because the shadows are kept.
+- Give each new pass a span, or its time is missing in the benchmark.
+
+The tests that need a graphics card and the benchmark are in [lycan_viewer](../lycan_viewer/AGENTS.md).

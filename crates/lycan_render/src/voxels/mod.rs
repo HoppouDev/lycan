@@ -2,7 +2,7 @@
 
 pub(super) mod textures;
 
-use crate::render::colors;
+use crate::colors;
 use bevy::asset::load_embedded_asset;
 use bevy::camera::Viewport;
 use bevy::core_pipeline::FullscreenShader;
@@ -36,10 +36,10 @@ use bevy::render::view::{
     ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms,
 };
 
-use crate::render::Textures;
-use crate::render::layer::{Layer, half};
-use crate::render::map::camera::{Backdrop, MapView};
-use crate::render::rest::Rest;
+use crate::Textures;
+use crate::layer::{Layer, half};
+use crate::map::camera::{Backdrop, MapView};
+use crate::rest::Rest;
 
 /// Is how many colors the shader blends between.
 const COLORS: u32 = 256;
@@ -59,7 +59,7 @@ pub enum Look {
 
 impl Look {
     /// Returns how many frames are averaged, after which more make no visible difference.
-    pub(crate) fn frames(self) -> u32 {
+    pub fn frames(self) -> u32 {
         match self {
             // Light comes from many directions, and each frame only follows two of them.
             Look::Surface => 64,
@@ -68,28 +68,42 @@ impl Look {
     }
 }
 
-/// Says how a camera sees the voxels. The shader has the same fields and explains them.
+/// Says how a camera sees the voxels, with the same fields as in the shader.
 #[derive(Clone, Component, Copy, Debug, Default, ExtractComponent, PartialEq, ShaderType)]
 #[extract_app(RenderApp)]
-pub(crate) struct Rays {
-    pub(crate) low: Vec3,
-    pub(crate) voxel: f32,
-    pub(crate) blocks: UVec3,
-    pub(crate) least: f32,
-    pub(crate) bricks: UVec3,
-    pub(crate) cold: f32,
-    pub(crate) sun: Vec3,
-    pub(crate) hot: f32,
-    pub(crate) fog: f32,
-    /// Is only known to the render world, as is the next one.
-    pub(crate) frame: u32,
-    pub(crate) aside: Vec2,
-    pub(crate) step: f32,
-    pub(crate) scale: Vec2,
-    pub(crate) deep: f32,
-    pub(crate) film: Vec3,
-    /// Is only known to the render world too.
-    pub(crate) share: f32,
+pub struct Rays {
+    /// Is the lowest corner of the volume in meters.
+    pub low: Vec3,
+    /// Is the side of a voxel in meters.
+    pub voxel: f32,
+    /// Is how many blocks the volume has on each axis.
+    pub blocks: UVec3,
+    /// Is the level where the surface is, and where the fog starts.
+    pub least: f32,
+    /// Is how many bricks the textures have on each axis.
+    pub bricks: UVec3,
+    /// Is the level that gets the first color.
+    pub cold: f32,
+    /// Points to the sun.
+    pub sun: Vec3,
+    /// Is the level that gets the last color.
+    pub hot: f32,
+    /// Is how much light a meter of the hottest fog holds back.
+    pub fog: f32,
+    /// Counts the frames of the same picture, which only the render world knows.
+    pub frame: u32,
+    /// Is how far beside the middle of a pixel this frame looks, which only the render world knows.
+    pub aside: Vec2,
+    /// Is the length of a step through fog in voxels.
+    pub step: f32,
+    /// Is the time for a cubic meter at the level 0, and how often it doubles until the level 1.
+    pub scale: Vec2,
+    /// Is how far the fog goes on in the ground in meters, because time is counted at the feet.
+    pub deep: f32,
+    /// Is the exposure, the brightness and the saturation of the map.
+    pub film: Vec3,
+    /// Is how much this frame counts in the picture of the map, which only the render world knows.
+    pub share: f32,
 }
 
 /// Has what both looks need for each frame.

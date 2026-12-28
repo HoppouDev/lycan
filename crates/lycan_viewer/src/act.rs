@@ -5,6 +5,8 @@ use std::time::Duration;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use lycan_recording::{Moment, PlayerId};
+use lycan_render::Look;
+use lycan_volume::FARTHEST;
 use lycan_window::Action;
 
 use crate::camera::{Move, Pilot};
@@ -17,11 +19,9 @@ use crate::people::{Chosen, Selection};
 use crate::picture::{Cancel, Painter, TakePicture};
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::render::Look;
 use crate::settings::{PictureSize, Settings, Viewpoint};
 use crate::status::Status;
 use crate::text::SHORT;
-use lycan_volume::FARTHEST;
 
 /// Is how much closer the camera comes with each step.
 const ZOOM: f32 = 1.5;

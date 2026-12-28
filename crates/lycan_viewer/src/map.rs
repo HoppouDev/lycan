@@ -6,14 +6,11 @@ use std::thread;
 
 use bevy::prelude::*;
 use lycan_map::Map;
+use lycan_render::{Land, MapSystems, Ready, Rest, Scenery};
 
 use crate::camera::{self, View};
 use crate::picture::Painter;
 use crate::recording::Opened;
-use crate::render::Rest;
-use crate::render::map::land::Land;
-use crate::render::map::ready::Ready;
-use crate::render::map::{MapSystems, Scenery};
 use crate::settings::Settings;
 use crate::stage::Wake;
 

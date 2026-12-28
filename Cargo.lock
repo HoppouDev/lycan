@@ -4176,20 +4176,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "lycan_viewer"
+name = "lycan_render"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "bytemuck",
  "colorous",
+ "half",
+ "lycan_map",
+ "lycan_recording",
+ "lycan_volume",
+]
+
+[[package]]
+name = "lycan_viewer"
+version = "0.1.0"
+dependencies = [
+ "bevy",
  "criterion",
  "glam",
- "half",
  "icu_normalizer",
  "jiff",
  "lycan",
  "lycan_map",
  "lycan_recording",
+ "lycan_render",
  "lycan_volume",
  "lycan_window",
  "rayon",

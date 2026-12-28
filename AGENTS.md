@@ -12,11 +12,13 @@ Read the `AGENTS.md` of a module before you change anything in it.
 | [lycan](crates/lycan/AGENTS.md) | Reads the running game and records it |
 | [lycan_map](crates/lycan_map/AGENTS.md) | Reads the maps of the game from the files that Steam keeps |
 | [lycan_recording](crates/lycan_recording/AGENTS.md) | Describes and loads recordings |
+| [lycan_render](crates/lycan_render/AGENTS.md) | Draws voxels and the map with its own shaders |
 | [lycan_viewer](crates/lycan_viewer/AGENTS.md) | Is the program, with the 3D view, the live view and everything that happens in the window |
 | [lycan_volume](crates/lycan_volume/AGENTS.md) | Turns the time that people spent somewhere into voxels |
 | [lycan_window](crates/lycan_window/AGENTS.md) | Has the window and its controls, written in Slint |
 
-`lycan_viewer` uses all others, and `lycan` and `lycan_volume` use `lycan_recording`.
+`lycan_viewer` uses all others, and `lycan`, `lycan_volume` and `lycan_render` use `lycan_recording`.
+`lycan_render` also uses `lycan_map` and `lycan_volume`.
 No crate may depend on `lycan_viewer`.
 
 These folders are no source code of this project:

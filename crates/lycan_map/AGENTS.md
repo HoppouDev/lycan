@@ -32,7 +32,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Places in files are counted from where they are written, so add `offset_of!` of their field.
 - `Mesh`, `Texture` and `Ground` can't be broken, because only their constructors put them together.
 - The shaders of the game are not run.
-  Those that maps use are ported to `render/` of the viewer, and `material/` and `ground/` read their values.
+  Those that maps use are ported to [lycan_render](../lycan_render/AGENTS.md), and `material/` and `ground/` read their values.
   Each shader is a `Kind`, and what lacks a texture becomes a simpler one.
   A material without a value has the default from the shader of the game.
   Colors in files stay as they are, because only the standard shader converts its own.

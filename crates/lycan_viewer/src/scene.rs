@@ -15,15 +15,14 @@ use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::render_resource::PollType;
 use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
+pub use lycan_render::Look;
 
 use crate::camera::{EYES, FOLLOW_DISTANCE, Motion, Move, Pilot, SIDE, Stir, View};
 use crate::map::Reading;
 use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
-pub use crate::render::Look;
-use crate::settings::Detail;
-use crate::settings::Settings;
+use crate::settings::{Detail, Settings};
 use crate::stage::Stage;
 use crate::viewer::Open;
 use crate::workshop::{Built, Source};

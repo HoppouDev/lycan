@@ -11,32 +11,33 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::sync_component::SyncComponent;
 
 /// Is how many frames of people are averaged, after which their edges don't get any smoother.
-pub(crate) const STILL: u32 = 16;
+pub const STILL: u32 = 16;
 /// Is how high a camera without perspective is above what it looks at in meters.
 ///
 /// Nothing is behind it from there.
-pub(crate) const HIGH: f32 = 2000.0;
+pub const HIGH: f32 = 2000.0;
 /// Is after how many frames those of a map that moves look at the same places again.
 const LOOP: u32 = 256;
 
 /// Is how far a view has come to rest.
 #[derive(Clone, Component, Debug, ExtractComponent)]
 #[extract_app(RenderApp)]
-pub(crate) struct Rest {
+pub struct Rest {
     /// Counts the frames of people that are averaged, which starts once the voxels are finished.
-    pub(crate) frame: u32,
+    pub frame: u32,
     /// Is how many frames of the voxels are averaged, after a first one that shows them at once.
-    pub(crate) voxel_frames: u32,
+    pub voxel_frames: u32,
     /// Is how many frames the voxels still need, which the last pass tells.
     missing: Arc<AtomicU32>,
     /// Says whether the picture of the voxels and of the map behind them may have to change.
-    pub(crate) needs_map: bool,
+    pub needs_map: bool,
     /// Says whether time goes on for the map, which then looks different in each frame.
-    pub(crate) is_live: bool,
+    pub is_live: bool,
 }
 
 impl Rest {
-    pub(crate) fn new(voxel_frames: u32) -> Self {
+    /// Starts a view whose voxels average this many frames.
+    pub fn new(voxel_frames: u32) -> Self {
         Rest {
             frame: 0,
             voxel_frames,
@@ -47,12 +48,12 @@ impl Rest {
     }
 
     /// Returns the share of all frames that are done, when this many are left.
-    pub(crate) fn share(&self, left: u32) -> f32 {
+    pub fn share(&self, left: u32) -> f32 {
         1.0 - left as f32 / (self.voxel_frames + STILL) as f32
     }
 
     /// Goes on to the next frame, and returns how many are left until the view is finished.
-    pub(crate) fn go_on(&mut self, is_moving: bool) -> u32 {
+    pub fn go_on(&mut self, is_moving: bool) -> u32 {
         // Without voxels, no pass would ever tell that nothing is missing any more.
         let missing = self.missing.swap(0, Ordering::Relaxed);
         self.frame = match is_moving || missing > 0 {
@@ -74,10 +75,11 @@ impl Rest {
 
 /// Has half of the size of a camera's image while it draws at half of the resolution.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Halved {
-    pub(crate) now: Option<UVec2>,
+pub struct Halved {
+    /// Is for this frame.
+    pub now: Option<UVec2>,
     /// Is for the next frame, because the camera of the map needs another size at the same time.
-    pub(crate) next: Option<UVec2>,
+    pub next: Option<UVec2>,
 }
 
 impl SyncComponent<RenderApp> for Halved {
@@ -95,7 +97,7 @@ impl ExtractComponent<RenderApp> for Halved {
 }
 
 /// Returns the offset that makes Bevy look at a place in a pixel for a frame of people.
-pub(crate) fn shake(frame: u32, clip: Mat4) -> Vec2 {
+pub fn shake(frame: u32, clip: Mat4) -> Vec2 {
     let offset = spread(frame);
     if clip.w_axis.w == 0.0 {
         return offset;
@@ -125,7 +127,7 @@ pub(crate) fn spread(frame: u32) -> Vec2 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::Look;
+    use crate::Look;
 
     #[test]
     fn people_are_averaged_once_the_voxels_are_finished_and_nobody_moves() {

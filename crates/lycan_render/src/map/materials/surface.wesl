@@ -22,7 +22,7 @@ import bevy_render::globals::Globals;
 @if(!PREPASS_PIPELINE)
 import bevy_pbr::render::mesh_view_bindings::globals;
 @if(!PREPASS_PIPELINE)
-import lycan_viewer::render::map::materials::light::{lit, rough, to_camera};
+import lycan_render::map::materials::light::{lit, rough, to_camera};
 
 /// Has the same fields as `Look` in `surface.rs`, which explains them.
 struct Look {
