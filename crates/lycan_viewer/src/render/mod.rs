@@ -4,48 +4,23 @@ mod average;
 pub(crate) mod colors;
 mod layer;
 pub(crate) mod map;
+pub(crate) mod rest;
 mod voxels;
 
-use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::{Core3d, Core3dSystems};
-use bevy::ecs::query::QueryItem;
 use bevy::prelude::*;
-use bevy::render::extract_component::{
-    ExtractComponent, ExtractComponentPlugin, UniformComponentPlugin,
-};
+use bevy::render::extract_component::{ExtractComponentPlugin, UniformComponentPlugin};
 use bevy::render::extract_resource::ExtractResourcePlugin;
-use bevy::render::sync_component::SyncComponent;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
-pub(crate) use self::layer::Rest;
+use self::map::camera::{Backdrop, MapView};
+use self::rest::Halved;
+pub(crate) use self::rest::Rest;
 pub use self::voxels::Look;
 pub(crate) use self::voxels::Rays;
 pub(crate) use self::voxels::textures::Textures;
-use crate::map::{Backdrop, MapView};
-
-/// Has half of the size of a camera's image while it draws at half of the resolution.
-#[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Halved {
-    pub(crate) now: Option<UVec2>,
-    /// Is for the next frame, because the camera of the map needs another size at the same time.
-    pub(crate) next: Option<UVec2>,
-}
-
-impl SyncComponent<RenderApp> for Halved {
-    type Target = MainPassResolutionOverride;
-}
-
-impl ExtractComponent<RenderApp> for Halved {
-    type QueryData = &'static Self;
-    type QueryFilter = ();
-    type Out = MainPassResolutionOverride;
-
-    fn extract_component(halved: QueryItem<'_, '_, Self::QueryData>) -> Option<Self::Out> {
-        halved.now.map(MainPassResolutionOverride)
-    }
-}
 
 /// Adds the passes for voxels to every camera with [`Rays`].
 #[derive(Debug)]

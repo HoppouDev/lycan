@@ -36,9 +36,10 @@ use bevy::render::view::{
     ViewDepthStencilTexture, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms,
 };
 
-use crate::map::{Backdrop, MapView};
 use crate::render::Textures;
-use crate::render::layer::{Layer, Rest, half};
+use crate::render::layer::{Layer, half};
+use crate::render::map::camera::{Backdrop, MapView};
+use crate::render::rest::Rest;
 
 /// Is how many colors the shader blends between.
 const COLORS: u32 = 256;

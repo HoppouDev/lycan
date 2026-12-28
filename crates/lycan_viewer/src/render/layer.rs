@@ -2,16 +2,11 @@
 //!
 //! That of the voxels only changes when it has to, because their rays take the longest.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
-
 use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT;
 use bevy::image::ToExtents;
 use bevy::prelude::*;
-use bevy::render::RenderApp;
 use bevy::render::camera::{ExtractedCamera, TemporalJitter};
-use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::{
     BufferId, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
     TextureViewDescriptor,
@@ -21,67 +16,12 @@ use bevy::render::sync_world::MainEntity;
 use bevy::render::view::ExtractedView;
 
 use super::{Look, Rays};
-use crate::camera::{STILL, shake, spread};
-use crate::map::{Backdrop, MapView};
 use crate::render::Textures;
+use crate::render::map::camera::{Backdrop, MapView};
+use crate::render::rest::{Rest, shake, spread};
 
 /// Is how many frames of a map that moves are blended, so that its edges are smooth.
 const BLENDED: u32 = 16;
-/// Is after how many frames those of a map that moves look at the same places again.
-const LOOP: u32 = 256;
-
-/// Is how far a view has come to rest.
-#[derive(Clone, Component, Debug, ExtractComponent)]
-#[extract_app(RenderApp)]
-pub(crate) struct Rest {
-    /// Counts the frames of people that are averaged, which starts once the voxels are finished.
-    pub(crate) frame: u32,
-    /// Is how many frames of the voxels are averaged, after a first one that shows them at once.
-    pub(crate) voxel_frames: u32,
-    /// Is how many frames the voxels still need, which the last pass tells.
-    missing: Arc<AtomicU32>,
-    /// Says whether the picture of the voxels and of the map behind them may have to change.
-    pub(crate) needs_map: bool,
-    /// Says whether time goes on for the map, which then looks different in each frame.
-    pub(crate) is_live: bool,
-}
-
-impl Rest {
-    pub(crate) fn new(voxel_frames: u32) -> Self {
-        Rest {
-            frame: 0,
-            voxel_frames,
-            missing: Arc::new(AtomicU32::new(voxel_frames)),
-            needs_map: true,
-            is_live: false,
-        }
-    }
-
-    /// Returns the share of all frames that are done, when this many are left.
-    pub(crate) fn share(&self, left: u32) -> f32 {
-        1.0 - left as f32 / (self.voxel_frames + STILL) as f32
-    }
-
-    /// Goes on to the next frame, and returns how many are left until the view is finished.
-    pub(crate) fn go_on(&mut self, is_moving: bool) -> u32 {
-        // Without voxels, no pass would ever tell that nothing is missing any more.
-        let missing = self.missing.swap(0, Ordering::Relaxed);
-        self.frame = match is_moving || missing > 0 {
-            true => 0,
-            // Each frame of a map that moves looks at another place.
-            false if self.is_live => self.frame % LOOP + 1,
-            false => (self.frame + 1).min(STILL),
-        };
-        self.needs_map = missing > 0;
-        missing + STILL.saturating_sub(self.frame)
-    }
-
-    /// Tells how many frames of the voxels were drawn.
-    pub(super) fn tell(&self, drawn: u32) {
-        let missing = (self.voxel_frames + 1).saturating_sub(drawn);
-        self.missing.store(missing, Ordering::Relaxed);
-    }
-}
 
 /// Has the pictures of the voxels and of the map.
 #[derive(Component, Debug)]
@@ -269,39 +209,5 @@ pub(super) fn prepare(
                 jitter.offset = shake(place, view.clip_from_view);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn people_are_averaged_once_the_voxels_are_finished_and_nobody_moves() {
-        let mut rest = Rest::new(64);
-        assert_eq!(rest.go_on(false), 64 + STILL);
-        rest.tell(64);
-        assert_eq!(rest.go_on(false), 1 + STILL);
-        assert_eq!(rest.frame, 0);
-        for left in (0..STILL).rev() {
-            assert_eq!(rest.go_on(false), left);
-        }
-        assert_eq!(rest.go_on(false), 0);
-        assert_eq!(rest.frame, STILL);
-        assert_eq!(rest.go_on(true), STILL);
-        assert_eq!(rest.frame, 0);
-    }
-
-    #[test]
-    fn frames_go_on_while_the_map_moves() {
-        let mut rest = Rest::new(0);
-        rest.is_live = true;
-        for _ in 0..=STILL {
-            rest.go_on(false);
-        }
-        assert_eq!(rest.frame, STILL + 1);
-        rest.is_live = false;
-        assert_eq!(rest.go_on(false), 0);
-        assert_eq!(rest.frame, STILL);
     }
 }

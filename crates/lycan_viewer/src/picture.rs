@@ -15,10 +15,11 @@ use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::RequestRedraw;
 
-use crate::camera::{STILL, View, camera, shake};
-use crate::map;
+use crate::camera::{View, camera};
 use crate::playback::Playback;
 use crate::recording::Opened;
+use crate::render::map::camera::add_camera;
+use crate::render::rest::{STILL, shake};
 use crate::render::{Look, Rays, Rest};
 use crate::settings::PictureSize;
 use crate::stage::Wake;
@@ -142,7 +143,7 @@ pub(crate) fn start(
         Painter { image, path },
     ));
     let painter = painter.id();
-    map::add_camera(&mut commands, &mut images, painter, -4);
+    add_camera(&mut commands, &mut images, painter, -4);
 }
 
 /// Returns a path in `folder` that no file has yet, and creates the folder.

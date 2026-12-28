@@ -1,4 +1,90 @@
-//! Draws the map of the game.
+//! Draws the map of the game, which has a camera and a picture of its own.
+//!
+//! `layer.rs` keeps the last picture of it, because the map only moves while its view is live.
 
+pub(crate) mod camera;
+pub(crate) mod land;
+pub(crate) mod light;
 pub(crate) mod materials;
+pub(crate) mod ready;
+#[cfg(test)]
+mod samples;
 pub(crate) mod shadows;
+
+use bevy::camera::CameraUpdateSystems;
+use bevy::camera::visibility::VisibilitySystems;
+use bevy::light::SimulationLightSystems;
+use bevy::prelude::*;
+
+use self::land::Land;
+use self::materials::ground::Painted;
+use self::materials::surface::Surface;
+use self::materials::water::Water;
+
+/// Keeps the map apart from everything that the other cameras draw.
+const MAP_LAYER: usize = 2;
+
+/// Is how much of the map is shown.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
+pub(crate) enum Scenery {
+    Hidden,
+    /// Leaves out trees and far scenery while the camera looks at the map from outside.
+    #[default]
+    Cut,
+    Whole,
+}
+
+/// Are the steps in which the map gets into the picture.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
+pub(crate) enum MapSystems {
+    /// Puts a new map into the world.
+    Place,
+    /// Lets the cameras for the map see the same as their parents.
+    Aim,
+    /// Turns off the cameras whose picture would stay the same.
+    Rest,
+}
+
+/// Adds everything that shows maps.
+#[derive(Debug)]
+pub(crate) struct MapPlugin;
+
+impl Plugin for MapPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            MaterialPlugin::<Painted>::default(),
+            MaterialPlugin::<Water>::default(),
+            MaterialPlugin::<Surface>::default(),
+        ))
+        .init_resource::<Land>()
+        .init_resource::<Scenery>()
+        .configure_sets(
+            PostUpdate,
+            (
+                // The camera of a new picture only exists after everything else.
+                MapSystems::Aim
+                    .before(CameraUpdateSystems)
+                    .before(VisibilitySystems::VisibilityPropagate),
+                // Only cameras that are on by then get shadows.
+                MapSystems::Rest
+                    .after(MapSystems::Aim)
+                    .after(TransformSystems::Propagate)
+                    .before(SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(VisibilitySystems::CheckVisibility),
+            ),
+        )
+        .add_systems(Startup, light::create)
+        .add_systems(Update, land::place.in_set(MapSystems::Place))
+        .add_systems(
+            PostUpdate,
+            (
+                camera::aim.in_set(MapSystems::Aim),
+                camera::rest.in_set(MapSystems::Rest),
+                light::shine.before(TransformSystems::Propagate),
+                light::reach
+                    .after(SimulationLightSystems::UpdateDirectionalLightCascades)
+                    .before(SimulationLightSystems::UpdateLightFrusta),
+            ),
+        );
+    }
+}

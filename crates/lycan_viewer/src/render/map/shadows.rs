@@ -7,7 +7,7 @@ use bevy::render::render_resource::{PipelineCache, TextureId};
 use bevy::render::sync_world::MainEntity;
 use bevy::render::view::ExtractedView;
 
-use crate::map::{Backdrop, MapView};
+use super::camera::{Backdrop, MapView};
 
 /// Has what the shadows show that were drawn last, if they are complete.
 #[derive(Debug, Default, Resource)]

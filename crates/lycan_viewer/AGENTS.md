@@ -40,7 +40,7 @@ While voxels grow, as in the running game, they are not averaged, because their 
 Rays jump over everything that is empty or below the least level, by what `jumps.rs` in `lycan_volume` packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
-`map.rs` shows the map of the game, which `lycan_map` reads in a thread.
+`map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show` in `render/map/`.
 Each camera has a second one below it that draws only the map, with exactly the same projection and size.
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
 Moss is a third of all triangles, so each copy stands there once per form in `Shape::forms`, and its `VisibilityRange` picks the one for its distance.
@@ -63,9 +63,9 @@ Plants that sway need a larger `Aabb`, or they vanish at the edge of the view.
 Bevy draws it after everything else on the map and gives it the picture and the depth of that, so rays end at the ground below the water.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 Never change materials to move something, because Bevy then prepares all of their copies again.
-`water::flow` stops this clock without the focus, and while a picture is saved, which averages many frames.
+`flow` in `map.rs` stops this clock without the focus, and while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
-Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk, or without `Settings::cuts_trees`.
+Crowns of trees and far scenery are in `Land::outside`, which only shows while the camera is in the area where one can walk, or with `Scenery::Whole`.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 The camera of the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
 The mouse and the scale take the nearer of voxels and `Terrain::hit`.
@@ -88,7 +88,7 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 | `camera.rs`, `picture.rs` | Move the camera, and save pictures |
 | `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
 | `parts/` | Fills one part of the window in each file |
-| `map.rs` | Shows the map of the game |
+| `map.rs` | Reads the map of the game, and lets its water and wind move |
 | `workshop.rs` | Reads recordings and builds voxels in the background |
 | `render/` | Draws voxels and the map with its own shaders, and has the materials of the map and all colors |
 | `scene.rs` | Draws views for the benchmark in `benches/` |

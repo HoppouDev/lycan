@@ -17,20 +17,17 @@ use bevy::render::view::NoIndirectDrawing;
 use bevy::window::RequestRedraw;
 use lycan_recording::{METERS, PlayerId};
 
-use crate::map::{self, Backdrop, Terrain};
 use crate::people::{Chosen, Crowd, VIEW_LAYER};
-use crate::render::{Halved, Look, Rays, Rest};
+use crate::render::map::camera::{Backdrop, add_camera};
+use crate::render::map::land::Terrain;
+use crate::render::map::light::SUN;
+use crate::render::rest::{HIGH, Halved, shake};
+use crate::render::{Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
 use crate::viewer::color;
 use crate::workshop::Built;
 use lycan_volume::Voxels;
-
-/// Is how many frames of people are averaged, after which their edges don't get any smoother.
-pub(crate) const STILL: u32 = 16;
-
-/// Points to the sun without a map that has one, high enough to light most ways.
-pub(crate) const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
 
 /// Is how high the eyes of a player are in meters.
 pub(crate) const EYES: f32 = 52.0 * METERS;
@@ -66,9 +63,6 @@ const WHEEL: f32 = 2.5;
 ///
 /// As in most games, a wider window shows more at its sides, and not less above.
 const REACH: f32 = 9.0 / 16.0;
-/// Is how high a camera in 2D is above what it looks at in meters, so that nothing is behind it.
-const HIGH: f32 = 2000.0;
-
 /// Is the part of the view that no card covers, in pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Resource)]
 pub(crate) struct Room(pub(crate) Rect);
@@ -696,7 +690,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
     ));
     let view = view.id();
     world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
-        map::add_camera(&mut world.commands(), &mut images, view, -3);
+        add_camera(&mut world.commands(), &mut images, view, -3);
     });
     world.flush();
 }
@@ -1037,7 +1031,7 @@ pub(crate) fn rest(
             rays.least, rays.cold, rays.hot, rays.fog, rays.voxel, rays.low.x,
         ],
         look: *look,
-        map: backdrop.version,
+        map: backdrop.version(),
     };
     let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0);
     let is_new = std::mem::replace(&mut *last, seen) != seen;
@@ -1055,7 +1049,7 @@ pub(crate) fn rest(
     // A halved frame can't be averaged with others, and neither can people who move.
     let is_moved = is_new || was_halved || is_resized;
     let is_different = is_moved || is_stirred;
-    rest.is_live = motion.has_focus && backdrop.version > 0;
+    rest.is_live = motion.has_focus && backdrop.version() > 0;
     let left = rest.go_on(is_different || motion.next.is_some());
     let needs_voxels = rest.needs_map;
     rest.needs_map |= is_moved || rest.is_live;
@@ -1082,34 +1076,6 @@ pub(crate) fn rest(
     }
 }
 
-/// Returns the offset that makes Bevy look at a place in a pixel for a frame of people.
-pub(crate) fn shake(frame: u32, clip: Mat4) -> Vec2 {
-    let offset = spread(frame);
-    if clip.w_axis.w == 0.0 {
-        return offset;
-    }
-    // Without perspective, Bevy scales it by the projection and by how far away something is.
-    offset * 2.0 / (vec2(clip.x_axis.x, clip.y_axis.y) * HIGH)
-}
-
-/// Returns where in a pixel a frame looks, which fills it evenly over time.
-pub(crate) fn spread(frame: u32) -> Vec2 {
-    if frame == 0 {
-        return Vec2::ZERO;
-    }
-    // This is the Halton sequence, whose points never clump together.
-    let halton = |base: u32| {
-        let (mut rest, mut share, mut sum) = (frame, 1.0, 0.0);
-        while rest > 0 {
-            share /= base as f32;
-            sum += share * (rest % base) as f32;
-            rest /= base;
-        }
-        sum
-    };
-    vec2(halton(2), halton(3)) - 0.5
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1122,18 +1088,6 @@ mod tests {
         assert!((0..30).any(|_| pace.is_slow(0.033)));
         // It stays so for as long as the camera moves.
         assert!((0..100).all(|_| pace.is_slow(0.001)));
-    }
-
-    #[test]
-    fn frames_spread_evenly_in_a_pixel() {
-        for count in [STILL, Look::Fog.frames(), Look::Surface.frames()] {
-            let places: Vec<Vec2> = (1..=count).map(spread).collect();
-            assert!(places.iter().all(|place| place.abs().max_element() <= 0.5));
-            let middle = places.iter().sum::<Vec2>() / count as f32;
-            // Nobody sees a picture move by a twentieth of a pixel.
-            assert!(middle.length() < 0.05, "{middle} after {count}");
-        }
-        assert_eq!(spread(0), Vec2::ZERO);
     }
 
     #[test]

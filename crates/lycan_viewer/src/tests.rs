@@ -15,10 +15,13 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use lycan_recording::samples::recording;
 use lycan_recording::{MapId, PlayerId};
 
-use crate::camera::{Drive, EYES, Motion, Move, Pilot, STILL, Stir, Touch, View, is_flat};
-use crate::map::{Land, MapView};
+use crate::camera::{Drive, EYES, Motion, Move, Pilot, Stir, Touch, View, is_flat};
+use crate::map::Reading;
 use crate::people::Chosen;
 use crate::playback::Playback;
+use crate::render::map::camera::MapView;
+use crate::render::map::land::Land;
+use crate::render::rest::STILL;
 use crate::render::{Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Stage;
@@ -436,7 +439,7 @@ fn open_with_someone_at(place: Vec3) -> Stage {
     let mut stage = open(recording(&captures));
     stage.world().resource_mut::<Settings>().look = Look::Fog;
     run_until(&mut stage, |world| {
-        world.contains_resource::<Built>() && !world.resource::<Land>().is_reading()
+        world.contains_resource::<Built>() && !world.resource::<Reading>().is_going_on()
     });
     run_until(&mut stage, |world| !is_drawing(world));
     stage

@@ -9,7 +9,8 @@ use slint::{Color, ComponentHandle};
 
 use super::{Front, model};
 use crate::camera::{Pilot, View, height, middle};
-use crate::map::{Land, Terrain};
+use crate::map::Reading;
+use crate::render::map::land::Terrain;
 use crate::render::{Look, Rays};
 use crate::settings::Detail;
 use crate::settings::{LEAST, Settings, Viewpoint};
@@ -55,7 +56,7 @@ pub(super) fn show_settings(
     front: NonSend<Front>,
     settings: Res<Settings>,
     pilot: Res<Pilot>,
-    land: Res<Land>,
+    reading: Res<Reading>,
 ) {
     let Some(window) = front.window() else {
         return;
@@ -75,7 +76,7 @@ pub(super) fn show_settings(
     show.set_has_trails(settings.has_trails);
     show.set_has_map(settings.has_map);
     show.set_cuts_trees(settings.cuts_trees);
-    show.set_map_problem(land.problem().into());
+    show.set_map_problem(reading.problem().into());
     show.set_is_calm(settings.is_calm);
 }
 

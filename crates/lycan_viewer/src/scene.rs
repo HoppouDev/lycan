@@ -17,7 +17,7 @@ use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
 
 use crate::camera::{EYES, FOLLOW_DISTANCE, Motion, Move, Pilot, SIDE, Stir, View};
-use crate::map::Land;
+use crate::map::Reading;
 use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
@@ -99,7 +99,7 @@ impl Scene {
         world.write_message(Open(source));
         // Without a map there is nothing to wait for but the voxels.
         while !stage.world().contains_resource::<Built>()
-            || stage.world().resource::<Land>().is_reading()
+            || stage.world().resource::<Reading>().is_going_on()
         {
             stage.update();
         }

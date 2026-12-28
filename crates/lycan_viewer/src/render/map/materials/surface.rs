@@ -291,7 +291,7 @@ impl Material for Surface {
             style.has_bumps.then_some("BUMPS"),
             style.sways.then_some("SWAYS"),
         ];
-        // Shadows end where `reach` in `map.rs` says.
+        // Shadows end where `reach` in `light.rs` says.
         descriptor.primitive.unclipped_depth = false;
         for name in names.into_iter().flatten() {
             descriptor.vertex.shader_defs.push(name.into());

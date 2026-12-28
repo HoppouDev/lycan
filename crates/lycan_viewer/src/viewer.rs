@@ -2,10 +2,8 @@
 
 use std::path::Path;
 
-use bevy::camera::visibility::VisibilitySystems;
 use bevy::camera_controller::pan_orbit_camera::controller::MinimalPanOrbitCameraPlugin;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
-use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan::session::Session;
@@ -13,15 +11,16 @@ use lycan_recording::format::RECORDINGS;
 use lycan_recording::{Moment, folder};
 
 use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch, View};
-use crate::map::{self, Land, MapPlugin};
+use crate::map::ReadingPlugin;
 use crate::now::{self, Now};
 use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::{self, MapChoice};
-use crate::render::Textures;
 use crate::render::colors::Rgb;
-use crate::render::{Look, PassesPlugin, Rays, Rest};
+use crate::render::map::land::Land;
+use crate::render::map::{MapPlugin, MapSystems};
+use crate::render::{Look, PassesPlugin, Rays, Rest, Textures};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;
 use crate::status::Status;
@@ -67,68 +66,72 @@ pub(crate) fn first() -> Option<Source> {
 
 impl Plugin for ViewerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((MinimalPanOrbitCameraPlugin, PassesPlugin, MapPlugin))
-            .init_resource::<Status>()
-            .init_resource::<Settings>()
-            .init_resource::<Playback>()
-            .init_resource::<Crowd>()
-            .init_resource::<Chosen>()
-            .init_resource::<Now>()
-            .init_resource::<Pilot>()
-            .init_resource::<Drive>()
-            .init_resource::<Flight>()
-            .init_resource::<Stir>()
-            .init_resource::<Motion>()
-            .init_resource::<Room>()
-            .init_resource::<Saved>()
-            .add_message::<Open>()
-            .add_message::<TakePicture>()
-            .add_message::<Cancel>()
-            .add_message::<Move>()
-            .add_message::<Touch>()
-            .add_message::<Click>()
-            .add_systems(Startup, people::prepare)
-            .add_systems(
-                PreUpdate,
-                camera::steer.before(PanOrbitCamera::update_camera_positions),
-            )
-            .add_systems(
-                Update,
+        app.add_plugins((
+            MinimalPanOrbitCameraPlugin,
+            PassesPlugin,
+            MapPlugin,
+            ReadingPlugin,
+        ))
+        .init_resource::<Status>()
+        .init_resource::<Settings>()
+        .init_resource::<Playback>()
+        .init_resource::<Crowd>()
+        .init_resource::<Chosen>()
+        .init_resource::<Now>()
+        .init_resource::<Pilot>()
+        .init_resource::<Drive>()
+        .init_resource::<Flight>()
+        .init_resource::<Stir>()
+        .init_resource::<Motion>()
+        .init_resource::<Room>()
+        .init_resource::<Saved>()
+        .add_message::<Open>()
+        .add_message::<TakePicture>()
+        .add_message::<Cancel>()
+        .add_message::<Move>()
+        .add_message::<Touch>()
+        .add_message::<Click>()
+        .add_systems(Startup, people::prepare)
+        .add_systems(
+            PreUpdate,
+            camera::steer.before(PanOrbitCamera::update_camera_positions),
+        )
+        .add_systems(
+            Update,
+            (
+                (open, receive).chain(),
+                picture::finish,
+                // Everyone in a picture stands still until all of its frames are averaged.
+                (playback::play, people::look)
+                    .chain()
+                    .run_if(not(any_with_component::<Painter>)),
+                people::watch,
+                people::move_figures,
+                people::hide,
                 (
-                    (open, receive).chain(),
-                    picture::finish,
-                    // Everyone in a picture stands still until all of its frames are averaged.
-                    (playback::play, people::look)
-                        .chain()
-                        .run_if(not(any_with_component::<Painter>)),
-                    people::watch,
-                    people::move_figures,
-                    people::hide,
-                    (
-                        camera::make_room,
-                        camera::plan,
-                        camera::drive,
-                        camera::follow,
-                        camera::glide,
-                    )
-                        .chain(),
-                    now::look,
-                    (picture::cancel, picture::start).chain(),
-                    order.run_if(not(any_with_component::<Painter>)),
-                    show_voxels,
-                    people::draw_trails,
+                    camera::make_room,
+                    camera::plan,
+                    camera::drive,
+                    camera::follow,
+                    camera::glide,
                 )
                     .chain(),
+                now::look,
+                (picture::cancel, picture::start).chain(),
+                order.run_if(not(any_with_component::<Painter>)),
+                show_voxels,
+                people::draw_trails,
             )
-            .add_systems(
-                PostUpdate,
-                (picture::go_on, camera::rest, map::rest)
-                    .chain()
-                    .after(TransformSystems::Propagate)
-                    // Only cameras that are on by then get shadows.
-                    .before(SimulationLightSystems::UpdateDirectionalLightCascades)
-                    .before(VisibilitySystems::CheckVisibility),
-            );
+                .chain(),
+        )
+        .add_systems(
+            PostUpdate,
+            (picture::go_on, camera::rest)
+                .chain()
+                .after(TransformSystems::Propagate)
+                .after(MapSystems::Aim)
+                .before(MapSystems::Rest),
+        );
         match &self.source {
             Some(source) => {
                 app.world_mut().write_message(Open(source.clone()));
