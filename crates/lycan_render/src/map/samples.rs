@@ -40,6 +40,30 @@ fn pixel(number: [u8; 4]) -> Image {
     image(texture.expect("a single pixel should be a valid texture"))
 }
 
+/// Returns 36 blue pictures of a splash, in columns of eight like those of the game.
+///
+/// Cells without a picture are red, but not at their edge, because their neighbors blend with it.
+fn sheet() -> Image {
+    let pixels = lycan_map::Pixels {
+        content: lycan_map::Content::Colors,
+        layout: lycan_map::Layout::Flat,
+        size: [32, 32],
+        format: lycan_map::Format::Rgba8,
+        levels: 1,
+    };
+    let colors = (0..32 * 32).flat_map(|pixel| {
+        let [x, y] = [pixel % 32, pixel / 32];
+        let is_empty = x / 4 * 8 + y / 4 >= 36;
+        let is_inside = [x, y].iter().all(|at| (1..3).contains(&(at % 4)));
+        match is_empty && is_inside {
+            true => [255, 0, 0, 255],
+            false => [0, 0, 255, 255],
+        }
+    });
+    let texture = lycan_map::Texture::new(pixels, colors.collect());
+    image(texture.expect("the pictures should be a valid texture"))
+}
+
 /// Returns a picture of what is around something, with one color for each side.
 fn surroundings(sides: [[u8; 4]; 6]) -> Image {
     let pixels = lycan_map::Pixels {
@@ -177,7 +201,7 @@ impl Land {
 
     /// Returns the same map below a green sky, with these weathers by their names.
     ///
-    /// Mist is everywhere, and clouds, drops and rings are white.
+    /// Mist is everywhere, clouds, drops and rings are white, and splashes are blue.
     /// Rain ends on water in the middle of the height.
     /// A single drop of red dew is 3 m above the middle.
     pub fn in_air(self, kinds: &[(&str, Air)]) -> Self {
@@ -212,11 +236,12 @@ impl Land {
                 });
                 weather.rain = Some(Rain {
                     drop: ready.images.len(),
-                    splash: None,
+                    splash: Some(ready.images.len() + 1),
                     ripple: Some(ready.images.len()),
                     drips: Vec::new(),
                 });
                 ready.images.push(pixel([255; 4]));
+                ready.images.push(sheet());
                 let corners = [[-9e3, -9e3], [9e3, -9e3], [0.0, 9e3]];
                 ready
                     .heights

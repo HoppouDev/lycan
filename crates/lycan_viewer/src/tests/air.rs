@@ -33,6 +33,36 @@ fn below(color: [f32; 3], kinds: &[(&str, Air)]) -> Stage {
     stage
 }
 
+/// Shows rain on water in this light, from 9 m above it.
+fn in_rain(light: Vec3) -> Stage {
+    let rainy = Air {
+        rain: 500.0,
+        sky_color: light,
+        ..default()
+    };
+    let mut stage = below(BLACK, &[("rain", rainy)]);
+    stage.world().resource_mut::<Motion>().has_focus = true;
+    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+    put_camera(stage.world(), eye);
+    for _ in 0..60 {
+        stage.update();
+    }
+    stage
+}
+
+/// Returns the share of the water that has such a color, on average over some moments.
+fn share_of_water(stage: &mut Stage, is_wanted: impl Fn(Srgba) -> bool) -> f32 {
+    let shares = [(); 4].map(|()| {
+        stage.pass(Duration::from_millis(700));
+        let picture = take_picture(stage);
+        let size = picture.size();
+        let below = (size.y / 2..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+        let wanted = below.filter(|pixel| is_wanted(color_at(&picture, *pixel)));
+        wanted.count() as f32 / (size.x * size.y / 2) as f32
+    });
+    shares.iter().sum::<f32>() / 4.0
+}
+
 /// Returns whether a color is what was calculated by hand.
 fn is_close(color: Srgba, expected: [u8; 3]) -> bool {
     let color = color.to_u8_array_no_alpha().into_iter();
@@ -177,31 +207,22 @@ fn rain_falls_without_being_blended_away() {
 #[test]
 #[ignore = "needs a graphics card"]
 fn every_drop_leaves_a_ring_on_water() {
-    // Only rings have the color of the light, because drops are not lit.
-    let rainy = Air {
-        rain: 500.0,
-        sky_color: Vec3::X,
-        ..default()
-    };
-    let mut stage = below(BLACK, &[("rain", rainy)]);
-    stage.world().resource_mut::<Motion>().has_focus = true;
-    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::X, Vec3::Y);
-    put_camera(stage.world(), eye);
-    for _ in 0..60 {
-        stage.update();
-    }
-    let shares = [(); 4].map(|()| {
-        stage.pass(Duration::from_millis(700));
-        let picture = take_picture(&mut stage);
-        let size = picture.size();
-        let below = (size.y / 2..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
-        let colors = below.map(|pixel| color_at(&picture, pixel));
-        let rings = colors.filter(|color| color.red > 0.2 && color.blue < 0.1);
-        rings.count() as f32 / (size.x * size.y / 2) as f32
-    });
+    let mut stage = in_rain(Vec3::X);
+    // Only rings have the color of the light, because drops are not lit and splashes are blue.
+    let rings = share_of_water(&mut stage, |color| color.red > 0.2 && color.blue < 0.1);
     // About 375 rings of up to 2.6 m are there at once, on a square with a side of 135 m.
-    let share = shares.iter().sum::<f32>() / 4.0;
-    assert!((0.01..0.1).contains(&share), "rings cover {shares:?}");
+    assert!((0.01..0.1).contains(&rings), "rings cover {rings}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn splashes_only_show_their_own_pictures() {
+    let mut stage = in_rain(Vec3::splat(20.0));
+    let splashes = share_of_water(&mut stage, |color| color.blue > color.red + 0.3);
+    assert!(splashes > 1e-3, "splashes cover {splashes}");
+    // Cells that have no picture are red.
+    let empty = share_of_water(&mut stage, |color| color.red > color.blue + 0.1);
+    assert!(empty == 0.0, "empty cells cover {empty}");
 }
 
 #[test]

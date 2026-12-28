@@ -73,7 +73,7 @@ pub struct Clouds<T = usize> {
 pub struct Rain<T = usize> {
     /// Is the number of the texture of a drop.
     pub drop: T,
-    /// Is the texture of what a drop leaves where it ends, with 6 x 6 pictures in it.
+    /// Is the texture of what a drop leaves where it ends, with 36 pictures in columns of eight.
     pub splash: Option<T>,
     /// Is the texture of rings on the water.
     pub ripple: Option<T>,

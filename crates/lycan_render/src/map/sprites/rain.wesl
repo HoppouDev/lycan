@@ -57,8 +57,9 @@ const ABOVE: f32 = 9.0;
 const SPLASH_FORCE: f32 = 200.0;
 /// Is when a splash is brightest, as a part of its time.
 const PEAK: f32 = 0.41;
-/// Are how many pictures a splash has on each side of its texture.
-const SHEET: f32 = 6.0;
+/// Are how many pictures a splash has, and how many cells are on each side of its texture.
+const PICTURES: f32 = 36.0;
+const SHEET: f32 = 8.0;
 const RIPPLE_TIME: f32 = 0.75;
 const RIPPLE_SIZE: f32 = 103.0;
 
@@ -155,7 +156,7 @@ fn find(slot: u32, eye: vec3<f32>, found: ptr<function, Drop>) -> bool {
     return f32(slot) < count && end.x > -1e8;
 }
 
-/// Returns how large a ring is after a share of its time, which grows fast at first.
+/// Returns how far a splash or a ring has grown after a share of its time, which is fast at first.
 fn grown(share: f32) -> f32 {
     return share * (1.8867 + share * (0.3411 * share - 1.2277));
 }
@@ -187,7 +188,7 @@ fn splashing(drop: Drop, share: ptr<function, f32>) -> Sprite {
     let seed = drop.seed;
     let time = drop.time - drop.hit;
     *share = time / between(0.27, 0.4, seed, 5u);
-    let size = between(7.23, 25.06, seed, 6u) * 3.09;
+    let size = mix(7.23, 25.06, grown(saturate(*share))) * 3.09;
     let height = size * (1.0 + between(0.0, 2.0, seed, 7u));
     let roll = between(-PI_2 / 36.0, PI_2 / 36.0, seed, 8u);
     let right = on_map(view.world_from_view[0].xyz);
@@ -237,8 +238,9 @@ fn vertex(@location(0) corner: vec3<f32>) -> Corner {
         case SPLASH: {
             var share: f32;
             sprite = splashing(drop, &share);
-            let frame = floor(saturate(share) * (SHEET * SHEET - 1.0));
-            out.uv = (out.uv + vec2<f32>(frame % SHEET, floor(frame / SHEET))) / SHEET;
+            // Its pictures go down one column after another.
+            let picture = round(saturate(share) * (PICTURES - 1.0));
+            out.uv = (out.uv + vec2<f32>(floor(picture / SHEET), picture % SHEET)) / SHEET;
         }
         case RIPPLE: {
             sprite = rippling(drop);
