@@ -4,20 +4,20 @@ use bevy::asset::load_embedded_asset;
 use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::prelude::*;
-use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::render_resource::binding_types::texture_2d;
 use bevy::render::render_resource::{
-    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
     BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState, ColorWrites,
-    Extent3d, FragmentState, LoadOp, Operations, PipelineCache, RenderPassColorAttachment,
-    RenderPassDescriptor, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView,
-    TextureViewDescriptor,
+    Extent3d, FragmentState, PipelineCache, RenderPipelineDescriptor, ShaderStages,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+    TextureView, TextureViewDescriptor,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::view::ViewTarget;
 
-use super::{Rays, Rest};
+use crate::rest::Rest;
+use crate::stroke::{Stroke, emptied, kept, paint};
+use crate::voxels::Rays;
 
 /// Is exact enough to add the few frames that `STILL` allows.
 const SUM_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
@@ -150,59 +150,67 @@ pub(super) fn draw(
         rest.tell(0);
         return;
     };
-    let clear = LoadOp::Clear(LinearRgba::NONE.into());
-    let load = match rest.frame {
-        1 => clear,
-        _ => LoadOp::Load,
-    };
     let written = target.post_process_write();
     let steps = match halved {
-        Some(_) => &[(enlarge, written.source, written.destination, LoadOp::Load)][..],
-        None if rest.is_live && rest.frame > 1 => &[
-            (follow, written.source, written.destination, LoadOp::Load),
-            (add, written.destination, &sum.view, clear),
+        Some(_) => vec![(
+            enlarge,
+            Read::One(written.source),
+            kept(written.destination),
+        )],
+        None if rest.is_live && rest.frame > 1 => vec![
+            (
+                follow,
+                Read::Both(written.source, &sum.view),
+                kept(written.destination),
+            ),
+            (add, Read::One(written.destination), emptied(&sum.view)),
         ],
-        None => &[
-            (add, written.source, &sum.view, load),
-            (show, &sum.view, written.destination, LoadOp::Load),
-        ],
+        None => {
+            let onto = match rest.frame {
+                1 => emptied(&sum.view),
+                _ => kept(&sum.view),
+            };
+            vec![
+                (add, Read::One(written.source), onto),
+                (show, Read::One(&sum.view), kept(written.destination)),
+            ]
+        }
     };
-    let recorder = context.diagnostic_recorder();
-    let recorder = recorder.as_deref();
-    for &(pipeline, from, to, load) in steps {
-        let device = context.render_device();
-        let group = match std::ptr::eq(pipeline, follow) {
-            true => device.create_bind_group(
-                "average with sum",
-                &cache.get_bind_group_layout(&pass.both_layout),
-                &BindGroupEntries::sequential((from, &sum.view)),
-            ),
-            false => device.create_bind_group(
-                "average",
-                &cache.get_bind_group_layout(&pass.layout),
-                &BindGroupEntries::single(from),
-            ),
+    for (pipeline, from, onto) in steps {
+        let group = pass.bind(context.render_device(), &cache, from);
+        let stroke = Stroke {
+            name: "average",
+            pipelines: &[pipeline],
+            before: None,
+            onto,
+            depth: None,
+            size: uvec2(sum.size.width, sum.size.height),
+            share: 1.0,
         };
-        let mut drawing = context.begin_tracked_render_pass(RenderPassDescriptor {
-            label: Some("average"),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: to,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations {
-                    load,
-                    store: StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        let span = recorder.pass_span(&mut drawing, "average");
-        drawing.set_render_pipeline(pipeline);
-        drawing.set_bind_group(0, &group, &[]);
-        drawing.draw(0..3, 0..1);
-        span.end(&mut drawing);
+        paint(&mut context, (&group, &[]), stroke);
+    }
+}
+
+/// Is what a step reads.
+enum Read<'a> {
+    One(&'a TextureView),
+    /// Has the new frame and the sum.
+    Both(&'a TextureView, &'a TextureView),
+}
+
+impl Pass {
+    fn bind(&self, device: &RenderDevice, cache: &PipelineCache, from: Read) -> BindGroup {
+        match from {
+            Read::One(picture) => device.create_bind_group(
+                "average",
+                &cache.get_bind_group_layout(&self.layout),
+                &BindGroupEntries::single(picture),
+            ),
+            Read::Both(picture, sum) => device.create_bind_group(
+                "average with sum",
+                &cache.get_bind_group_layout(&self.both_layout),
+                &BindGroupEntries::sequential((picture, sum)),
+            ),
+        }
     }
 }

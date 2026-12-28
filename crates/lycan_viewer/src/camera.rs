@@ -1046,7 +1046,10 @@ pub(crate) fn rest(
     let is_moved = is_new || was_halved || is_resized;
     let is_different = is_moved || is_stirred;
     rest.is_live = motion.has_focus && backdrop.version() > 0;
-    let left = rest.go_on(is_different || motion.next.is_some());
+    let left = match is_different || motion.next.is_some() {
+        true => rest.start_over(),
+        false => rest.go_on(),
+    };
     let needs_voxels = rest.needs_map;
     rest.needs_map |= is_moved || rest.is_live;
     let is_active =

@@ -11,6 +11,7 @@ import bevy_pbr::render::{
     view_transformations::{depth_ndc_to_view_z, position_ndc_to_world, uv_to_ndc},
 };
 import lycan_render::map::materials::light::{lit, rough, to_camera};
+import lycan_render::map::materials::units::INCH;
 
 /// Has the same fields as `Look` in `water.rs`, and `Flow` in `lycan_map` explains them.
 struct Look {
@@ -55,8 +56,6 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var foam_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var flow_map: texture_2d<f32>;
 
-/// Is how long an inch is in meters, because the values of the game are in inches.
-const INCH: f32 = 0.0254;
 /// Is how much nearer than the ground something may be to be seen bent, in inches.
 const BENT: f32 = 10.0;
 /// Is the brightest light, which already looks white (`FinalColorClamp`).

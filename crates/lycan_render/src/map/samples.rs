@@ -97,15 +97,11 @@ impl Land {
         land
     }
 
-    /// Returns a round shape in the middle, with green water high above it or without.
-    pub fn pond(has_water: bool) -> Self {
+    /// Returns a round shape in the middle, with green water high above it.
+    pub fn pond() -> Self {
         let bed = (Vec3::ZERO, Vec3::splat(4.0), false);
         let water = (vec3(0.0, 4.0, 0.0), vec3(20.0, 0.1, 20.0), false);
         Land::of(&[bed, water]).with(|ready| {
-            if !has_water {
-                ready.copies.pop();
-                return;
-            }
             // This looks straight up.
             ready.images.push(pixel([128, 128, 255, 255]));
             ready.materials.push(lycan_map::Material {

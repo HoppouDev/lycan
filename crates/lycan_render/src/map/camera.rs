@@ -160,7 +160,11 @@ pub(super) fn aim(
     mut commands: Commands,
 ) {
     // The mouse finds no hidden map either.
-    show(&mut visibilities, land.root, *scenery != Scenery::Hidden);
+    let shown = match *scenery {
+        Scenery::Hidden => Visibility::Hidden,
+        Scenery::Cut | Scenery::Whole => Visibility::Inherited,
+    };
+    show(&mut visibilities, land.root, shown);
     let version = land.version(*scenery);
     for (entity, ChildOf(view), mut map, mut projection, picture, is_culled) in &mut cameras {
         let Ok((camera, seen, place, target, halved, mut backdrop)) = views.get_mut(*view) else {
@@ -198,19 +202,19 @@ pub(super) fn aim(
         let is_moved = camera.is_active || place.is_changed();
         // All views share this, because no two of them look from different places at once.
         if is_moved || scenery.is_changed() {
-            let is_shown = is_inside || *scenery != Scenery::Cut;
-            show(&mut visibilities, land.outside, is_shown);
+            let shown = match *scenery {
+                Scenery::Cut if !is_inside => Visibility::Hidden,
+                _ => Visibility::Inherited,
+            };
+            show(&mut visibilities, land.outside, shown);
         }
     }
 }
 
 /// Shows or hides a part of the map.
-fn show(visibilities: &mut Query<&mut Visibility>, part: Option<Entity>, is_shown: bool) {
-    if let Some(mut shown) = part.and_then(|part| visibilities.get_mut(part).ok()) {
-        shown.set_if_neq(match is_shown {
-            true => Visibility::Inherited,
-            false => Visibility::Hidden,
-        });
+fn show(visibilities: &mut Query<&mut Visibility>, part: Option<Entity>, shown: Visibility) {
+    if let Some(mut visibility) = part.and_then(|part| visibilities.get_mut(part).ok()) {
+        visibility.set_if_neq(shown);
     }
 }
 

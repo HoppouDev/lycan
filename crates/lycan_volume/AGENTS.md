@@ -28,5 +28,5 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 - Everything that goes through all captures runs in parallel, and takes most of the time of a build.
   Measure before and after a change to it with a real recording.
-- The lists for textures and `jumps.rs` have the layout that `voxels/voxels.wesl` in `lycan_render` reads, so change both together.
+- The lists for textures and `jumps.rs` have the layout that `volume.wesl` and `rays.wesl` in `lycan_render` read, so change both together.
 - The highest level of a brick must never be lower than one of its voxels, or rays skip it.

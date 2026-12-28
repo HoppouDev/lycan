@@ -8,10 +8,10 @@ use bevy::render::render_resource::{
     SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
-use lycan_map::Kind;
+use lycan_map::{Bank, Kind, Plant};
 
 const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
-/// Is brighter than anything that the picture can show.
+/// Is brighter than anything that the picture can show, like the constant in `light.wesl`.
 const ANY_BRIGHTNESS: f32 = 1e4;
 /// Is the smallest cutout, with which Bevy still looks for holes.
 const HOLES: f32 = 1e-3;
@@ -169,26 +169,7 @@ impl Surface {
         match kind {
             Kind::Plain | Kind::Water(_) => None,
             Kind::Plant(plant) => {
-                look.second = plant.bottom.into();
-                look.second_power = plant.bottom_power;
-                look.texture_weight = plant.texture_weight;
-                // Without any wind, it has its own color.
-                look.wind_color = look.color.truncate();
-                look.wind = Vec4::Y;
-                if let Some(wind) = &plant.wind {
-                    look.wind_color = plant.wind_color.into();
-                    look.wind = vec4(wind.speed, wind.size, wind.push, wind.delay);
-                    look.flutter = vec4(wind.flutter_speed, wind.flutter_size, wind.flutter, 0.0);
-                    look.direction = wind.direction.into();
-                    let [x, y] = wind.mask_middle;
-                    look.mask = vec4(x, y, wind.mask_size, wind.mask_strength);
-                    self.noise = texture(wind.noise);
-                    self.extra = texture(wind.mask);
-                    self.style.sways = wind.push != 0.0;
-                    // The mask can turn the wind by half of its strength in both directions.
-                    let turn = look.direction.length() + wind.mask_strength.abs() * 0.5_f32.sqrt();
-                    self.sway = wind.push.abs() * turn * (1.0 + wind.flutter.abs());
-                }
+                self.specialize_for_plant(plant, texture);
                 Some("PLANT")
             }
             Kind::Varied(varied) => {
@@ -216,32 +197,68 @@ impl Surface {
                 Some("FUR")
             }
             Kind::Bank(bank) => {
-                let layers = bank.layers;
-                look.sharpness = bank.sharpness;
-                look.layers =
-                    layers.map(|layer| Vec3::from_array(layer.color).extend(layer.repeats));
-                look.layers_roughness = Vec4::from_array(layers.map(|layer| layer.roughness));
-                [
-                    &mut self.colors,
-                    &mut self.colors_1,
-                    &mut self.colors_2,
-                    &mut self.colors_3,
-                ]
-                .into_iter()
-                .zip(layers)
-                .for_each(|(slot, layer)| *slot = texture(layer.colors));
-                [
-                    &mut self.bumps,
-                    &mut self.bumps_1,
-                    &mut self.bumps_2,
-                    &mut self.bumps_3,
-                ]
-                .into_iter()
-                .zip(layers)
-                .for_each(|(slot, layer)| *slot = texture(layer.bumps));
+                self.specialize_for_bank(bank, texture);
                 Some("BANK")
             }
         }
+    }
+
+    fn specialize_for_plant(
+        &mut self,
+        plant: &Plant,
+        texture: &dyn Fn(usize) -> Option<Handle<Image>>,
+    ) {
+        let look = &mut self.look;
+        look.second = plant.bottom.into();
+        look.second_power = plant.bottom_power;
+        look.texture_weight = plant.texture_weight;
+        // Without any wind, it has its own color.
+        look.wind_color = look.color.truncate();
+        look.wind = Vec4::Y;
+        if let Some(wind) = &plant.wind {
+            look.wind_color = plant.wind_color.into();
+            look.wind = vec4(wind.speed, wind.size, wind.push, wind.delay);
+            look.flutter = vec4(wind.flutter_speed, wind.flutter_size, wind.flutter, 0.0);
+            look.direction = wind.direction.into();
+            let [x, y] = wind.mask_middle;
+            look.mask = vec4(x, y, wind.mask_size, wind.mask_strength);
+            self.noise = texture(wind.noise);
+            self.extra = texture(wind.mask);
+            self.style.sways = wind.push != 0.0;
+            // The mask can turn the wind by half of its strength in both directions.
+            let turn = look.direction.length() + wind.mask_strength.abs() * 0.5_f32.sqrt();
+            self.sway = wind.push.abs() * turn * (1.0 + wind.flutter.abs());
+        }
+    }
+
+    fn specialize_for_bank(
+        &mut self,
+        bank: &Bank,
+        texture: &dyn Fn(usize) -> Option<Handle<Image>>,
+    ) {
+        let look = &mut self.look;
+        let layers = bank.layers;
+        look.sharpness = bank.sharpness;
+        look.layers = layers.map(|layer| Vec3::from_array(layer.color).extend(layer.repeats));
+        look.layers_roughness = Vec4::from_array(layers.map(|layer| layer.roughness));
+        [
+            &mut self.colors,
+            &mut self.colors_1,
+            &mut self.colors_2,
+            &mut self.colors_3,
+        ]
+        .into_iter()
+        .zip(layers)
+        .for_each(|(slot, layer)| *slot = texture(layer.colors));
+        [
+            &mut self.bumps,
+            &mut self.bumps_1,
+            &mut self.bumps_2,
+            &mut self.bumps_3,
+        ]
+        .into_iter()
+        .zip(layers)
+        .for_each(|(slot, layer)| *slot = texture(layer.bumps));
     }
 
     /// Returns how far the wind can move it in inches.

@@ -668,9 +668,9 @@ fn the_map_has_the_colors_of_the_game() {
 #[ignore = "needs a graphics card"]
 fn water_colors_what_is_below_it() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
-    let mut shoot = |has_water| {
+    let mut shoot = |land: Land| {
         let world = stage.world();
-        world.insert_resource(Land::pond(has_water));
+        world.insert_resource(land);
         let eye = Transform::from_xyz(0.0, 15.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
         put_camera(world, eye);
         let picture = take_last_picture(&mut stage);
@@ -679,7 +679,8 @@ fn water_colors_what_is_below_it() {
         [middle, uvec2(middle.x, middle.y / 4)].map(|pixel| color_at(&picture, pixel))
     };
     let green = |color: Srgba| color.green - color.red.max(color.blue);
-    let ([dry, _], [wet, beside]) = (shoot(false), shoot(true));
+    let bed = Land::of(&[(Vec3::ZERO, Vec3::splat(4.0), false)]);
+    let ([dry, _], [wet, beside]) = (shoot(bed), shoot(Land::pond()));
     assert!(green(dry) < 0.05, "the shape is {dry:?} without water");
     assert!(green(wet) > 0.1, "the shape is {wet:?} below water");
     assert!(green(beside) < 0.05, "the water itself is {beside:?}");

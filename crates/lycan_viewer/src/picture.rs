@@ -196,7 +196,7 @@ pub(crate) fn go_on(
     if rest.frame == STILL {
         return;
     }
-    let left = rest.go_on(false);
+    let left = rest.go_on();
     jitter.offset = shake(rest.frame, camera.clip_from_view());
     *status = Status::Painting(rest.share(left));
     if left == 0 {

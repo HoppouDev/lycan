@@ -6,7 +6,6 @@
 #![forbid(unsafe_code)]
 #![expect(
     clippy::needless_pass_by_value,
-    clippy::too_many_arguments,
     clippy::type_complexity,
     reason = "Bevy gives systems everything they use as a parameter, by value"
 )]
@@ -16,8 +15,10 @@ pub mod colors;
 mod layer;
 mod map;
 mod rest;
+mod stroke;
 mod voxels;
 
+use bevy::asset::embedded_asset;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::{Core3d, Core3dSystems};
 use bevy::prelude::*;
@@ -41,13 +42,7 @@ pub struct RenderPlugin;
 
 impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
-        bevy::asset::embedded_asset!(app, "voxels/voxels.wesl");
-        bevy::asset::embedded_asset!(app, "average.wesl");
-        bevy::asset::embedded_asset!(app, "map/materials/ground.wesl");
-        bevy::asset::embedded_asset!(app, "map/materials/water.wesl");
-        bevy::asset::embedded_asset!(app, "map/materials/surface.wesl");
-        load_shader_library!(app, "map/materials/light.wesl");
-        load_shader_library!(app, "map/materials/grade.wesl");
+        embed_shaders(app);
         app.add_plugins((
             map::MapPlugin,
             ExtractComponentPlugin::<Rays>::default(),
@@ -87,4 +82,22 @@ impl Plugin for RenderPlugin {
                 ),
             );
     }
+}
+
+/// Puts all shaders into the program.
+fn embed_shaders(app: &mut App) {
+    embedded_asset!(app, "average.wesl");
+    embedded_asset!(app, "voxels/surface.wesl");
+    embedded_asset!(app, "voxels/fog.wesl");
+    embedded_asset!(app, "voxels/flat.wesl");
+    embedded_asset!(app, "voxels/map.wesl");
+    load_shader_library!(app, "voxels/volume.wesl");
+    load_shader_library!(app, "voxels/rays.wesl");
+    load_shader_library!(app, "voxels/picture.wesl");
+    embedded_asset!(app, "map/materials/ground.wesl");
+    embedded_asset!(app, "map/materials/water.wesl");
+    embedded_asset!(app, "map/materials/surface.wesl");
+    load_shader_library!(app, "map/materials/light.wesl");
+    load_shader_library!(app, "map/materials/grade.wesl");
+    load_shader_library!(app, "map/materials/units.wesl");
 }

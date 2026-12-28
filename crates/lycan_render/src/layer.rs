@@ -109,6 +109,25 @@ impl Layer {
         self.shown.seen.size
     }
 
+    /// Starts over with the voxels, or with everything, as far as something else is shown now.
+    fn show(&mut self, shown: Shown) {
+        if self.shown.seen != shown.seen {
+            self.start_over();
+        }
+        if self.shown != shown {
+            (self.shown, self.frames) = (shown, 0);
+        }
+    }
+
+    /// Returns which of the places in a pixel the next frame looks at.
+    fn place(&self, rest: &Rest) -> u32 {
+        // The same voxels look the same again, whatever the map did meanwhile.
+        match self.frames <= rest.voxel_frames {
+            true => self.frames,
+            false => self.turn,
+        }
+    }
+
     fn new(device: &RenderDevice, size: UVec2, shown: Shown) -> Self {
         let texture = |label, size: UVec2, format| {
             let texture = device.create_texture(&TextureDescriptor {
@@ -178,26 +197,15 @@ pub(super) fn prepare(
             build: textures.build,
         };
         let (mut turn, mut place) = (0, 0);
-        match layer {
-            Some(mut layer) if layer.size == size => {
-                if layer.shown.seen != shown.seen {
-                    layer.start_over();
-                }
-                if layer.shown != shown {
-                    (layer.shown, layer.frames) = (shown, 0);
-                }
-                (rays.frame, turn) = (layer.frames, layer.turn);
-                // The same voxels look the same again, whatever the map did meanwhile.
-                place = match layer.frames <= rest.voxel_frames {
-                    true => layer.frames,
-                    false => layer.turn,
-                };
-            }
-            _ => drop(
-                commands
-                    .entity(entity)
-                    .insert(Layer::new(&device, size, shown)),
-            ),
+        if let Some(mut layer) = layer
+            && layer.size == size
+        {
+            layer.show(shown);
+            (rays.frame, turn) = (layer.frames, layer.turn);
+            place = layer.place(rest);
+        } else {
+            let layer = Layer::new(&device, size, shown);
+            commands.entity(entity).insert(layer);
         }
         rays.aside = spread(place);
         // The second frame replaces the first, and old ones must not count for long in a map that moves.

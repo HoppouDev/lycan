@@ -53,17 +53,29 @@ impl Rest {
     }
 
     /// Goes on to the next frame, and returns how many are left until the view is finished.
-    pub fn go_on(&mut self, is_moving: bool) -> u32 {
+    pub fn go_on(&mut self) -> u32 {
+        let missing = self.take_missing();
+        self.frame = match missing {
+            // Each frame of a map that moves looks at another place.
+            0 if self.is_live => self.frame % LOOP + 1,
+            0 => (self.frame + 1).min(STILL),
+            _ => 0,
+        };
+        missing + STILL.saturating_sub(self.frame)
+    }
+
+    /// Goes back to the first frame because something moved, and returns how many are left.
+    pub fn start_over(&mut self) -> u32 {
+        self.frame = 0;
+        self.take_missing() + STILL
+    }
+
+    /// Returns how many frames the voxels still need, which also need the map behind them.
+    fn take_missing(&mut self) -> u32 {
         // Without voxels, no pass would ever tell that nothing is missing any more.
         let missing = self.missing.swap(0, Ordering::Relaxed);
-        self.frame = match is_moving || missing > 0 {
-            true => 0,
-            // Each frame of a map that moves looks at another place.
-            false if self.is_live => self.frame % LOOP + 1,
-            false => (self.frame + 1).min(STILL),
-        };
         self.needs_map = missing > 0;
-        missing + STILL.saturating_sub(self.frame)
+        missing
     }
 
     /// Tells how many frames of the voxels were drawn.
@@ -132,16 +144,16 @@ mod tests {
     #[test]
     fn people_are_averaged_once_the_voxels_are_finished_and_nobody_moves() {
         let mut rest = Rest::new(64);
-        assert_eq!(rest.go_on(false), 64 + STILL);
+        assert_eq!(rest.go_on(), 64 + STILL);
         rest.tell(64);
-        assert_eq!(rest.go_on(false), 1 + STILL);
+        assert_eq!(rest.go_on(), 1 + STILL);
         assert_eq!(rest.frame, 0);
         for left in (0..STILL).rev() {
-            assert_eq!(rest.go_on(false), left);
+            assert_eq!(rest.go_on(), left);
         }
-        assert_eq!(rest.go_on(false), 0);
+        assert_eq!(rest.go_on(), 0);
         assert_eq!(rest.frame, STILL);
-        assert_eq!(rest.go_on(true), STILL);
+        assert_eq!(rest.start_over(), STILL);
         assert_eq!(rest.frame, 0);
     }
 
@@ -150,11 +162,11 @@ mod tests {
         let mut rest = Rest::new(0);
         rest.is_live = true;
         for _ in 0..=STILL {
-            rest.go_on(false);
+            rest.go_on();
         }
         assert_eq!(rest.frame, STILL + 1);
         rest.is_live = false;
-        assert_eq!(rest.go_on(false), 0);
+        assert_eq!(rest.go_on(), 0);
         assert_eq!(rest.frame, STILL);
     }
 

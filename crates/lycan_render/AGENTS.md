@@ -37,7 +37,7 @@ Crowns of trees and far scenery are below `Land::outside`, which only shows whil
 ## Light
 
 The map has the light and the colors of the game, which are not those of Bevy.
-`light.wesl` lights each surface, and `grade.wesl` turns the light into colors once `blend_map` adds the frame to the picture of the map.
+`light.wesl` lights each surface, and `grade.wesl` turns the light into colors once `blend_map` in `voxels/map.wesl` adds the frame to the picture of the map.
 That pass also puts the sky where nothing else is, but not behind a map that is cut open.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
@@ -64,7 +64,10 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 | --- | --- |
 | `lib.rs` | Adds all passes in their order |
 | `rest.rs`, `layer.rs`, `average.rs` | Bring a view to rest, keep its pictures, and average its frames |
-| `voxels/` | Sends rays through the voxels and keeps them on the graphics card |
+| `stroke.rs` | Fills a picture with one pass |
+| `voxels/` | Keeps the voxels on the graphics card, and shows them as `surface.wesl`, `fog.wesl` or `flat.wesl` |
+| `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |
+| `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
 | `map/materials/` | Has the materials of the map and their shaders |
 | `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |

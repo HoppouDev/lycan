@@ -23,6 +23,7 @@ import bevy_render::globals::Globals;
 import bevy_pbr::render::mesh_view_bindings::globals;
 @if(!PREPASS_PIPELINE)
 import lycan_render::map::materials::light::{lit, rough, to_camera};
+import lycan_render::map::materials::units::INCH;
 
 /// Has the same fields as `Look` in `surface.rs`, which explains them.
 struct Look {
@@ -148,9 +149,6 @@ fn size_of(number: u32) -> vec2<f32> {
 /// Has the time in seconds, for which the depth pass has another place.
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
-
-/// Is how many meters an inch has.
-const INCH: f32 = 0.0254;
 
 /// Returns a place in the inches of the map, where y goes to the north.
 fn on_map(place: vec3<f32>) -> vec2<f32> {
