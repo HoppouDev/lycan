@@ -1,6 +1,6 @@
-//! Measures how long the graphics card takes for voxels, with
-//! `cargo bench -p lycan_viewer --bench render`.
+//! Measures how long the graphics card takes for voxels.
 //!
+//! `cargo bench -p lycan_viewer --bench render` runs it.
 //! `RECORDING` can name the folder of a recording, which is only read. Without it, people walk
 //! around on a map that is made up. `WGPU_ADAPTER_NAME` picks the graphics card.
 //!
@@ -87,12 +87,13 @@ fn made_up() -> Recording {
     }
     let names = (0..PEOPLE).map(|person| format!("Person {person}"));
     Recording::new(slots, names.collect(), vec!["made up".to_owned()])
-        .expect("the captures have the right number of people")
+        .expect("each capture should have the right number of people")
 }
 
 fn render(criterion: &mut Criterion) {
     let recording = match env::var_os("RECORDING") {
-        Some(folder) => Recording::open(Path::new(&folder)).expect("RECORDING is a recording"),
+        Some(folder) => Recording::open(Path::new(&folder))
+            .expect("RECORDING should be the folder of a recording"),
         None => made_up(),
     };
     let mut scene = Scene::new(recording);

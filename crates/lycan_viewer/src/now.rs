@@ -11,8 +11,9 @@ use crate::people::{Crowd, YOU};
 use crate::playback::{Playback, Someone, everyone};
 use crate::recording::Opened;
 
-/// Is the time between two looks while playing, because numbers that change more often are hard to
-/// read.
+/// Is the time between two looks while playing.
+///
+/// Numbers that change more often are hard to read.
 const REFRESH: Duration = Duration::from_millis(500);
 /// Is over how many milliseconds a speed is measured.
 const STEP: f64 = 500.0;

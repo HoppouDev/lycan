@@ -20,6 +20,7 @@ pub(crate) struct Tree {
     /// Is how many blocks there are on each axis.
     pub(crate) blocks: UVec3,
     /// Has a number for each block, which is 0 without bricks, or where its bricks are in here.
+    ///
     /// Those are 0 for a missing brick, or the brick's number plus 1.
     pub(crate) nodes: Vec<u32>,
     /// Has the place of each brick.

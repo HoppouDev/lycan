@@ -50,7 +50,7 @@ impl Light {
             "Sandbox.DirectionalLight" => {
                 // Its light goes forward, which is x in the game.
                 self.sun = (-place.transform_vector3(Vec3::X)).try_normalize();
-                // shortcut: its temperature is left out, until a map has a sun that is not neutral.
+                // Its temperature is left out, because every map so far has a neutral sun.
                 if let Some(color) = color("LightColor") {
                     self.sun_color = (color.xyz() * number("Intensity", 1.0)).to_array();
                 }

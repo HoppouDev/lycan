@@ -44,8 +44,9 @@ use crate::words::clock;
 /// Are the text sizes that can be set, as factors.
 const SIZES: [f32; 7] = [0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0];
 
-/// Is the longest time between two looks at where people are, and the shortest one between two
-/// pictures while the program should be calm.
+/// Is the longest time between two looks at where people are.
+///
+/// While the program should be calm, it is also the shortest one between two pictures.
 const FRAME: Duration = Duration::from_millis(33);
 /// Is the time between two looks at the recorder.
 const LOOK: Duration = Duration::from_secs(1);

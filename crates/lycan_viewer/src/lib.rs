@@ -1,6 +1,6 @@
-//! Shows the running game and recordings of it in 3D, with people who move and voxels for the time
-//! that they spent somewhere.
+//! Shows the running game and recordings of it in 3D.
 //!
+//! People move, and voxels stand for the time that they spent somewhere.
 //! Started with the folder of a recording, it opens that one.
 //! Without it, it shows the running game, or else the newest recording in `positions`.
 //! Started with `record`, it has no window and only records.

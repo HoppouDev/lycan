@@ -1,7 +1,7 @@
 # Style guide
 
 This file sets the style for Rust code, comments and docs in this repository.
-A rule that ends in a lint name is enforced in CI, and the rest are checked in review.
+A rule that ends in the name of a lint or script is enforced in CI, and the rest are checked in review.
 Every code example here compiles, and this file follows its own Docs rules.
 
 ## Code
@@ -232,12 +232,15 @@ fn block_sizes_are_ascending_powers_of_two() {
 ## Comments (//, ///, //!)
 
 - A `//` comment is one line that says why, because the code already shows what.
+  `scripts/check-comments.sh`
 - Comments are sentences: a capital letter first and a full stop last.
+  `scripts/check-comments.sh`
 - No em dashes, no semicolons, no filler such as "basically", "simply", "just", "note that" or "this function".
+  `scripts/check-punctuation.sh` `scripts/check-comments.sh`
 - Comments describe the code as it is now, because its history lives in version control.
 - Delete dead code instead of commenting it out.
 - A `TODO` names its issue, such as `// TODO(#123): Retry once the API returns rate limits.`
-- `///` opens with a one-line summary in the third person, such as `Returns the parsed header.`
+- `///` opens with a one-line summary in the third person, such as `Returns the parsed header.` `scripts/check-comments.sh`
 - After the summary, add `# Examples`, `# Errors`, `# Panics` or `# Safety` sections only when they apply.
   `clippy::missing_errors_doc` `clippy::missing_panics_doc`
 - Doc paragraphs end with punctuation.
@@ -245,6 +248,7 @@ fn block_sizes_are_ascending_powers_of_two() {
 - Every public item has a doc comment.
   `missing_docs`
 - `//!` opens each crate and module with what it is for, and appears nowhere else.
+  `scripts/check-comments.sh`
 - Link items with intra-doc links such as ``[`Config`]``, so a rename breaks the doc build instead of the docs.
   `rustdoc::broken_intra_doc_links`
 
@@ -302,6 +306,7 @@ cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo deny check
 sh scripts/check-punctuation.sh
+sh scripts/check-comments.sh
 ```
 
 The workspace `Cargo.toml` turns on every lint this guide names that is off by default.
@@ -364,17 +369,47 @@ allow-unwrap-in-tests = true
 # Fails when a comment or a Markdown file breaks the punctuation rule.
 em_dash=$(printf '\342\200\224')
 status=0
-if git grep -nE "//.*$em_dash" -- '*.rs'; then status=1; fi
+if git grep -nE "//.*$em_dash" -- '*.rs' '*.wesl' '*.slint' ':!crates/lycan_window/ui/material'; then status=1; fi
 if git grep -n "$em_dash" -- '*.md'; then status=1; fi
-if git grep -nE '^[[:space:]]*//([^/!].*)?;' -- '*.rs'; then status=1; fi
+if git grep -nE '^[[:space:]]*//([^/!].*)?;' -- '*.rs' '*.wesl' '*.slint' ':!crates/lycan_window/ui/material'; then status=1; fi
 exit "$status"
+```
+
+`scripts/check-comments.sh` catches comments that are no sentence on a single line, summaries over several lines, filler and files without `//!`.
+
+```sh
+#!/bin/sh
+# Fails when a comment is no sentence on a single line, a summary has several lines, or `//!` is missing.
+git ls-files -z '*.rs' '*.wesl' '*.slint' ':!crates/lycan_window/ui/material' | xargs -0 awk '
+function fail(why) { printf "%s:%d: %s: %s\n", FILENAME, FNR, why, $0; bad = 1 }
+FNR == 1 {
+  before = ""; lines = 0
+  # Slint has no docs for modules.
+  if (FILENAME !~ /\.slint$/ && $0 !~ /^\/\/! /) fail("no //! at the top")
+}
+{
+  line = $0; sub(/^[ \t]+/, "", line)
+  kind = line ~ /^\/\/!/ ? "module" : line ~ /^\/\/\// ? "doc" : line ~ /^\/\// ? "comment" : "code"
+  if (kind == "comment") {
+    if (before == "comment") fail("comment over several lines")
+    if (line !~ /^\/\/ [A-Z0-9`]/) fail("no capital letter")
+    if (line !~ /[.:?!]$/) fail("no full stop")
+  }
+  if (kind == "doc" || kind == "module") {
+    lines = kind == before ? lines + 1 : 1
+    if (lines == 2 && line !~ /^\/\/[\/!]$/) fail("summary over several lines")
+  }
+  if (kind != "code" && tolower(line) ~ /(^|[^a-z])(basically|simply|just|note that|this function)([^a-z]|$)/) fail("filler")
+  before = kind
+}
+END { exit bad }'
 ```
 
 ## Changing this guide
 
 - Propose a rule change in a pull request, with the source that backs it.
 - A new or removed lint changes this file and the workspace `Cargo.toml` in the same commit.
-- A rule that tooling can check names its lint at the end of the line.
+- A rule that tooling can check names its lint or script at the end of the line.
 
 ## Sources
 

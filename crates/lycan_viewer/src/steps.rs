@@ -7,9 +7,9 @@ use bevy::math::{Vec3, vec3};
 use lycan_recording::Recording;
 use lycan_recording::format::Entry;
 
-/// Nobody moves this many meters between two captures without a teleport or respawn.
+/// Is farther than anyone moves between two captures without a teleport or respawn, in meters.
 pub(crate) const JUMP: f32 = 200.0 * METERS;
-/// After this many milliseconds without a capture, nobody knows where people went.
+/// Is after how many milliseconds without a capture nobody knows where people went.
 pub(crate) const GAP: u64 = 1000;
 
 /// Is the length of a beat in milliseconds, which is short enough for a smooth way.

@@ -3,9 +3,7 @@ import { Event, Row } from "../data.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
 
-// Is a row of a list that reacts to the mouse.
-//
-// The list has the keyboard focus and not its rows, because `Tab` would stop at each of them.
+// Is a row that reacts to the mouse, while the list has the focus so that `Tab` skips its rows.
 component ListRow {
     in property <bool> is-picked;
     in property <bool> is-enabled: true;
@@ -170,8 +168,7 @@ export component EventRow inherits ListRow {
         root.clicked(false);
     }
 
-    // Is the shown moment, between what happened and what is still to come.
-    // Nothing happened before the first event, so it needs no line.
+    // Is the shown moment between two events, which needs no line before the first one.
     if root.index == root.next && root.index > 0 : Rectangle {
         x: 16px;
         y: -1px;

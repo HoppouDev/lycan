@@ -88,7 +88,7 @@ impl<W: Write> Tape<W> {
     ///
     /// Fails when a name can't be written, which can't happen in memory.
     pub fn ids(&mut self, samples: &[Sample]) -> io::Result<Vec<usize>> {
-        // shortcut: whoever is first can change when one of them leaves, use Steam ids to prevent it.
+        // Whoever is first can change when one of them leaves, which only Steam ids could prevent.
         let mut ids = Vec::with_capacity(samples.len());
         for sample in samples {
             let mut id = self.players.id(&sample.name)?;

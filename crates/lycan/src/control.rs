@@ -15,18 +15,18 @@ const LOOK: Duration = Duration::from_millis(10);
 /// Tells whether something is recorded.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum State {
-    /// Nothing is recorded.
+    /// Means that nothing is recorded.
     #[default]
     Off,
-    /// The recorder runs, but there was nothing to record yet.
+    /// Means that the recorder runs, but had nothing to record yet.
     Waiting,
-    /// This recording grows.
+    /// Has a recording that grows.
     Running(Progress),
-    /// This recording was stopped from here.
+    /// Has a recording that was stopped from here.
     Saved(Progress),
-    /// This recording stopped without being told to from here, and nobody knows why.
+    /// Has a recording that stopped without being told to from here, and nobody knows why.
     Ended(Progress),
-    /// Something went wrong, although a part may have been saved before.
+    /// Means that something went wrong, although a part may have been saved before.
     Failed {
         /// Says what went wrong.
         reason: String,

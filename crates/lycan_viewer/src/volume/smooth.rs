@@ -2,8 +2,9 @@
 
 use super::tree::{CUBE, SIDE};
 
-/// Is the side of a brick with a border of one voxel, which lets the graphics card blend between
-/// voxels up to the edge of a brick.
+/// Is the side of a brick with a border of one voxel.
+///
+/// The border lets the graphics card blend between voxels up to the edge of a brick.
 pub(crate) const BORDERED: usize = SIDE + 2;
 /// Is the farthest that time can spread in voxels, because only direct neighbors are read.
 pub(crate) const FARTHEST: usize = 6;
@@ -172,7 +173,7 @@ mod tests {
             .collect()
     }
 
-    /// Smooths all values one after the other, as simply as possible.
+    /// Smooths all values one after the other, in the plainest way.
     fn plain(values: &[f32], weights: &Weights, [x, y, z]: [usize; 3]) -> f32 {
         let near = |at: usize| {
             let reach = weights.reach as i32;

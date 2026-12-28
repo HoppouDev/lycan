@@ -150,7 +150,7 @@ pub(crate) fn everyone(opened: &Opened, moment: f64) -> Vec<Someone> {
             }
         };
         let player = u16::try_from(entry.player).ok()?;
-        // Whoever just joined has no name yet.
+        // Whoever joined a moment ago has no name yet.
         opened.knows(player).then_some(Someone {
             player,
             place,

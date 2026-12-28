@@ -382,8 +382,7 @@ pub(crate) fn add_camera(
     view: Entity,
     order: isize,
 ) {
-    // Nobody looks at this picture, because the pass for voxels takes what comes before it.
-    // Bevy would draw nothing without it.
+    // Nobody looks at this picture, but Bevy would draw nothing without it.
     let picture = images.add(empty_picture(UVec2::ONE));
     let camera = commands
         .spawn((
@@ -749,8 +748,7 @@ fn aim(
         if backdrop.sky != sky {
             backdrop.sky = sky;
         }
-        // shortcut: all views share this, until two of them look from different places at once.
-        // A camera that rests needs it too when the setting changes.
+        // All views share this, because no two of them look from different places at once.
         if camera.is_active || settings.is_changed() {
             show(land.outside, is_inside || !settings.cuts_trees);
         }
@@ -850,7 +848,7 @@ impl Ground {
     }
 
     fn new(ground: lycan_map::Ground) -> Self {
-        // shortcut: more textures than the shader knows look like the last one, until a map has them.
+        // No map has more textures than the shader knows, and others would look like the last one.
         let layer = |i: usize| ground.layers[i.min(ground.layers.len() - 1)];
         let layers = std::array::from_fn(layer);
         let cover = ground.cover.iter().flat_map(|cover| cover.to_le_bytes());

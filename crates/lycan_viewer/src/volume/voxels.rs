@@ -23,8 +23,9 @@ pub(crate) const SCALE: Vec2 = Vec2::new(LEAST, DOUBLINGS);
 
 /// Is the share of bricks that all get the first color, because some are barely touched.
 const COLD: f32 = 0.05;
-/// Is the share of bricks that all get the last color, because single ones would take most of the
-/// scale for themselves.
+/// Is the share of bricks that all get the last color.
+///
+/// Single ones would take most of the scale for themselves otherwise.
 const HOT: f32 = 0.001;
 
 /// Is how many values tell the color in a brick, which has one at each corner.
@@ -292,8 +293,9 @@ fn ends(densities: impl Iterator<Item = f32>) -> [f32; 2] {
     })
 }
 
-/// Writes a brick with its border to its place in a layer of the texture, and returns whether
-/// anything there changed.
+/// Writes a brick with its border to its place in a layer of the texture.
+///
+/// Returns whether anything there changed.
 fn store(
     brick: &[f32; BORDERED.pow(3)],
     at: IVec3,

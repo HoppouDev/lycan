@@ -2,9 +2,7 @@ import { MaterialText, MaterialTypography } from "@material";
 import { Mark, Symbol } from "../data.slint";
 import { Theme } from "../theme.slint";
 
-// Marks people in the view, with the name of whoever matters most.
-//
-// The view finds out which mark was clicked, so that dragging works everywhere.
+// Marks people in the view, which finds out itself who was clicked so that dragging always works.
 export component PersonMark {
     in property <Mark> mark;
 

@@ -7,8 +7,9 @@ pub(crate) type Rgb = [u8; 3];
 
 /// Is behind the 3D view, and dark enough for every color of [`heat_at_night`].
 pub(crate) const NIGHT: Rgb = [17, 17, 27];
-/// Is where the least time starts on the Viridis scale, because everything before is too dark to
-/// stand out on [`NIGHT`].
+/// Is where the least time starts on the Viridis scale.
+///
+/// Everything before is too dark to stand out on [`NIGHT`].
 const LEAST_AT_NIGHT: f32 = 1.0 / 3.0;
 
 /// Returns the color for a time from 0 for the least to 1 for the most.

@@ -190,8 +190,7 @@ fn people_far_away_are_drawn_less_often_than_near_ones() {
 #[ignore = "needs a graphics card"]
 fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     let place = vec3(3.0, 1.0, -2.0);
-    // Nobody is there at the end, because their figure would be in the way.
-    // Someone runs past in the distance, whose short time gets the first color.
+    // Someone runs past, whose short time gets the first color, and nobody is in the way at the end.
     let people: Vec<_> = (0..=200)
         .map(|i| [(0, place), (1, vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0))])
         .collect();
@@ -254,8 +253,7 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
 #[test]
 #[ignore = "needs a graphics card"]
 fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
-    // One person has two others 5 and 10 m above, and another one is alone.
-    // A crowd and someone who runs past get the last and the first color.
+    // A crowd and someone who runs past get the last and the first color, and so nobody else does.
     let (alone, below) = (vec3(4.0, 1.0, 0.0), vec3(-4.0, 1.0, 0.0));
     let up = |meters: f32| below + Vec3::Y * meters;
     let people: Vec<_> = (0..=200)
@@ -388,8 +386,7 @@ fn held_keys_move_the_camera_out_of_eyes_until_they_are_released() {
 fn someone_in_front_of_the_fog_hides_it() {
     let place = Vec3::Y;
     let front = [(2, vec3(0.0, 0.2, 3.0))];
-    // Someone stands behind for long, and someone else comes to the front at the end.
-    // Someone runs past in the distance, whose short time gets the first color.
+    // Someone stands behind for long, someone runs past, and a third one comes to the front later.
     let people: Vec<_> = (0..=200)
         .map(|i| [(0, place), (1, vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0))])
         .collect();

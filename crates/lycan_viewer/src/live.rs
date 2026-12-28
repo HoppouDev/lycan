@@ -23,8 +23,9 @@ use crate::volume::News;
 
 /// Is the time between two looks at the game, between which people move in a line.
 const INTERVAL: Duration = Duration::from_millis(50);
-/// Is how far the view stays behind the game in milliseconds, which has to be longer than that so
-/// that people move smoothly.
+/// Is how far the view stays behind the game in milliseconds.
+///
+/// It has to be longer than [`INTERVAL`], so that people move smoothly.
 pub(crate) const DELAY: f64 = 100.0;
 /// Is for how many milliseconds all captures are kept, until a summary has them.
 const RECENT: u64 = 10_000;

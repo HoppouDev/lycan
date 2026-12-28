@@ -260,8 +260,7 @@ pub(super) fn prepare(
             ),
         }
         rays.aside = spread(place);
-        // The first frame only shows the map at once, so the second one replaces it.
-        // While something moves, old frames must not count for too long.
+        // The second frame replaces the first, and old ones must not count for long in a map that moves.
         let most = if rest.is_live { BLENDED } else { u32::MAX };
         rays.share = 1.0 / turn.clamp(1, most) as f32;
         for (entity, mut jitter) in &mut maps {

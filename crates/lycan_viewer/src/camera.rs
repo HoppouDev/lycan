@@ -700,8 +700,9 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
     world.flush();
 }
 
-/// Returns the point under the mouse as the camera sees it, at the depth of the voxels or the map
-/// there, or of the last such point.
+/// Returns the point under the mouse as the camera sees it.
+///
+/// It is as far away as the voxels or the map there, or else as the last such point.
 fn anchor(
     mouse: Vec2,
     (camera, transform, controller): (&Camera, &GlobalTransform, &PanOrbitCamera),
@@ -1042,9 +1043,7 @@ pub(crate) fn rest(
     if !is_new {
         *pace = Pace::default();
     }
-    // People alone never lower the resolution, because they never rest while the game goes on.
-    // The time since the view rested says nothing about how fast it is.
-    // Neither does it while the program waits between frames on purpose.
+    // Time only tells how fast the view is while the camera moves and nothing waits on purpose.
     let is_paced = is_new && rest.frame == 0 && !motion.is_calm;
     let is_slow = is_paced && pace.is_slow(time.delta_secs());
     let half = seen.size.map(|side| side.div_ceil(2));

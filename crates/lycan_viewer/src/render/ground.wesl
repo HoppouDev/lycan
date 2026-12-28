@@ -144,8 +144,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         }
     }
 
-    // On a map, x goes to the east and y to the north, which is the other way than z in the view.
-    // shortcut: the texture follows the axes of the map, turn it once a map has ground that is turned.
+    // The texture follows the axes of the map, where north is the other way than z in the view.
     let level = normalize(in.world_normal);
     let east = normalize(vec3<f32>(1.0, 0.0, 0.0) - level * level.x);
     let north = cross(level, east);

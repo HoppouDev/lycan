@@ -15,8 +15,9 @@ const SHOWN: [&str; 3] = [
     "Sandbox.Prop",
     "Sandbox.Util.WaterDrawer",
 ];
-/// Are parts of the names of models that are no part of the map: helpers of the editor, animals and
-/// drops of water.
+/// Are in the names of models that are no part of the map.
+///
+/// These are helpers of the editor, animals and drops of water.
 const HIDDEN: [&str; 3] = ["models/dev/", "/animals/", "models/fx/"];
 /// Is how deep prefabs can be in each other, which ends those that contain themselves.
 const DEEPEST: usize = 16;

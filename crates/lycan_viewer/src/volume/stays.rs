@@ -11,8 +11,9 @@ use super::area::Area;
 use super::tree::{CUBE, SIDE, Tree, index};
 use crate::steps::{Piece, parts, steps};
 
-/// Is the time in milliseconds after which a stay is split, because a time range takes or leaves
-/// whole ones.
+/// Is the time in milliseconds after which a stay is split.
+///
+/// A time range takes or leaves whole ones.
 const LONGEST: f32 = 5000.0;
 /// Is how many units of a stay's length make a millisecond, so that fast people still count.
 const UNITS: f32 = 10.0;

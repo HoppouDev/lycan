@@ -13,7 +13,7 @@ use crate::resource::{Error, Resource, array_at, f32_at, slice, u16_at, u32_at};
 pub struct Mesh {
     /// Are the places of all corners.
     pub positions: Vec<Vec3>,
-    /// Point away from the surface at each corner.
+    /// Are the directions away from the surface at each corner.
     pub normals: Vec<Vec3>,
     /// Are the places in the texture.
     pub uvs: Vec<Vec2>,

@@ -9,8 +9,9 @@ use rayon::prelude::*;
 
 use crate::steps::{parts, steps};
 
-/// Is the share of everyone who has to have been in a cube of 1 m, which removes the flights above
-/// a map.
+/// Is the share of everyone who has to have been in a cube of 1 m.
+///
+/// This removes the flights above a map.
 const KNOWN: f32 = 0.015;
 /// Is the largest size in meters, because few people can spread over an endless map.
 const LARGEST: IVec3 = ivec3(1024, 256, 1024);

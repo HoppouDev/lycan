@@ -9,9 +9,9 @@ use super::tree::{CUBE, SIDE, Tree, index, neighbors, place};
 const EMPTY: u32 = 1 << 31;
 /// Is where the highest level of a brick starts, after 8 bits for its place on each axis.
 const HIGHEST: u32 = 24;
-/// Is how many bits tell how far a box of empty bricks reaches in each of the 6 directions, and a
-/// box of empty blocks.
+/// Is how many bits tell how far a box of empty bricks reaches in each of the 6 directions.
 const BRICK_BITS: u32 = 4;
+/// Is the same for a box of empty blocks.
 const BLOCK_BITS: u32 = 5;
 /// Is the side of a block together with the ones around it, in bricks.
 const WINDOW: u32 = 3 * SIDE as u32;

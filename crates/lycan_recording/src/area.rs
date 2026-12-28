@@ -14,11 +14,11 @@ const KNOWN: f32 = 0.12;
 /// Is the share left out on each side, because even strays can cross the way of someone.
 const STRAY: f32 = 0.01;
 
-/// Returns the lowest and the highest block that people share, or nothing for a few people, who
-/// spread out too much to meet everywhere.
+/// Returns the lowest and the highest block that people share.
 ///
+/// A few people share nothing, because they spread out too much to meet everywhere.
 /// `visitors` counts the people who were in each block, `everyone` those who were on the map, and
-/// `online` those who still are. They may have just come, and only those who left again had the
+/// `online` those who still are. They may have come a moment ago, and only those who left again had the
 /// time to go everywhere.
 pub fn shared(
     visitors: impl IntoIterator<Item = ([i32; 2], usize)>,

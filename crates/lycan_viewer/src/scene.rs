@@ -132,7 +132,7 @@ impl Scene {
         self.draw(WARM_UP);
         let world = self.stage.world();
         let someone = *(world.resource::<Crowd>().people().first())
-            .expect("someone is there in the middle of the recording");
+            .expect("someone should be there in the middle of the recording");
         let eyes = someone.place + Vec3::Y * EYES;
         let away = |distance: f32| {
             Transform::from_translation(eyes + SIDE.normalize() * distance)
@@ -140,7 +140,7 @@ impl Scene {
         };
         let mut view = world.query_filtered::<&Transform, With<View>>();
         self.pose = match place {
-            Place::Everything => *view.single(world).expect("there is a camera"),
+            Place::Everything => *view.single(world).expect("the stage should have a camera"),
             Place::Far => away(FAR),
             Place::Near => away(FOLLOW_DISTANCE),
             Place::Eyes => {
@@ -176,8 +176,7 @@ impl Scene {
         taken
     }
 
-    /// Stops the camera and draws until nothing changes any more, and returns how long the voxels
-    /// took.
+    /// Stops the camera, draws until nothing changes any more, and returns the time for the voxels.
     pub fn rest(&mut self) -> Duration {
         self.settle();
         self.taken = Duration::ZERO;

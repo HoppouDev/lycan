@@ -43,9 +43,10 @@ cargo test --workspace --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo deny --workspace check
 sh scripts/check-punctuation.sh
+sh scripts/check-comments.sh
 ```
 
-The last one only sees files that git tracks, so add new ones first.
+The last two only see files that git tracks, so add new ones first.
 CI also runs `prek run --all-files`, which formats Markdown and TOML, and `cog check`.
 Some tests need a graphics card or the running game, and the `AGENTS.md` of their module has the command.
 

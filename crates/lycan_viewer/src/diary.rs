@@ -252,8 +252,9 @@ mod tests {
     use super::*;
     use crate::steps::tests::recording;
 
-    /// Returns 20 s of someone who walks from 5 to 10 s, and of someone who is only there from 4 to
-    /// 8 s and again from 15 s on.
+    /// Returns 20 s of two people.
+    ///
+    /// One walks from 5 to 10 s, and the other is only there from 4 to 8 s and again from 15 s on.
     fn diary() -> Diary {
         let people: Vec<Vec<(i32, Vec3)>> = (0..=400)
             .map(|i| {

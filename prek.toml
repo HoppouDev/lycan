@@ -1,7 +1,7 @@
 # Configuration file for `prek`, a git hook framework written in Rust. See https://prek.j178.dev for more information.
 #:schema https://www.schemastore.org/prek.json
 
-# commit-msg is needed so `prek install` also wires up the cog hook.
+# The stage commit-msg is needed so `prek install` also wires up the cog hook.
 default_install_hook_types = ["pre-commit", "commit-msg"]
 # These are copies of the work of others, which stay as they are.
 exclude = "^crates/lycan_window/ui/(material|fonts|icons)/"
@@ -39,5 +39,6 @@ hooks = [
 repo = "local"
 hooks = [
   { id = "cargo-fmt", name = "cargo fmt", entry = "cargo fmt --all", language = "system", types = ["rust"], pass_filenames = false },
-  { id = "punctuation", name = "punctuation", entry = "sh scripts/check-punctuation.sh", language = "system", types_or = ["rust", "markdown"], pass_filenames = false },
+  { id = "punctuation", name = "punctuation", entry = "sh scripts/check-punctuation.sh", language = "system", files = "\\.(rs|wesl|slint|md)$", pass_filenames = false },
+  { id = "comments", name = "comments", entry = "sh scripts/check-comments.sh", language = "system", files = "\\.(rs|wesl|slint)$", pass_filenames = false },
 ]

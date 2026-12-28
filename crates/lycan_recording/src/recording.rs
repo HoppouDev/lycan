@@ -20,8 +20,9 @@ pub fn folders(root: &Path) -> Vec<PathBuf> {
     folders
 }
 
-/// Returns the unix times of the first and the last capture in milliseconds, without loading the
-/// recording.
+/// Returns the unix times of the first and the last capture in milliseconds.
+///
+/// This does not load the recording.
 ///
 /// # Errors
 ///

@@ -13,17 +13,18 @@ use crate::server::{self, Server};
 pub const SEARCH_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Is how often the layout is checked before it counts as wrong.
-// The garbage collector can move a player in the middle of a check.
+///
+/// The garbage collector can move a player in the middle of a check.
 const CHECKS: u32 = 10;
 
 /// Tells what a game is doing.
 #[derive(Debug)]
 pub enum Moment {
-    /// The game is gone, and a new session is needed when it returns.
+    /// Means that the game is gone, and a new session is needed when it returns.
     Closed,
-    /// Nobody is found, such as in a menu.
+    /// Means that nobody is found, such as in a menu.
     Searching,
-    /// These are the players, the local one first and never none.
+    /// Has the players, the local one first and never none.
     Playing(Vec<Sample>),
 }
 

@@ -79,7 +79,7 @@ fn lit(surface: Surface) -> vec3<f32> {
     let own = surface.color * (1.0 - surface.metalness);
 
     var light = lights.ambient_color.rgb * surface.shade;
-    // shortcut: the sky is one color, read a cubemap to reflect trees and clouds.
+    // The sky is one color, so nothing reflects trees or clouds.
     var shine = EnvBRDFApprox(reflected, F_AB(roughness, toward_eye)) * SKY * surface.shade;
     if lights.n_directional_lights > 0u {
         let to_sun = lights.directional_lights[0].direction_to_light;

@@ -90,7 +90,7 @@ fn owners(sbox: &Process, map: &Map, samples: &[Sample]) -> Result<Vec<Guid>, Bo
         check::<NetworkObject>(sbox, map, sample.network.into())?;
     }
     let owner = |sample: &Sample| sbox.read::<NetworkObject>(sample.network).map(|n| n.owner);
-    // A player who just left has no owner, which matches no connection.
+    // A player who left has no owner, which matches no connection.
     Ok(samples
         .iter()
         .map(|s| owner(s).unwrap_or_default())
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn a_date_of_the_game_becomes_a_unix_time() {
-        // .NET gives these ticks for the start of 2026 in UTC, with the bit for UTC set.
+        // The clock of .NET gives these ticks for the start of 2026 in UTC, with the bit for UTC set.
         let date = 639_028_224_000_000_000 | 1 << 62;
         assert_eq!(unix_time(date), Duration::from_secs(1_767_225_600));
         assert_eq!(unix_time(0), Duration::ZERO);

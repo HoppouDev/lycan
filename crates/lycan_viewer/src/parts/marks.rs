@@ -18,8 +18,9 @@ const SIZE: f32 = 24.0;
 const APART: f32 = 8.0;
 /// Is from how many pixels on a figure is large enough to get a name.
 const TALL: f32 = 24.0;
-/// Is how many pixels someone has to move beyond a limit before their mark changes back, because it
-/// would flicker while they sway around the limit.
+/// Is how many pixels someone has to move beyond a limit before their mark changes back.
+///
+/// It would flicker otherwise while they sway around the limit.
 const SWAY: f32 = 8.0;
 /// Is the room beside a name, so that it doesn't touch the edge.
 const EDGE: f32 = 8.0;

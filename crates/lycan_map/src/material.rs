@@ -173,7 +173,7 @@ pub struct Fur<T = usize> {
 /// Has the textures of the bank of a river.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bank<T = usize> {
-    /// Belong to red, green, blue and the fourth number of the colors of corners.
+    /// Are for red, green, blue and the fourth number of the colors of corners.
     pub layers: [BankLayer<T>; 4],
     /// Is how sharply they meet, as a power.
     pub sharpness: f32,
@@ -622,7 +622,7 @@ impl Settings {
                 bumps: self.texture(&format!("g_tLayer{i}Normal"))?,
                 color: color.unwrap_or(Vec3::ONE).to_array(),
                 repeats: self.float_or(&format!("g_flLayer{i}Tiling"), 1.0),
-                // shortcut: one number is enough, until a bank has wet and dry places in a texture.
+                // One number is enough while no bank has wet and dry places in a texture.
                 roughness: roughness.map_or(1.0, |color| color.x),
             })
         };

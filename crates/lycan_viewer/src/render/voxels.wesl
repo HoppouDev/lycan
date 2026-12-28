@@ -514,18 +514,22 @@ fn show_surface(in: FullscreenVertexOutput) -> Surface {
     return Surface(lit * cover, depth);
 }
 
-/// Is how much light can differ between rays that are 4 and 2 pixels apart, before the pixels in
-/// between need rays of their own. It is the square root of light, as that is close to how bright
-/// something looks.
+/// Is how much light can differ between rays that are 4 pixels apart.
+///
+/// With more, the pixels in between need rays of their own.
+/// It is the square root of light, as that is close to how bright something looks.
 const SAME_OF_4: f32 = 4.0 / 255.0;
+/// Is the same for rays that are 2 pixels apart.
 const SAME_OF_2: f32 = 8.0 / 255.0;
 
-/// Is how much farther the map can be than between the rays around a pixel in meters, before it needs
-/// a ray of its own.
+/// Is how much farther the map can be at a pixel than between the rays around it, in meters.
+///
+/// With more, the pixel needs a ray of its own.
 const SAME_DISTANCE: f32 = 0.1;
 
-/// Returns the fog at a pixel by the rays around it, which are 2 pixels apart, unless they differ too
-/// much. In the picture of the map, those rays are `apart` pixels from each other.
+/// Returns the fog at a pixel by the rays around it, unless they differ too much.
+///
+/// They are 2 pixels apart, and `apart` pixels in the picture of the map.
 fn blend(in: FullscreenVertexOutput, most: f32, apart: i32) -> vec4<f32> {
     let pixel = vec2<i32>(in.position.xy);
     let low = pixel >> vec2<u32>(1u);

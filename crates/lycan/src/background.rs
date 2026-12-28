@@ -96,7 +96,7 @@ impl Recorder {
         Some(Recorder { pid, folder: None })
     }
 
-    /// Returns the recorder that [`start`] just started, which may have failed already.
+    /// Returns the recorder that [`start`] started, which may have failed already.
     pub(crate) fn of(child: &Child) -> Self {
         Recorder {
             pid: child.id(),

@@ -16,11 +16,13 @@ use super::smooth::BORDERED;
 use super::tree::place;
 use super::voxels::{CORNERS, Voxels};
 
-/// Is how far apart bricks in a row are uploaded together, because starting another upload takes
-/// longer than the bricks between them.
+/// Is how far apart bricks in a row are uploaded together.
+///
+/// Starting another upload takes longer than the bricks between them.
 const NEAR: usize = 32;
-/// Is how many bricks wait before their copies start, which are 64 MB. Fewer would start too often
-/// on a busy graphics card, and more would take too much memory.
+/// Is how many bricks wait before their copies start, which are 64 MB.
+///
+/// Fewer would start too often on a busy graphics card, and more would take too much memory.
 const MOST_WAITING: usize = 32_000;
 
 /// Has what the shader needs to find the voxels.

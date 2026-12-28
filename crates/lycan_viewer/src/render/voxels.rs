@@ -100,9 +100,9 @@ pub(super) struct Pass {
     surface: CachedRenderPipelineId,
     /// Draws fog for every fourth pixel in both directions.
     fog_of_4: CachedRenderPipelineId,
-    /// Fill every second pixel, first by blending and then with rays.
+    /// Are for every second pixel, first by blending and then with rays.
     fog_of_2: [CachedRenderPipelineId; 2],
-    /// Fill all pixels in the same way.
+    /// Are for all pixels, in the same way.
     fog: [CachedRenderPipelineId; 2],
     /// Adds a frame to the picture of the map.
     blend_map: CachedRenderPipelineId,
@@ -112,7 +112,7 @@ pub(super) struct Pass {
     flat: [CachedRenderPipelineId; 2],
     sampler: Sampler,
     viridis: TextureView,
-    /// Stand for a map where there is none.
+    /// Are used instead of a map where there is none.
     no_map: [TextureView; 2],
     no_sky: TextureView,
 }
@@ -347,7 +347,7 @@ impl Pass {
 struct Stroke<'a> {
     /// Is the name under which its time can be found.
     name: &'static str,
-    /// Each fill the picture in this order.
+    /// Are used one after the other, and each fills the picture.
     pipelines: &'a [&'a RenderPipeline],
     /// Has what the pass before drew.
     before: Option<&'a BindGroup>,
@@ -416,9 +416,9 @@ fn cleared(view: &TextureView, depth: f32) -> RenderPassDepthStencilAttachment<'
     }
 }
 
-/// Draws the fog of a layer for every fourth pixel in both directions, then for every second one,
-/// and then for all.
+/// Draws the fog of a layer for more and more pixels.
 ///
+/// These are every fourth one in both directions, then every second one, and then all.
 /// `before` has the pictures of the first two passes, and `last` is the third one without its fog.
 fn draw_fog(
     context: &mut RenderContext,

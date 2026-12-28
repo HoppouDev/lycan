@@ -111,8 +111,7 @@ fn halve(mesh: &Mesh, normal: Vec3, distance: f32) -> [Mesh; 2] {
         let first = alone.unwrap_or(0);
         let [a, b, c] = [0, 1, 2].map(|i| corners[(first + i) % 3]);
         let mut between = |from: u32, to: u32| {
-            // All triangles at an edge need exactly the same place, whatever their direction is.
-            // Corners at the same place can have different numbers, so the place decides.
+            // All triangles at an edge need the same place, also when their corners have other numbers.
             let at = |corner: u32| mesh.positions[corner as usize].to_array();
             let is_first = at(from).partial_cmp(&at(to)) == Some(Ordering::Less);
             let edge = if is_first { (from, to) } else { (to, from) };
