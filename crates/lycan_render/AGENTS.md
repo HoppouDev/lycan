@@ -62,6 +62,8 @@ The view from above has no haze, because nothing is farther away there.
 
 Sprites are what the game shows as particles, and a map has a single mesh of squares for each sort.
 Their shaders find out where each square is, so the mesh and its place never change.
+All clouds share one square on the whole view, whose shader goes through them from the front until nothing shines through.
+With a square for each cloud, most of the time went into clouds behind others.
 Only the material of the clouds changes, whenever one of them ends, and that of the rain while it gets heavier.
 Rain ends at the heights of `heights.rs`, which leaves don't raise.
 Clouds leave the alpha of the picture alone, but fast sprites lower it, and `blend_map` then takes those pixels from the newest frame.

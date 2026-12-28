@@ -152,13 +152,18 @@ fn another_weather_changes_the_light_without_the_focus() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn clouds_hide_the_sky_but_never_the_map() {
+fn clouds_hide_the_sky_and_far_scenery_but_never_the_map() {
     let air = Air {
         clouds: 50.0,
         cloud_colors: [Vec3::X; 2],
         ..default()
     };
     let mut stage = below(BLACK, &[("clear", air)]);
+    let near = (Vec3::ZERO, Vec3::splat(4.0), false);
+    let far = (Vec3::X * 1e4, Vec3::splat(1e4), false);
+    let land = Land::of(&[near, far]).lit(Light::default(), BLACK);
+    let world = stage.world();
+    world.insert_resource(land.in_air(&[("clear", air)]));
     let mut middle = |eye: Transform| {
         put_camera(stage.world(), eye);
         let picture = take_last_picture(&mut stage);
@@ -167,9 +172,14 @@ fn clouds_hide_the_sky_but_never_the_map() {
     let eye = Transform::from_xyz(0.0, 6.0, 0.0);
     let sky = middle(eye.looking_to(Vec3::Y, Vec3::NEG_Z));
     assert!(sky.red > 0.5, "the sky is {sky:?}");
-    let eye = Transform::from_xyz(0.0, 1500.0, 0.0);
-    let map = middle(eye.looking_to(Vec3::NEG_Y, Vec3::NEG_Z));
-    assert!(map.red < 0.1, "the map is {map:?}");
+    // Clouds are 2.4 km away in this direction, and the shape is behind them.
+    let far = middle(eye.looking_to(vec3(0.94, 0.34, 0.0), Vec3::Y));
+    assert!(far.red > 0.5, "the far shape is {far:?}");
+    for (height, ahead) in [(1500.0, Vec3::NEG_Y), (-6.0, Vec3::Y)] {
+        let eye = Transform::from_xyz(0.0, height, 0.0);
+        let map = middle(eye.looking_to(ahead, Vec3::NEG_Z));
+        assert!(map.red < 0.1, "the map is {map:?} from {height} m");
+    }
 }
 
 #[test]

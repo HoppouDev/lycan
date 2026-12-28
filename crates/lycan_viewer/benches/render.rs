@@ -1,8 +1,9 @@
-//! Measures how long the graphics card takes for voxels.
+//! Measures how long the graphics card takes for voxels and for weather.
 //!
 //! `cargo bench -p lycan_viewer --bench render` runs it.
 //! `RECORDING` can name the folder of a recording, which is only read. Without it, people walk
-//! around on a map that is made up. `WGPU_ADAPTER_NAME` picks the graphics card.
+//! around on a map that is made up, which has no weather. `WGPU_ADAPTER_NAME` picks the graphics
+//! card.
 //!
 //! Below each case are the average times of its frames, for the processor and for each pass.
 
@@ -13,11 +14,12 @@ use std::f32::consts::TAU;
 use std::path::Path;
 use std::time::Duration;
 
-use criterion::{Criterion, SamplingMode, criterion_group, criterion_main};
+use criterion::measurement::WallTime;
+use criterion::{BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main};
 use glam::vec3;
 use lycan_recording::format::Entry;
 use lycan_recording::{Captures, MapId, Recording, UnixTime};
-use lycan_viewer::scene::{Look, Place, Scene};
+use lycan_viewer::scene::{Look, Place, Scene, WeatherChoice};
 
 /// Is how many people walk around.
 const PEOPLE: u16 = 60;
@@ -82,6 +84,17 @@ fn made_up() -> Recording {
     Recording::new(captures, names.collect(), vec!["made up".to_owned()])
 }
 
+/// Begins measurements that are short, because frames hardly differ.
+fn begin<'a>(criterion: &'a mut Criterion, name: &str) -> BenchmarkGroup<'a, WallTime> {
+    let mut group = criterion.benchmark_group(name);
+    group
+        .sample_size(10)
+        .sampling_mode(SamplingMode::Flat)
+        .warm_up_time(Duration::from_millis(300))
+        .measurement_time(Duration::from_millis(700));
+    group
+}
+
 fn render(criterion: &mut Criterion) {
     let recording = match env::var_os("RECORDING") {
         Some(folder) => Recording::open(Path::new(&folder))
@@ -90,12 +103,7 @@ fn render(criterion: &mut Criterion) {
     };
     let mut scene = Scene::new(recording);
     for look in [Look::Fog, Look::Surface] {
-        let mut group = criterion.benchmark_group(format!("{look:?}"));
-        group
-            .sample_size(10)
-            .sampling_mode(SamplingMode::Flat)
-            .warm_up_time(Duration::from_millis(300))
-            .measurement_time(Duration::from_millis(700));
+        let mut group = begin(criterion, &format!("{look:?}"));
         for place in [Place::Everything, Place::Far, Place::Near, Place::Eyes] {
             scene.look(look, place);
             group.bench_function(format!("camera moves, {place:?}"), |bencher| {
@@ -117,6 +125,22 @@ fn render(criterion: &mut Criterion) {
         });
         group.finish();
     }
+    let mut group = begin(criterion, "Weather");
+    for weather in [
+        WeatherChoice::Clear,
+        WeatherChoice::Fog,
+        WeatherChoice::Rain,
+    ] {
+        scene.set_weather(weather);
+        for place in [Place::Eyes, Place::Sky] {
+            scene.look(Look::Surface, place);
+            group.bench_function(format!("{weather:?}, {place:?}"), |bencher| {
+                bencher.iter_custom(|frames| scene.move_map(frames as u32));
+            });
+            println!("{}", scene.costs());
+        }
+    }
+    group.finish();
 }
 
 criterion_group!(benches, render);

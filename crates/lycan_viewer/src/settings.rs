@@ -36,12 +36,15 @@ pub(crate) enum PictureSize {
 
 /// Is the weather on the map.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
-pub(crate) enum WeatherChoice {
+pub enum WeatherChoice {
     /// Is the one that the game had at the shown moment.
     #[default]
     Real,
+    /// Is a blue sky.
     Clear,
+    /// Is rain below clouds.
     Rain,
+    /// Is thick mist below clouds.
     Fog,
 }
 

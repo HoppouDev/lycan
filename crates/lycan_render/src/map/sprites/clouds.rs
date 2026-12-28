@@ -6,7 +6,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
 use lycan_map::Change;
@@ -16,8 +16,8 @@ use crate::map::CurrentWeather;
 use crate::map::haze::HAZE;
 use crate::map::land::Land;
 
-/// Is the most clouds that there can be. No weather of the game has more than 50.
-const MOST: usize = 64;
+/// Is the most clouds that there can be, because no weather of the game has more.
+const MOST: usize = 50;
 /// Is how high clouds are in inches, and how much lower those at the edge are.
 const HEIGHT: f32 = 32440.0;
 const DROP: f32 = 20000.0;
@@ -62,10 +62,10 @@ struct Look {
 struct Cloud {
     /// Is where it began, in inches with z up.
     place: Vec3,
-    turn: f32,
-    width: f32,
     /// Is how many inches it moves to the east in a second.
     speed: f32,
+    /// Is the direction to its right, divided by its width.
+    right: Vec2,
     /// Says how much it has of the second color.
     shade: f32,
     /// Is when it began, on the clock that shaders have.
@@ -114,8 +114,9 @@ pub(in crate::map) fn sky(
     };
     (
         sky,
-        Mesh3d(meshes.add(squares(MOST as u32))),
+        Mesh3d(meshes.add(squares(1))),
         MeshMaterial3d(covers.add(cover)),
+        Visibility::Hidden,
         sprites(root),
     )
 }
@@ -126,11 +127,11 @@ pub(in crate::map) fn follow(
     weather: Res<CurrentWeather>,
     time: Res<Time<Virtual>>,
     mut covers: ResMut<Assets<Cover>>,
-    mut skies: Query<(&mut Sky, &MeshMaterial3d<Cover>)>,
+    mut skies: Query<(&mut Sky, &MeshMaterial3d<Cover>, &mut Visibility)>,
 ) {
     let Some(known) = land.weather() else { return };
     let air = known.air(&weather.0);
-    for (mut sky, cover) in &mut skies {
+    for (mut sky, cover, mut visibility) in &mut skies {
         let Some(last) = covers.get(cover).map(|cover| cover.look) else {
             continue;
         };
@@ -151,6 +152,10 @@ pub(in crate::map) fn follow(
             false => Ages::New,
         };
         sky.fill(&mut look.clouds, air.clouds, now, ages);
+        visibility.set_if_neq(match look.clouds.iter().any(|cloud| cloud.life > 0.0) {
+            true => Visibility::Inherited,
+            false => Visibility::Hidden,
+        });
         // Each access tells Bevy to prepare the material again.
         if look != last
             && let Some(mut cover) = covers.get_mut(cover)
@@ -192,9 +197,8 @@ impl Cloud {
         let aside = Vec2::from_angle(any(1) * TAU) * distance * RADIUS;
         Cloud {
             place: (middle.xy() + aside).extend(HEIGHT - DROP * lowered(distance)),
-            turn: any(2) * TAU,
-            width: between(WIDTHS, any(3)),
             speed: any(4) * SPEED,
+            right: Vec2::from_angle(any(2) * TAU) / between(WIDTHS, any(3)),
             shade: any(5),
             born: now,
             life: between(LIVES, any(6)),
@@ -232,8 +236,6 @@ impl Material for Cover {
         _: &MeshVertexBufferLayoutRef,
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        // From above, which is their front, clouds would only hide the map.
-        descriptor.primitive.cull_mode = Some(Face::Front);
         let targets = descriptor.fragment.iter_mut();
         for target in targets.flat_map(|fragment| fragment.targets.iter_mut().flatten()) {
             target.blend = Some(COVERING);

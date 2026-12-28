@@ -23,6 +23,7 @@ use crate::opening::Open;
 use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
+pub use crate::settings::WeatherChoice;
 use crate::settings::{Detail, Settings};
 use crate::stage::Stage;
 use crate::view::View;
@@ -53,6 +54,8 @@ pub enum Place {
     Near,
     /// Looks out of the eyes of someone.
     Eyes,
+    /// Looks up at the sky from there.
+    Sky,
 }
 
 /// Is the view of a recording.
@@ -88,7 +91,7 @@ impl std::fmt::Debug for Scene {
 }
 
 impl Scene {
-    /// Opens the main map of a recording in its middle, and builds the finest voxels.
+    /// Opens the main map of a recording at its middle capture, and builds the finest voxels.
     #[must_use]
     pub fn new(recording: Recording) -> Self {
         let mut stage = Stage::new((ViewerPlugin { source: None }, RenderDiagnosticsPlugin));
@@ -105,7 +108,12 @@ impl Scene {
             stage.update();
         }
         let world = stage.world();
-        let middle = world.resource::<Opened>().end.since_begin() / 2;
+        let Opened {
+            recording, begin, ..
+        } = world.resource::<Opened>();
+        // Nobody may be there in the middle of the time, because recordings can have pauses.
+        let (capture, _) = recording.capture(recording.len() / 2);
+        let middle = capture.time().since(*begin);
         let mut playback = world.resource_mut::<Playback>();
         playback.pause();
         playback.moment = middle;
@@ -126,7 +134,7 @@ impl Scene {
     ///
     /// # Panics
     ///
-    /// Panics when nobody is there in the middle of the recording, or without a camera.
+    /// Panics when nobody is there at the middle capture, or without a camera.
     pub fn look(&mut self, look: Look, place: Place) {
         let world = self.stage.world();
         world.resource_mut::<Settings>().look = look;
@@ -134,8 +142,9 @@ impl Scene {
         self.draw(WARM_UP);
         let world = self.stage.world();
         let someone = *(world.resource::<Crowd>().people().first())
-            .expect("someone should be there in the middle of the recording");
+            .expect("someone should be there at the middle capture");
         let eyes = someone.place + Vec3::Y * EYES;
+        let ahead = Quat::from_rotation_y(someone.yaw) * Vec3::X;
         let away = |distance: f32| {
             Transform::from_translation(eyes + SIDE.normalize() * distance)
                 .looking_at(eyes, Vec3::Y)
@@ -145,14 +154,17 @@ impl Scene {
             Place::Everything => *view.single(world).expect("the stage should have a camera"),
             Place::Far => away(FAR),
             Place::Near => away(FOLLOW_DISTANCE),
-            Place::Eyes => {
-                let ahead = Quat::from_rotation_y(someone.yaw) * Vec3::X;
-                Transform::from_translation(eyes).looking_to(ahead, Vec3::Y)
-            }
+            Place::Eyes => Transform::from_translation(eyes).looking_to(ahead, Vec3::Y),
+            Place::Sky => Transform::from_translation(eyes).looking_to(ahead + Vec3::Y, Vec3::Y),
         };
         *world.resource_mut::<Pilot>() = Pilot::default();
         self.move_camera(WARM_UP);
         self.costs = Costs::default();
+    }
+
+    /// Changes the weather, if the map of the recording has any.
+    pub fn set_weather(&mut self, weather: WeatherChoice) {
+        self.stage.world().resource_mut::<Settings>().weather = weather;
     }
 
     /// Draws frames in which the camera moves, and returns how long their voxels took.
