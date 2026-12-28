@@ -9,7 +9,7 @@ pub(crate) const GAME: &str = "sbox";
 /// Is where the UTF-16 text of a .NET string starts, behind its class and length.
 const STRING_TEXT: u64 = 12;
 /// Is where the items of a .NET array start, behind its class and length.
-const ARRAY_ITEMS: u64 = 0x10;
+pub(crate) const ARRAY_ITEMS: u64 = 0x10;
 /// Limits how much is read when the game replaces a name meanwhile.
 const NAME_MAX: usize = 256;
 /// Limits how much is read when the game replaces a list meanwhile and its length is garbage.

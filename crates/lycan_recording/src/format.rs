@@ -6,7 +6,7 @@
 //! - `recording.bin` has the captures, each with every player at one moment.
 //! - `players.txt` has a player's name on each line, and the line's number from 0 is their id.
 //! - `maps.txt` has the names of maps in the same way.
-//! - `changes.bin` has what else changed about players and the world, which older recordings lack.
+//! - `changes.bin` has what else changed or happened, which older recordings lack.
 //! - `texts.txt` has the texts that changes refer to, in the way of `players.txt`.
 //!
 //! `recording.bin` is a list of slots of 20 bytes, with every number in little-endian order.

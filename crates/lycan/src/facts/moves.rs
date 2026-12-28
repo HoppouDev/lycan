@@ -51,7 +51,9 @@ pub(super) fn read(look: &Look, facts: &mut Facts) -> Result<()> {
         let ride = ride(look, &moves)?;
         facts.add(player, Channel::Ride, ride);
         let [in_water] = stored::read(look, &animation, ["in_water"])?;
-        facts.add(player, Channel::Swim, [(in_water != 0).into()]);
+        // Nobody has this value before their first swim.
+        let is_swimming = in_water.is_some_and(|value| value != 0);
+        facts.add(player, Channel::Swim, [is_swimming.into()]);
         Ok(())
     })
 }

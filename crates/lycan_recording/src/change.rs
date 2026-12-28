@@ -1,4 +1,4 @@
-//! Tells what else changed about players and the world, and loads it.
+//! Tells what else changed or happened, and loads it.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -79,11 +79,27 @@ pub enum Channel {
     RodSkin = 23,
     /// Has the skin of the bobber as a text.
     BobberSkin = 24,
+    /// Is a note of the minigame, which somebody else hit or missed.
+    ///
+    /// First comes how many milliseconds before the capture this was.
+    /// Then comes 0 for up, 1 for down, 2 for left, 3 for right, 4 for a miss, and 5 when this got lost.
+    Note = 25,
+    /// Is a new rank of somebody else, with how many milliseconds before the capture they got it.
+    RankUp = 26,
+    /// Is a photo that somebody else took, with how many milliseconds before the capture this was.
+    PhotoTaken = 27,
 }
 
-/// Holds what is different from now on.
+impl Channel {
+    /// Returns whether a change tells that something happened, rather than how it is from now on.
+    pub fn is_event(self) -> bool {
+        matches!(self, Channel::Note | Channel::RankUp | Channel::PhotoTaken)
+    }
+}
+
+/// Holds what is different from now on, or what happened when its channel is an [event](Channel::is_event).
 ///
-/// It stays so until the next change of the same channel, or until the player is missing from a capture.
+/// Something different stays so until the next change of the same channel, or until the player is missing from a capture.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Pod, Zeroable)]
 pub struct Change {

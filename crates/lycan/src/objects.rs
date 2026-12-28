@@ -2,12 +2,16 @@
 //!
 //! Updates often move the fields of a gamemode's classes, so these have no struct in `types`.
 
+use std::any::TypeId;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mat::bytemuck::{AnyBitPattern, pod_read_unaligned};
 use mat::{Addr, Error, Map, Memory, Process, Result, Row, inspect};
+
+use crate::error;
+use crate::types::mirror::{Mirror, check_items};
 
 /// Is how many bytes of an object are searched for fields, which is more than any class here has.
 const LONGEST: usize = 0x1000;
@@ -20,6 +24,8 @@ pub(crate) struct Objects {
     pub(crate) map: Map,
     /// Has each class by what its objects start with, which stays in place unlike the objects.
     classes: RefCell<HashMap<u64, Rc<Class>>>,
+    /// Has the mirrored items that were checked with it.
+    checked: RefCell<HashSet<TypeId>>,
 }
 
 /// Knows where the objects of a class have their fields.
@@ -42,8 +48,25 @@ impl Objects {
     pub(crate) fn new(map: Map) -> Self {
         Objects {
             map,
-            classes: RefCell::default(),
+            ..Objects::default()
         }
+    }
+
+    /// Checks what an array has in each place as [`check_items`] does, but only once.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a game update moved a field, or when the game can't be read.
+    pub(crate) fn check_items<T: Mirror>(
+        &self,
+        sbox: &Process,
+        array: impl Into<Addr>,
+    ) -> error::Result<()> {
+        if !self.checked.borrow().contains(&TypeId::of::<T>()) {
+            check_items::<T>(sbox, &self.map, array.into())?;
+            self.checked.borrow_mut().insert(TypeId::of::<T>());
+        }
+        Ok(())
     }
 
     /// Reads the whole object at `at`.

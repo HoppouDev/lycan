@@ -60,7 +60,9 @@ impl<W: Write> Log<W> {
                     Word::Text(text) => self.texts.id(text)? as u32,
                 };
             }
-            if self.known.insert((player, fact.channel), value) != Some(value) {
+            let is_new = fact.channel.is_event()
+                || self.known.insert((player, fact.channel), value) != Some(value);
+            if is_new {
                 changes.push(Change::new(player, fact.channel, value));
             }
         }
@@ -144,6 +146,26 @@ mod tests {
         let later = looks.add("pond", &[("me", 30), ("you", 41)], "toads");
         assert_eq!(later[1..], [[-2, 3, 1, 0, 0], [1, 1, 41, 0, 0]]);
         assert_eq!(looks.log.texts.file(), b"frogs\ntoads\n");
+    }
+
+    #[test]
+    fn an_event_is_written_each_time() {
+        let mut log = Log::new(Vec::new(), Vec::new());
+        let mut now = Captures::default();
+        let samples = [sample("me", "pond")];
+        let mut ids = Ids::default();
+        ids.capture(UnixTime::default(), &samples, &mut now)
+            .unwrap();
+        let (capture, entries) = now.get(0);
+        let value = [7, 3, 0].map(Word::Number);
+        let note = Fact {
+            player: Some(0),
+            channel: Channel::Note,
+            value,
+        };
+        let notes = [note];
+        let sizes = [(); 2].map(|()| log.add(capture, entries, &notes).unwrap());
+        assert_eq!(sizes, [40; 2]);
     }
 
     #[test]

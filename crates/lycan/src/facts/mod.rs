@@ -2,6 +2,7 @@
 //!
 //! Each group of channels has a file, and one that can't be read leaves the others alone.
 
+mod calls;
 mod fishing;
 mod moves;
 mod server;
@@ -10,6 +11,7 @@ mod stored;
 use lycan_recording::change::Channel;
 use mat::{Addr, Process, Ptr64};
 
+use self::calls::Calls;
 use crate::error::{Error, Result};
 use crate::game::{entries, find, text};
 use crate::objects::{Object, Objects};
@@ -17,6 +19,7 @@ use crate::players::{Index, Sample};
 use crate::server::owners;
 use crate::session::INTERVAL;
 use crate::types::guid::Guid;
+use crate::types::mirror::Mirror;
 
 /// Is how often in a row a group has to fail until it counts as broken.
 ///
@@ -103,6 +106,12 @@ impl Look<'_> {
         Ok(entries(self.sbox, list.get("_items")?, list.get("_size")?)?)
     }
 
+    /// Returns the first items of an array of structs.
+    fn items<T: Mirror>(&self, array: Ptr64, count: i32) -> Result<Vec<T>> {
+        self.objects.check_items::<T>(self.sbox, array)?;
+        Ok(entries(self.sbox, array, count)?)
+    }
+
     /// Reads all live components of a class.
     fn components(&self, class: &str) -> Result<Vec<Object>> {
         let class = find(self.sbox, &self.objects.map, class)?;
@@ -114,6 +123,11 @@ impl Look<'_> {
     fn owned_by(&self, connection: Guid) -> Result<Option<usize>> {
         let owners = owners(self.sbox, &self.objects.map, self.samples)?;
         Ok(owners.iter().position(|owner| *owner == connection))
+    }
+
+    /// Returns whether this is Mouse Fishing, which most groups need.
+    fn is_mouse(&self) -> bool {
+        self.samples.iter().any(|sample| sample.mouse.is_some())
     }
 
     /// Reads every player in Mouse Fishing, and only fails after all of them had their turn.
@@ -162,6 +176,11 @@ impl Facts {
             value: std::array::from_fn(|_| words.next().unwrap_or(Word::Number(0))),
         });
     }
+
+    /// Tells that a group broke.
+    fn leave_out(&mut self, group: &str, e: &Error) {
+        self.broken.push(format!("leaving out {group}: {e}"));
+    }
 }
 
 impl From<u32> for Word {
@@ -195,20 +214,38 @@ pub(crate) struct Watch {
     /// Counts the looks.
     looks: u32,
     failures: [Failures; GROUPS.len()],
+    calls: Calls,
+    calls_failures: Failures,
 }
 
 impl Watch {
+    /// Notices what others called since the last time.
+    pub(crate) fn listen(&mut self, look: &Look) {
+        if look.is_mouse() {
+            self.calls.listen(look);
+        }
+    }
+
+    /// Forgets the calls, because those from a time without players have no capture.
+    pub(crate) fn pause(&mut self) {
+        self.calls = Calls::default();
+    }
+
     /// Reads the groups whose turn it is.
     pub(crate) fn read(&mut self, look: &Look) -> Facts {
         let mut facts = Facts::default();
-        let is_mouse = look.samples.iter().any(|sample| sample.mouse.is_some());
-        let count = if is_mouse { GROUPS.len() } else { 1 };
+        let count = if look.is_mouse() { GROUPS.len() } else { 1 };
         for (group, failures) in GROUPS.iter().zip(&mut self.failures).take(count) {
             if self.looks.is_multiple_of(group.every)
                 && let Some(e) = failures.count((group.read)(look, &mut facts))
             {
-                let message = format!("leaving out {}: {e}", group.name);
-                facts.broken.push(message);
+                facts.leave_out(group.name, &e);
+            }
+        }
+        if look.is_mouse() {
+            let result = self.calls.read(look, &mut facts);
+            if let Some(e) = self.calls_failures.count(result) {
+                facts.leave_out("notes, rank-ups and photos", &e);
             }
         }
         self.looks = self.looks.wrapping_add(1);
@@ -247,6 +284,7 @@ mod tests {
         let mut found = HashSet::new();
         for _ in 0..3 * SECOND {
             if let State::Playing(samples) = session.players().unwrap() {
+                session.listen(&samples);
                 let facts = session.facts(&samples);
                 assert!(facts.broken.is_empty(), "{:?}", facts.broken);
                 found.extend(facts.list.iter().map(|fact| fact.channel));

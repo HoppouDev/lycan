@@ -37,6 +37,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - A group that can't be read is left out with a message, so that an update of the game never stops a recording.
 - The player at this computer always gets id 0, so a recording can only start with them.
 - Captures are in the order of time, so date them with `clock::unix_time` and not with `SystemTime`.
+- The game keeps only the last call of each kind, so `Session::listen` has to run every `LISTEN_INTERVAL`, also between captures.
 - A capture is written in one piece, so that a recorder can be stopped at any time.
 - A recorder locks its captures, and nothing may delete a recording while they are locked.
 - A recorder is found by the name of its program and its first argument, so `PROGRAM` in `recorder/background.rs` has to match the name of the viewer.

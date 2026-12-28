@@ -1,7 +1,11 @@
 //! Mirrors the values that a gamemode gave to the animations of a model.
 
+use std::mem::offset_of;
+
 use mat::Ptr64;
 use mat::bytemuck::{Pod, Zeroable};
+
+use super::mirror::Mirror;
 
 /// Holds a value in a `Dictionary<string, LegacyParameterValue>`.
 #[repr(C)]
@@ -16,6 +20,14 @@ pub(crate) struct AnimationEntry {
     /// Is an `int` or a `bool`, while longer values only start here.
     pub(crate) number: i32,
     _rest: [u32; 5],
+}
+
+impl Mirror for AnimationEntry {
+    const FIELDS: &[(&str, usize)] = &[
+        ("key", offset_of!(Self, name)),
+        ("hashCode", offset_of!(Self, hash_code)),
+        ("value", offset_of!(Self, option)),
+    ];
 }
 
 /// Is a `string` of up to 18 characters, or the start of a longer one.

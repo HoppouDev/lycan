@@ -12,6 +12,7 @@ use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::thread::sleep;
+use std::time::Instant;
 
 use lycan_recording::UnixTime;
 use lycan_recording::format::RECORDINGS;
@@ -20,7 +21,7 @@ use thiserror::Error;
 use self::tape::Tape;
 use crate::clock::unix_time;
 use crate::ids;
-use crate::session::{INTERVAL, SEARCH_INTERVAL, Session, State};
+use crate::session::{INTERVAL, LISTEN_INTERVAL, SEARCH_INTERVAL, Session, State};
 
 /// Tells why nothing is recorded any more.
 #[derive(Debug, Error)]
@@ -58,6 +59,7 @@ pub fn record() -> Result<(), Error> {
 fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<(), Error> {
     let mut shown = 0;
     loop {
+        let next = Instant::now() + INTERVAL;
         let samples = match session.players()? {
             State::Closed => return Ok(()),
             // The local player gets id 0, so only a capture with them can be the first.
@@ -84,7 +86,10 @@ fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<()
             shown = second;
             show(&recording.status(time, samples.len()));
         }
-        sleep(INTERVAL);
+        while let Some(left) = next.checked_duration_since(Instant::now()) {
+            sleep(left.min(LISTEN_INTERVAL));
+            session.listen(&samples);
+        }
     }
 }
 

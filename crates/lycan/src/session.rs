@@ -15,6 +15,10 @@ use crate::server::{self, Server};
 ///
 /// It follows running players closely, while 8 hours with 60 players stay below 700 MB.
 pub const INTERVAL: Duration = Duration::from_millis(50);
+/// Is the time between two looks at what others call.
+///
+/// Fast players hit notes 45 ms apart, and the game only keeps the last one.
+pub(crate) const LISTEN_INTERVAL: Duration = Duration::from_millis(10);
 /// Is how long to wait before searching again, because a search is slow and a menu can stay open for hours.
 pub const SEARCH_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -78,6 +82,7 @@ impl Session {
         };
         self.index = index;
         if samples.is_empty() {
+            self.watch.pause();
             // Rejoining leaves old copies of a game loaded, and each new map picks one at random.
             if let Ok(map) = self.sbox.map() {
                 self.objects = Objects::new(map);
@@ -111,11 +116,24 @@ impl Session {
 
     /// Reads what else there is to know about the players that were read last, and about the world.
     pub(crate) fn facts(&mut self, samples: &[Sample]) -> Facts {
-        self.watch.read(&Look {
+        let (watch, look) = self.look(samples);
+        watch.read(&look)
+    }
+
+    /// Notices what others call, for the next facts.
+    pub(crate) fn listen(&mut self, samples: &[Sample]) {
+        let (watch, look) = self.look(samples);
+        watch.listen(&look);
+    }
+
+    /// Returns what facts are read with, and what they are read from.
+    fn look<'a>(&'a mut self, samples: &'a [Sample]) -> (&'a mut Watch, Look<'a>) {
+        let look = Look {
             sbox: &self.sbox,
             objects: &self.objects,
             index: &self.index,
             samples,
-        })
+        };
+        (&mut self.watch, look)
     }
 }

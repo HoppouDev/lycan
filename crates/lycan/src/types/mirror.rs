@@ -4,8 +4,9 @@ use mat::bytemuck::Pod;
 use mat::{Addr, Map, Process, inspect};
 
 use crate::error::{Error, Result};
+use crate::game::ARRAY_ITEMS;
 
-/// Mirrors a class of the game.
+/// Mirrors a class of the game, or what an array has in each place.
 pub(crate) trait Mirror: Pod {
     /// Lists the C# names of some fields, the last one included, with where the struct has them.
     const FIELDS: &[(&str, usize)];
@@ -22,6 +23,29 @@ pub(crate) fn check<T: Mirror>(sbox: &Process, map: &Map, at: Addr) -> Result<()
         let row = rows.iter().find(|row| row.name.as_deref() == Some(field));
         if row.is_none_or(|row| row.offset != offset as u64) {
             return Err(Error::Moved { field });
+        }
+    }
+    Ok(())
+}
+
+/// Checks that the array at `array` has items like `T` one after another.
+///
+/// # Errors
+///
+/// Fails when a game update moved a field, or when the game can't be read.
+pub(crate) fn check_items<T: Mirror>(sbox: &Process, map: &Map, array: Addr) -> Result<()> {
+    let start = ARRAY_ITEMS as usize;
+    // A part of an item only gets a row when something follows it, so this reads a third one.
+    let rows = inspect(sbox, map, &[array], start + 3 * size_of::<T>())?;
+    for &(field, offset) in T::FIELDS {
+        // The second item shows how long each of them is.
+        for item in 0..2 {
+            let name = format!("[{item}].{field}");
+            let place = start + item * size_of::<T>() + offset;
+            let row = rows.iter().find(|row| row.name.as_ref() == Some(&name));
+            if row.is_none_or(|row| row.offset != place as u64) {
+                return Err(Error::Moved { field });
+            }
         }
     }
     Ok(())
