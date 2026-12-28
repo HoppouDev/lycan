@@ -37,4 +37,4 @@ pub use crate::mesh::{Corners, Mesh};
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};
-pub use crate::weather::{Air, Change, Clouds, Distance, Mist, Rain, Weather};
+pub use crate::weather::{Air, Change, Clouds, DEW_GROUPS, Distance, Mist, Rain, Weather};

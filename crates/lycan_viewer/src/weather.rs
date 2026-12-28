@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_map::{Air, Change, Weather};
+use lycan_map::{Air, Change, DEW_GROUPS, Weather};
 use lycan_render::{CurrentWeather, Land};
 
 use crate::playback::Playback;
@@ -25,6 +25,7 @@ pub(crate) struct Outlook {
     /// Is missing until there is a map with weather.
     picked: Option<Picked>,
     air: Air,
+    dew: [f32; DEW_GROUPS],
     /// Is how many frames still differ from the last ones.
     left: u32,
 }
@@ -102,12 +103,12 @@ pub(crate) fn follow(
     let real = weather.at(opened.time(playback.moment.into()).since_epoch());
     let next = outlook.next(settings.weather, weather, real, current.0, time.delta());
     current.set_if_neq(CurrentWeather(next));
-    let air = weather.air(&next);
-    outlook.left = match outlook.air == air {
+    let (air, dew) = (weather.air(&next), weather.dew(&next));
+    outlook.left = match (outlook.air, outlook.dew) == (air, dew) {
         true => outlook.left.saturating_sub(1),
         false => BLENDED,
     };
-    outlook.air = air;
+    (outlook.air, outlook.dew) = (air, dew);
 }
 
 #[cfg(test)]

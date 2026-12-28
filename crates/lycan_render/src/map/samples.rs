@@ -1,7 +1,7 @@
 //! Makes up maps for tests.
 
 use bevy::prelude::*;
-use lycan_map::{Air, Clouds, Light, Rain, Weather};
+use lycan_map::{Air, Clouds, Light, Placement, Rain, Weather};
 use lycan_recording::METERS;
 
 use super::heights::Heights;
@@ -178,6 +178,7 @@ impl Land {
     /// Returns the same map below a green sky, with these weathers by their names.
     ///
     /// Mist is everywhere, clouds and drops are white, and rain ends in the middle of the height.
+    /// A single drop of red dew is 3 m above the middle.
     pub fn in_air(self, kinds: &[(&str, Air)]) -> Self {
         self.with(|ready| {
             ready.sky = Some(ready.images.len());
@@ -187,6 +188,23 @@ impl Land {
             if let Some(weather) = &mut ready.weather {
                 weather.mist = Some([Vec3::splat(-1e6), Vec3::splat(1e6)]);
                 weather.blur = Some([0.0; 2]);
+                weather.dew.push(Placement {
+                    shape: ready.shapes.len(),
+                    place: vec3(0.0, 0.0, 3.0) / METERS,
+                    turn: Quat::IDENTITY,
+                    scale: Vec3::splat(1.0 / METERS),
+                    is_outside: false,
+                });
+                ready.shapes.push(ball(ready.materials.len()));
+                ready.materials.push(lycan_map::Material {
+                    kind: lycan_map::Kind::Glass(lycan_map::Glass {
+                        absorption: 1.0,
+                        blur: 0.0,
+                        refraction: 1.0,
+                    }),
+                    color: [1.0, 0.0, 0.0, 1.0],
+                    ..surface()
+                });
                 weather.clouds = Some(Clouds {
                     picture: ready.images.len(),
                     middle: Vec3::ZERO,

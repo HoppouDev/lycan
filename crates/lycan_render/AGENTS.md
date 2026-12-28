@@ -88,6 +88,7 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 | `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
+| `map/dew.rs` | Lets drops of dew grow and shrink |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/sprites/` | Shows clouds and rain |
 | `map/heights.rs` | Finds how high the map is for the rain |

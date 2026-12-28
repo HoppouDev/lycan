@@ -1,5 +1,7 @@
 //! Checks what is in the air of the map.
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 use lycan_map::{Air, Distance, Light, Mist};
 use lycan_recording::METERS;
@@ -164,4 +166,28 @@ fn rain_falls_without_being_blended_away() {
     let rain = drops(WeatherChoice::Rain);
     // Hundreds of drops are in front of the camera, and most of them are a few pixels large.
     assert!((1000..100_000).contains(&rain), "{rain} pixels show rain");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn dew_grows_when_rain_ends() {
+    let bright = |rain| Air {
+        sky_color: Vec3::ONE,
+        rain,
+        ..default()
+    };
+    let kinds = [("clear", bright(0.0)), ("rain", bright(500.0))];
+    let mut stage = below([1.0; 3], &kinds);
+    let mut middle = |weather| {
+        stage.world().resource_mut::<Settings>().weather = weather;
+        stage.update();
+        stage.pass(Duration::from_secs(40));
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let before = middle(WeatherChoice::Clear);
+    assert!(before.green > 0.5, "the shape is {before:?}");
+    middle(WeatherChoice::Rain);
+    let dew = middle(WeatherChoice::Clear);
+    assert!(dew.red > dew.green + 0.2, "the dew is {dew:?}");
 }

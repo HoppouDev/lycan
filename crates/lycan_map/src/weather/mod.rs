@@ -24,6 +24,15 @@ const RAIN_START: f32 = 20.0;
 /// Is how much longer than a change it takes until no rain falls.
 const RAIN_END: f32 = 1.1;
 
+/// Is how many groups of drops of dew there are, which grow one after the other.
+pub const DEW_GROUPS: usize = 10;
+/// Is how many seconds each group begins after the one before.
+const DEW_DELAY: f32 = 0.5;
+/// Is how many seconds dew is there, and how many of them it takes to grow and to shrink.
+const DEW_TIME: f32 = 300.0;
+const DEW_START: f32 = 10.0;
+const DEW_END: f32 = 30.0;
+
 /// Has all weathers of a map. The first one is there when nothing else is known.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Weather<T = usize> {
@@ -130,10 +139,18 @@ impl<T> Weather<T> {
         }
     }
 
-    /// Returns for how long dew has been growing, which starts when rain ends.
-    pub fn dew_age(&self, change: &Change) -> Option<Duration> {
+    /// Returns the size of each group of drops of dew from 0 to 1, which grow when rain ends.
+    pub fn dew(&self, change: &Change) -> [f32; DEW_GROUPS] {
         let has_rained = self.kind(change.from).rain > 0.0 && self.kind(change.to).rain <= 0.0;
-        has_rained.then_some(change.since)
+        if !has_rained {
+            return [0.0; DEW_GROUPS];
+        }
+        let since = change.since.as_secs_f32();
+        std::array::from_fn(|group| {
+            let age = since - group as f32 * DEW_DELAY;
+            let left = (DEW_TIME - age) / DEW_END;
+            eased(age / DEW_START, 0.0).min(eased(left, 0.0))
+        })
     }
 
     /// Returns the values of a weather that has been there for a while.
@@ -218,10 +235,15 @@ mod tests {
         let weather = weather();
         assert_eq!(weather.air(&change(1, 0, 5.5)).rain, 0.0);
         assert!(weather.air(&change(1, 0, 5.0)).rain > 0.0);
-        let age = weather.dew_age(&change(1, 0, 5.0));
-        assert_eq!(age, Some(Duration::from_secs(5)));
-        assert_eq!(weather.dew_age(&change(0, 1, 5.0)), None);
-        assert_eq!(weather.dew_age(&change(1, 1, 5.0)), None);
+        let dew = |from, to, seconds| weather.dew(&change(from, to, seconds));
+        let growing = dew(1, 0, 5.0);
+        assert_eq!(growing[0], 0.5);
+        assert!(growing.is_sorted_by(|one, next| one > next), "{growing:?}");
+        assert_eq!(dew(1, 0, 100.0), [1.0; DEW_GROUPS]);
+        assert_eq!(dew(1, 0, 285.0)[0], 0.5);
+        for none in [dew(1, 0, 305.0), dew(0, 1, 100.0), dew(1, 1, 100.0)] {
+            assert_eq!(none, [0.0; DEW_GROUPS]);
+        }
     }
 
     #[test]

@@ -9,9 +9,10 @@ use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
-use lycan_map::{Kind, Light, Material, Weather};
+use lycan_map::{Kind, Light, Material, Placement, Weather};
 use lycan_recording::METERS;
 
+use super::dew::Drop;
 use super::heights::Heights;
 use super::light::SUN;
 use super::materials::glass::Glass;
@@ -191,6 +192,7 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
         commands.spawn((probes::reflect(rank, probe, &images), ChildOf(root)));
     }
     if let Some(weather) = &ready.weather {
+        spawn_dew(&mut commands, &weather.dew, &models, &coats, root);
         spawn_weather(
             &mut commands,
             weather,
@@ -321,7 +323,36 @@ fn spawn_ground(
     commands.spawn_batch(tiles.collect::<Vec<_>>());
 }
 
-/// Spawns everything below `root` that the weather can show.
+/// Spawns drops of dew below `root`, which grow later.
+fn spawn_dew(
+    commands: &mut Commands,
+    drops: &[Placement],
+    models: &[Model],
+    coats: &[Coat],
+    root: Entity,
+) {
+    for (number, drop) in drops.iter().enumerate() {
+        let model = &models[drop.shape];
+        // The game has no other dew, and shadows are kept while drops change their size.
+        let Coat::Glass(glass) = &coats[model.material] else {
+            continue;
+        };
+        commands.spawn((
+            model.forms[0].0.clone(),
+            glass.clone(),
+            model.space,
+            Transform::from_translation(drop.place).with_rotation(drop.turn),
+            Drop::new(number, drop.scale),
+            Visibility::Hidden,
+            NotShadowCaster,
+            NoCpuCulling,
+            RenderLayers::layer(MAP_LAYER),
+            ChildOf(root),
+        ));
+    }
+}
+
+/// Spawns everything else below `root` that the weather can show.
 fn spawn_weather(
     commands: &mut Commands,
     weather: &Weather,

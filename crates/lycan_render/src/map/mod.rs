@@ -3,6 +3,7 @@
 //! `layer.rs` keeps the last picture of it, because the map only moves while its view is live.
 
 pub(crate) mod camera;
+mod dew;
 pub(crate) mod haze;
 mod heights;
 pub(crate) mod land;
@@ -100,7 +101,9 @@ impl Plugin for MapPlugin {
                     .chain()
                     .in_set(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
-                light::shine.before(TransformSystems::Propagate),
+                (light::shine, dew::follow)
+                    .before(TransformSystems::Propagate)
+                    .before(VisibilitySystems::VisibilityPropagate),
             ),
         );
     }
