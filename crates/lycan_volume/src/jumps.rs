@@ -1,9 +1,9 @@
 //! Packs the tree of bricks for the shader, with how far a ray can jump from each empty place.
 
-use bevy::math::{IVec3, UVec3};
+use glam::{IVec3, UVec3};
 use rayon::prelude::*;
 
-use super::tree::{CUBE, SIDE, Tree, index, neighbors, place};
+use crate::tree::{CUBE, SIDE, Tree, index, neighbors, place};
 
 /// Marks a block without any time in it.
 const EMPTY: u32 = 1 << 31;
@@ -174,7 +174,7 @@ impl Counts {
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::{ivec3, uvec3};
+    use glam::{ivec3, uvec3};
 
     use super::*;
 

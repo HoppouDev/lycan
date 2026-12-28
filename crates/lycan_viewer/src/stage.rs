@@ -23,7 +23,7 @@ use crate::camera::{self, View};
 use crate::playback::Playback;
 use crate::status::Status;
 use crate::viewer::ViewerPlugin;
-use crate::volume::Source;
+use crate::workshop::Source;
 
 /// Lets threads tell that they have news, because nothing happens by itself.
 #[derive(Clone, Resource)]

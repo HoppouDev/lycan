@@ -3,6 +3,7 @@
 mod average;
 mod layer;
 mod shadows;
+mod textures;
 mod voxels;
 
 use bevy::camera::MainPassResolutionOverride;
@@ -19,10 +20,10 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
 pub(crate) use self::layer::Rest;
+pub(crate) use self::textures::Textures;
 pub use self::voxels::Look;
 pub(crate) use self::voxels::Rays;
 use crate::map::{Backdrop, MapView};
-use crate::volume::Textures;
 
 /// Has half of the size of a camera's image while it draws at half of the resolution.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]

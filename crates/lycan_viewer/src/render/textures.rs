@@ -12,9 +12,7 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bytemuck::cast_slice;
 use half::f16;
 
-use super::smooth::BORDERED;
-use super::tree::place;
-use super::voxels::{CORNERS, Voxels};
+use lycan_volume::{BORDERED, CORNERS, Voxels, place};
 
 /// Is how far apart bricks in a row are uploaded together.
 ///

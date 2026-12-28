@@ -11,39 +11,17 @@ use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan_recording::{Captures, MapId, Recording};
 
-use super::area::Area;
-use super::stays::{Choice, Grid};
-use super::textures::Textures;
-use super::tree::{SIDE, Tree};
-use super::voxels::{Build, SCALE, Voxels};
+use lycan_volume::{Area, Build, Choice, Grid, SCALE, SIDE, Tree, Voxels};
+
 use crate::live::{self, Ticket};
 use crate::recording::{MapChoice, Opened};
-use crate::render::Rays;
+use crate::render::{Rays, Textures};
+use crate::settings::Detail;
 
 /// Is the least time between two builds for what happened meanwhile in the running game.
 const GROWTH: Duration = Duration::from_secs(5);
 /// Is how many times longer that is than building takes, which leaves the processor to the game.
 const REST: u32 = 10;
-
-/// Is how fine voxels are.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
-pub(crate) enum Detail {
-    Coarse,
-    #[default]
-    Medium,
-    Fine,
-}
-
-impl Detail {
-    /// Returns the side of a voxel in meters.
-    pub(crate) fn voxel(self) -> f32 {
-        match self {
-            Detail::Coarse => 0.25,
-            Detail::Medium => 0.125,
-            Detail::Fine => 0.0625,
-        }
-    }
-}
 
 /// Says which voxels to build.
 #[derive(Clone, Debug, PartialEq)]

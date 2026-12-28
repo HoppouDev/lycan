@@ -38,8 +38,8 @@ use crate::stage::{Stage, Wake};
 use crate::status::Status;
 use crate::text::{date, long};
 use crate::viewer::{Open, close};
-use crate::volume::Source;
 use crate::words::clock;
+use crate::workshop::Source;
 
 /// Are the text sizes that can be set, as factors.
 const SIZES: [f32; 7] = [0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0];

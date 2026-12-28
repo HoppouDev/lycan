@@ -4,27 +4,27 @@
 //! Nearly all of a map is empty, so a block of 8 bricks on each side that has none takes a single
 //! number, which also lets rays jump across it.
 
-use bevy::math::{IVec3, UVec3, ivec3};
+use glam::{IVec3, UVec3, ivec3};
 use rayon::prelude::*;
 
-use super::smooth::FARTHEST;
+use crate::smooth::FARTHEST;
 
 /// Is the side of a brick in voxels, and of a block in bricks.
-pub(crate) const SIDE: usize = 8;
+pub const SIDE: usize = 8;
 /// Is the number of voxels in a brick, and of bricks in a block.
 pub(crate) const CUBE: usize = SIDE * SIDE * SIDE;
 
 /// Has the bricks of a volume in order, and where each of them is.
 #[derive(Debug)]
-pub(crate) struct Tree {
+pub struct Tree {
     /// Is how many blocks there are on each axis.
     pub(crate) blocks: UVec3,
     /// Has a number for each block, which is 0 without bricks, or where its bricks are in here.
     ///
     /// Those are 0 for a missing brick, or the brick's number plus 1.
-    pub(crate) nodes: Vec<u32>,
+    pub nodes: Vec<u32>,
     /// Has the place of each brick.
-    pub(crate) places: Vec<IVec3>,
+    pub places: Vec<IVec3>,
 }
 
 impl Tree {
@@ -98,8 +98,8 @@ pub(crate) fn index(place: UVec3, size: UVec3) -> u32 {
     place.x + size.x * (place.y + size.y * place.z)
 }
 
-/// Returns the place that a number from [`index`] stands for.
-pub(crate) fn place(index: usize, size: UVec3) -> IVec3 {
+/// Returns the place in a box that a number stands for, with x running fastest.
+pub fn place(index: usize, size: UVec3) -> IVec3 {
     let (x, y) = (size.x as usize, size.y as usize);
     ivec3(
         (index % x) as i32,
@@ -110,7 +110,7 @@ pub(crate) fn place(index: usize, size: UVec3) -> IVec3 {
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::uvec3;
+    use glam::uvec3;
 
     use super::*;
 

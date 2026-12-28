@@ -19,6 +19,7 @@ jiff.workspace = true
 lycan.workspace = true
 lycan_map.workspace = true
 lycan_recording.workspace = true
+lycan_volume.workspace = true
 lycan_window.workspace = true
 rayon.workspace = true
 slint.workspace = true

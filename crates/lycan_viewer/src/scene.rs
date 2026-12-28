@@ -22,10 +22,11 @@ use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
 pub use crate::render::Look;
+use crate::settings::Detail;
 use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::viewer::Open;
-use crate::volume::{Built, Detail, Source};
+use crate::workshop::{Built, Source};
 
 /// Is the size of the view, which is a window that fills a common screen.
 const VIEW: UVec2 = UVec2::new(2560, 1412);

@@ -21,7 +21,7 @@ While a button is held in 3D, the mouse looks around on the spot, or around whoe
 `Desk::hold` locks and hides it for that, and then only `Ear` hears how it moves, because Slint gets no places any more.
 X11 can't lock it, so there the places have to do.
 
-`volume/workshop.rs` reads recordings and builds voxels in the background, and `live.rs` does the same for the running game.
+`workshop.rs` reads recordings and builds voxels in the background, and `live.rs` does the same for the running game.
 The running game is a recording in memory that is replaced about twice a second, so everything that works with a recording also works live.
 Its newest captures are in `Live::recent`, which the view reads directly, so people are shown a tenth of a second after the game.
 Use `Opened::captures` for where people are, and `Opened::known` for a moment that the diary has to know.
@@ -37,7 +37,7 @@ People only count as moving once someone in the view got half a pixel farther, w
 `Desk::plan` in `interface.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
 It also keeps the program at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
-Rays jump over everything that is empty or below the least level, by what `volume/jumps.rs` packs for the shader.
+Rays jump over everything that is empty or below the least level, by what `jumps.rs` in `lycan_volume` packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
 `map.rs` shows the map of the game, which `lycan_map` reads in a thread.
@@ -89,7 +89,7 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 | `act.rs`, `keys.rs`, `settings.rs`, `status.rs`, `saved.rs` | Have the actions, keys, settings, messages, and what the next start remembers |
 | `parts/` | Fills one part of the window in each file |
 | `map.rs`, `surface.rs`, `water.rs` | Show the map of the game, with the materials of its shapes and its water |
-| `volume/` | Turns time into voxels |
+| `workshop.rs` | Reads recordings and builds voxels in the background |
 | `render/` | Draws voxels and the map with its own shaders |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs`, `words.rs`, `colors.rs` | Write times and names, and have the colors |
@@ -97,7 +97,7 @@ Whatever changes how voxels look belongs into `Rays` or `Shown`, or the view kee
 ## Rules
 
 - Never do slow work in a system, because the window stands still meanwhile.
-  Give it to the thread in `volume/workshop.rs`.
+  Give it to the thread in `workshop.rs`.
 - Draw nothing while nothing happens, except for the map while the window has the focus.
   Each changed property of the window draws all of it again, so round numbers to what a pixel can show.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.

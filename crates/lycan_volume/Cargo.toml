@@ -1,0 +1,18 @@
+[package]
+name = "lycan_volume"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+half.workspace = true
+lycan_recording.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+lycan_recording = { workspace = true, features = ["samples"] }
+
+[lints]
+workspace = true

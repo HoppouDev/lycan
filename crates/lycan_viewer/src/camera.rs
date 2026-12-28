@@ -23,7 +23,8 @@ use crate::render::{Halved, Look, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
 use crate::viewer::color;
-use crate::volume::{Built, Voxels};
+use crate::workshop::Built;
+use lycan_volume::Voxels;
 
 /// Is how many frames of people are averaged, after which their edges don't get any smoother.
 pub(crate) const STILL: u32 = 16;

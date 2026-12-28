@@ -7,7 +7,6 @@ use bevy::prelude::*;
 use lycan_recording::Moment;
 
 use crate::render::Look;
-use crate::volume::Detail;
 
 /// Are the least and the most time that [`Settings::least`] can have.
 pub(crate) const LEAST: RangeInclusive<f32> = 0.05..=300.0;
@@ -112,6 +111,26 @@ impl Default for Settings {
             has_map: true,
             cuts_trees: true,
             is_calm: true,
+        }
+    }
+}
+
+/// Is how fine voxels are.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+pub(crate) enum Detail {
+    Coarse,
+    #[default]
+    Medium,
+    Fine,
+}
+
+impl Detail {
+    /// Returns the side of a voxel in meters.
+    pub(crate) fn voxel(self) -> f32 {
+        match self {
+            Detail::Coarse => 0.25,
+            Detail::Medium => 0.125,
+            Detail::Fine => 0.0625,
         }
     }
 }

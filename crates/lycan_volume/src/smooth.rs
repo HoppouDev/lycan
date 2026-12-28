@@ -1,13 +1,13 @@
 //! Smooths the time in voxels, so that single ones melt into shapes.
 
-use super::tree::{CUBE, SIDE};
+use crate::tree::{CUBE, SIDE};
 
 /// Is the side of a brick with a border of one voxel.
 ///
 /// The border lets the graphics card blend between voxels up to the edge of a brick.
-pub(crate) const BORDERED: usize = SIDE + 2;
+pub const BORDERED: usize = SIDE + 2;
 /// Is the farthest that time can spread in voxels, because only direct neighbors are read.
-pub(crate) const FARTHEST: usize = 6;
+pub const FARTHEST: usize = 6;
 
 /// Is the side of everything that a brick needs to know.
 const WIDEST: usize = BORDERED + 2 * FARTHEST;

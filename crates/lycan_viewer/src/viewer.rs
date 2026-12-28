@@ -20,11 +20,13 @@ use crate::people::{self, Chosen, Crowd};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::{self, MapChoice};
+use crate::render::Textures;
 use crate::render::{Look, PassesPlugin, Rays, Rest};
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Wake;
 use crate::status::Status;
-use crate::volume::{Built, Choice, News, Order, Source, Textures, Workshop, level};
+use crate::workshop::{Built, News, Order, Source, Workshop};
+use lycan_volume::{Choice, level};
 
 /// Is how much light a meter of the hottest fog holds back.
 const FOG: f32 = 8.0;

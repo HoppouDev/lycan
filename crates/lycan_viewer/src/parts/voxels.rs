@@ -11,9 +11,11 @@ use super::{Front, model};
 use crate::camera::{Pilot, View, height, middle};
 use crate::map::{Land, Terrain};
 use crate::render::{Look, Rays};
+use crate::settings::Detail;
 use crate::settings::{LEAST, Settings, Viewpoint};
 use crate::text::about;
-use crate::volume::{Built, Detail, FARTHEST, density};
+use crate::workshop::Built;
+use lycan_volume::{FARTHEST, density};
 
 /// Is by which factor the least time changes with each step, because times differ by thousands.
 const FACTOR: f32 = 1.584_893_2;

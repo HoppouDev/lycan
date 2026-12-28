@@ -1,7 +1,8 @@
 //! Finds the part of a map to build voxels for.
 
-use bevy::math::{IVec3, Vec3, ivec3};
-use bevy::platform::collections::HashSet;
+use std::collections::HashSet;
+
+use glam::{IVec3, Vec3, ivec3};
 use lycan_recording::area::{BLOCK, shared, span};
 use lycan_recording::format::Capture;
 use lycan_recording::steps::{parts, steps};
@@ -22,7 +23,7 @@ const BITS: u32 = 16;
 
 /// Holds the cubes of 1 m that count as a part of the map.
 #[derive(Debug)]
-pub(crate) struct Area {
+pub struct Area {
     /// Is the lowest corner in meters.
     pub(crate) low: IVec3,
     /// Is the highest corner in meters.
@@ -32,7 +33,7 @@ pub(crate) struct Area {
 
 impl Area {
     /// Finds the area of a map, or nothing when nobody was there.
-    pub(crate) fn find(recording: &Recording, map: MapId) -> Option<Self> {
+    pub fn find(recording: &Recording, map: MapId) -> Option<Self> {
         let mut cubes = visits(recording, map, |place| place.floor().as_ivec3());
         let mut blocks = visits(recording, map, |place| {
             (place / METERS / BLOCK).floor().as_ivec3().with_y(0)
@@ -147,7 +148,7 @@ fn online(recording: &Recording, map: MapId) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::vec3;
+    use glam::vec3;
 
     use lycan_recording::samples::recording;
 

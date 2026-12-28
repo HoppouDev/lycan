@@ -21,7 +21,7 @@ use crate::render::Look;
 use crate::settings::{PictureSize, Settings, Viewpoint};
 use crate::status::Status;
 use crate::text::SHORT;
-use crate::volume::FARTHEST;
+use lycan_volume::FARTHEST;
 
 /// Is how much closer the camera comes with each step.
 const ZOOM: f32 = 1.5;

@@ -4,8 +4,9 @@ use bevy::prelude::*;
 use bevy::settings::{ReflectSettingsGroup, SaveSettingsSync, SettingsGroup, SettingsPlugin};
 
 use crate::render::Look;
+use crate::settings::Detail;
 use crate::settings::{LEAST, Settings};
-use crate::volume::{Detail, FARTHEST};
+use lycan_volume::FARTHEST;
 
 /// Is the name of the folder for it, beside those of other programs.
 const NAME: &str = "lycan";

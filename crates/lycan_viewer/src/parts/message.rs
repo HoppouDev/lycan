@@ -13,8 +13,8 @@ use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
 use crate::text::{date, long};
-use crate::volume::Workshop;
 use crate::words::readable;
+use crate::workshop::Workshop;
 
 /// Is after how long building voxels is worth a message.
 const SLOW: Duration = Duration::from_millis(700);

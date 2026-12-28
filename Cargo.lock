@@ -4190,12 +4190,23 @@ dependencies = [
  "lycan",
  "lycan_map",
  "lycan_recording",
+ "lycan_volume",
  "lycan_window",
  "rayon",
  "slint",
  "thiserror 2.0.24",
  "trash",
  "unicode-width",
+]
+
+[[package]]
+name = "lycan_volume"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "half",
+ "lycan_recording",
+ "rayon",
 ]
 
 [[package]]

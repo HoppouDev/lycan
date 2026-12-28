@@ -2,24 +2,24 @@
 
 use std::sync::Arc;
 
-use bevy::math::{IVec3, UVec3, Vec2, Vec3};
+use glam::{IVec3, UVec3, Vec2, Vec3};
 use half::f16;
 use half::slice::HalfFloatSliceExt;
 use lycan_recording::{MapId, Recording};
 use rayon::prelude::*;
 
-use super::area::Area;
-use super::jumps::pack;
-use super::smooth::{BORDERED, Smoother, Weights, step};
-use super::stays::{Choice, Grid, Stays};
-use super::tree::{CUBE, SIDE, Tree, neighbors, place};
+use crate::area::Area;
+use crate::jumps::pack;
+use crate::smooth::{BORDERED, Smoother, Weights, step};
+use crate::stays::{Choice, Grid, Stays};
+use crate::tree::{CUBE, SIDE, Tree, neighbors, place};
 
 /// Is the least time that voxels can tell apart, in seconds for a cubic meter.
 const LEAST: f32 = 1.0 / 128.0;
 /// Is how often that can double, which reaches 24 days.
 const DOUBLINGS: f32 = 28.0;
 /// Has both of them for the shader.
-pub(crate) const SCALE: Vec2 = Vec2::new(LEAST, DOUBLINGS);
+pub const SCALE: Vec2 = Vec2::new(LEAST, DOUBLINGS);
 
 /// Is the share of bricks that all get the first color, because some are barely touched.
 const COLD: f32 = 0.05;
@@ -29,59 +29,61 @@ const COLD: f32 = 0.05;
 const HOT: f32 = 0.001;
 
 /// Is how many values tell the color in a brick, which has one at each corner.
-pub(crate) const CORNERS: usize = 2;
+pub const CORNERS: usize = 2;
 
 /// Returns how much time a place has on a logarithmic scale from 0 to 1.
 ///
 /// `density` is in seconds for a cubic meter. Someone who stands still would outshine all ways on
 /// a plain scale.
-pub(crate) fn level(density: f32) -> f32 {
+pub fn level(density: f32) -> f32 {
     ((density / LEAST).log2() / DOUBLINGS).clamp(0.0, 1.0)
 }
 
 /// Returns the seconds for a cubic meter that a level stands for.
-pub(crate) fn density(level: f32) -> f32 {
+pub fn density(level: f32) -> f32 {
     LEAST * (level * DOUBLINGS).exp2()
 }
 
 /// Has the voxels of a recording at one level of detail.
 #[derive(Debug)]
-pub(crate) struct Voxels {
-    pub(crate) grid: Grid,
-    pub(crate) tree: Arc<Tree>,
+pub struct Voxels {
+    /// Says where voxels are.
+    pub grid: Grid,
+    /// Has the bricks with voxels.
+    pub tree: Arc<Tree>,
     stays: Stays,
     /// Has the seconds in each voxel of each brick.
     seconds: Vec<[f32; CUBE]>,
     /// Is how many bricks the textures have on each axis.
-    pub(crate) bricks: UVec3,
+    pub bricks: UVec3,
     /// Has the level of each voxel, in bricks with a border.
-    pub(crate) levels: Vec<f16>,
+    pub levels: Vec<f16>,
     /// Has the highest level in each brick with its border, from 0 to 255.
     highest: Vec<u8>,
     /// Tells the shader where bricks are.
-    pub(crate) nodes: Vec<u32>,
+    pub nodes: Vec<u32>,
     /// Has the level around the corners of each brick, which gives voxels a color.
-    pub(crate) corners: Vec<f16>,
+    pub corners: Vec<f16>,
     /// Is the reach of the smoothing, or missing before the first build.
     reach: Option<usize>,
 }
 
 /// Tells what a build did.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Build {
+pub struct Build {
     /// Has the numbers of the bricks whose levels changed, in order.
-    pub(crate) changed: Vec<usize>,
+    pub changed: Vec<usize>,
     /// Are the levels that get the first and the last color.
     voxels: [f32; 2],
     /// Are the same for the time in a column, in seconds for a square meter.
     columns: [f32; 2],
     /// Is how many voxels apart a ray through fog has to look.
-    pub(crate) step: f32,
+    pub step: f32,
 }
 
 impl Build {
     /// Returns the levels that get the first and the last color, in 2D or 3D.
-    pub(crate) fn ends(&self, is_flat: bool) -> [f32; 2] {
+    pub fn ends(&self, is_flat: bool) -> [f32; 2] {
         match is_flat {
             true => self.columns,
             false => self.voxels,
@@ -98,7 +100,7 @@ struct Sum {
 
 impl Voxels {
     /// Finds all stays on a map, but does not count them yet.
-    pub(crate) fn new(recording: &Recording, map: MapId, area: &Area, voxel: f32) -> Self {
+    pub fn new(recording: &Recording, map: MapId, area: &Area, voxel: f32) -> Self {
         let grid = Grid::new(area, voxel);
         let (tree, stays) = Stays::find(recording, map, area, &grid);
         let count = tree.places.len();
@@ -122,7 +124,7 @@ impl Voxels {
     }
 
     /// Counts the chosen stays, and lets their time spread over `reach` voxels in each direction.
-    pub(crate) fn build(&mut self, choice: &Choice, reach: usize) -> Build {
+    pub fn build(&mut self, choice: &Choice, reach: usize) -> Build {
         let is_new = self.reach.replace(reach) != Some(reach);
         let stays = &self.stays;
         let sums: Vec<Sum> = self
@@ -250,7 +252,7 @@ impl Voxels {
     }
 
     /// Returns how far away a ray first meets a level, in meters.
-    pub(crate) fn hit(&self, origin: Vec3, direction: Vec3, level: f32) -> Option<f32> {
+    pub fn hit(&self, origin: Vec3, direction: Vec3, level: f32) -> Option<f32> {
         let size = (self.grid.blocks * (SIDE * SIDE) as u32).as_vec3() * self.grid.voxel;
         let walls = [self.grid.low, self.grid.low + size].map(|wall| (wall - origin) / direction);
         let start = walls[0].min(walls[1]).max_element().max(0.0);
@@ -264,7 +266,7 @@ impl Voxels {
     }
 
     /// Returns the level around a place in meters.
-    pub(crate) fn level(&self, place: Vec3) -> f32 {
+    pub fn level(&self, place: Vec3) -> f32 {
         let voxel = ((place - self.grid.low) / self.grid.voxel)
             .floor()
             .as_ivec3();
@@ -319,7 +321,7 @@ fn store(
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::vec3;
+    use glam::vec3;
 
     use lycan_recording::Moment;
     use lycan_recording::samples::recording;

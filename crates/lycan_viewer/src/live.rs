@@ -19,7 +19,7 @@ use lycan_recording::steps::{GAP, beat};
 use lycan_recording::{Captures, MapId, PlayerId, Recording, UnixTime, folder};
 
 use crate::recording::Opened;
-use crate::volume::News;
+use crate::workshop::News;
 
 /// Is how far the view stays behind the game.
 ///

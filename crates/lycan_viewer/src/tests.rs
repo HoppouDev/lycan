@@ -24,7 +24,7 @@ use crate::settings::{Settings, Viewpoint};
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::viewer::{Open, color};
-use crate::volume::{Built, Source};
+use crate::workshop::{Built, Source};
 
 /// Is the size of the view that nobody sees.
 const VIEW: UVec2 = UVec2::new(1000, 700);

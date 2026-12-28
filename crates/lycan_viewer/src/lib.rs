@@ -38,9 +38,9 @@ mod surface;
 mod tests;
 mod text;
 mod viewer;
-mod volume;
 mod water;
 mod words;
+mod workshop;
 
 use std::env;
 use std::error::Error;
@@ -54,7 +54,7 @@ use crate::recording::MapChoice;
 use crate::saved::Store;
 use crate::stage::Stage;
 use crate::viewer::first;
-use crate::volume::Source;
+use crate::workshop::Source;
 
 /// Runs the program with the arguments from the command line until its window closes.
 ///

@@ -1,16 +1,16 @@
 //! Tells who was in which voxel, when and for how long.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::time::Duration;
 
-use bevy::math::{IVec3, UVec3, Vec3};
-use bevy::platform::collections::HashMap;
+use glam::{IVec3, UVec3, Vec3};
 use lycan_recording::steps::{Piece, parts, steps};
 use lycan_recording::{MapId, Moment, PlayerId, Recording};
 use rayon::prelude::*;
 
-use super::area::Area;
-use super::tree::{CUBE, SIDE, Tree, index};
+use crate::area::Area;
+use crate::tree::{CUBE, SIDE, Tree, index};
 
 /// Is the time after which a stay is split.
 ///
@@ -23,13 +23,13 @@ const UNITS: f32 = 10_000.0;
 
 /// Says how to divide a part of the world into voxels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Grid {
+pub struct Grid {
     /// Is the lowest corner in meters.
-    pub(crate) low: Vec3,
+    pub low: Vec3,
     /// Is the side of a voxel in meters.
-    pub(crate) voxel: f32,
+    pub voxel: f32,
     /// Is how many blocks there are on each axis.
-    pub(crate) blocks: UVec3,
+    pub blocks: UVec3,
 }
 
 impl Grid {
@@ -64,11 +64,11 @@ struct Stay {
 
 /// Says which stays count.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Choice {
+pub struct Choice {
     /// Is the part of the recording in which they start.
-    pub(crate) time: Range<Moment>,
+    pub time: Range<Moment>,
     /// Tells for each player whether they count, or nothing when everyone does.
-    pub(crate) players: Option<Vec<bool>>,
+    pub players: Option<Vec<bool>>,
 }
 
 impl Choice {
@@ -237,7 +237,7 @@ fn part_stays(
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::vec3;
+    use glam::vec3;
 
     use lycan_recording::samples::recording;
 

@@ -36,7 +36,7 @@ use bevy::render::view::{
 
 use super::layer::{Layer, Rest, half};
 use crate::map::{Backdrop, MapView};
-use crate::volume::Textures;
+use crate::render::Textures;
 
 /// Is how many colors the shader blends between.
 const COLORS: u32 = 256;
