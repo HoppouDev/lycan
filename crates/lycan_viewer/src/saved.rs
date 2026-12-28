@@ -5,7 +5,7 @@ use bevy::settings::{ReflectSettingsGroup, SaveSettingsSync, SettingsGroup, Sett
 use lycan_render::Look;
 use lycan_volume::FARTHEST;
 
-use crate::settings::{Detail, LEAST, Settings};
+use crate::settings::{Detail, LEAST, Settings, WeatherChoice};
 
 /// Is the name of the folder for it, beside those of other programs.
 const NAME: &str = "lycan";
@@ -31,6 +31,7 @@ pub(crate) struct Memory {
     pub(crate) has_trails: bool,
     pub(crate) has_map: bool,
     pub(crate) cuts_trees: bool,
+    pub(crate) weather: WeatherChoice,
     pub(crate) is_calm: bool,
 }
 
@@ -75,6 +76,7 @@ impl Memory {
             has_trails: settings.has_trails,
             has_map: settings.has_map,
             cuts_trees: settings.cuts_trees,
+            weather: settings.weather,
             is_calm: settings.is_calm,
         }
     }
@@ -92,6 +94,7 @@ impl Memory {
         settings.has_trails = self.has_trails;
         settings.has_map = self.has_map;
         settings.cuts_trees = self.cuts_trees;
+        settings.weather = self.weather;
         settings.is_calm = self.is_calm;
     }
 
@@ -152,6 +155,7 @@ mod tests {
             has_trails: false,
             has_map: false,
             cuts_trees: false,
+            weather: WeatherChoice::Fog,
             is_calm: false,
             ..Settings::default()
         };

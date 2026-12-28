@@ -14,7 +14,7 @@ use crate::interface::keys::Wish;
 use crate::interface::parts::Front;
 use crate::interface::parts::people::{List, SORTS};
 use crate::interface::parts::player::{End, Hovered, SPEEDS, set_end};
-use crate::interface::parts::voxels::{DETAILS, LOOKS, least};
+use crate::interface::parts::voxels::{DETAILS, LOOKS, WEATHERS, least};
 use crate::people::{Chosen, Selection};
 use crate::picture::{Cancel, Painter, TakePicture};
 use crate::playback::Playback;
@@ -137,6 +137,7 @@ impl Controls<'_, '_> {
             Action::Trails => self.settings.has_trails = !self.settings.has_trails,
             Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
+            Action::Weather => self.settings.weather = WEATHERS[value as usize % WEATHERS.len()],
             Action::NextLook | Action::Look | Action::Detail | Action::Reach | Action::Least => {
                 self.act_on_voxels(action, value);
             }

@@ -34,6 +34,29 @@ pub(crate) enum PictureSize {
     Uhd2,
 }
 
+/// Is the weather on the map.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+pub(crate) enum WeatherChoice {
+    /// Is the one that the game had at the shown moment.
+    #[default]
+    Real,
+    Clear,
+    Rain,
+    Fog,
+}
+
+impl WeatherChoice {
+    /// Returns what the game calls it, if it is always the same.
+    pub(crate) fn name(self) -> Option<&'static str> {
+        match self {
+            WeatherChoice::Real => None,
+            WeatherChoice::Clear => Some("clear"),
+            WeatherChoice::Rain => Some("rain"),
+            WeatherChoice::Fog => Some("fog"),
+        }
+    }
+}
+
 /// Says what to show and how.
 #[derive(Clone, Debug, PartialEq, Resource)]
 pub(crate) struct Settings {
@@ -68,6 +91,7 @@ pub(crate) struct Settings {
     pub(crate) has_map: bool,
     /// Leaves out what hides the map from outside, such as crowns of trees.
     pub(crate) cuts_trees: bool,
+    pub(crate) weather: WeatherChoice,
     /// Draws at most 30 pictures in a second while another window has the focus.
     pub(crate) is_calm: bool,
 }
@@ -109,6 +133,7 @@ impl Default for Settings {
             has_trails: true,
             has_map: true,
             cuts_trees: true,
+            weather: WeatherChoice::default(),
             is_calm: true,
         }
     }

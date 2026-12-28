@@ -4,9 +4,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 
-use super::MAP_LAYER;
 use super::camera::MapView;
 use super::land::Land;
+use super::{CurrentWeather, MAP_LAYER};
 
 /// Points to the sun without a map that has one, high enough to light most ways.
 pub const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
@@ -44,6 +44,7 @@ pub(super) fn create(mut commands: Commands) {
 /// Turns all lights to where the sun of the map is, and gives the map the colors of its light.
 pub(super) fn shine(
     land: Res<Land>,
+    weather: Res<CurrentWeather>,
     mut lights: Query<&mut Transform, With<DirectionalLight>>,
     mut suns: Query<&mut DirectionalLight, With<MapSun>>,
     mut skies: Query<&mut AmbientLight, With<MapView>>,
@@ -53,8 +54,12 @@ pub(super) fn shine(
         light.set_if_neq(place);
     }
     // The shaders of the map take these colors as they are, and not as an amount of light.
-    let [sun, sky] = [land.light.sun_color, land.light.sky_color]
-        .map(|color| Color::LinearRgba(LinearRgba::from_f32_array_no_alpha(color)));
+    let air = land.weather().map(|known| known.air(&weather.0));
+    let colors = match air {
+        Some(air) => [air.sun_color, air.sky_color],
+        None => [land.light.sun_color, land.light.sky_color].map(Vec3::from),
+    };
+    let [sun, sky] = colors.map(|color| Color::LinearRgba(LinearRgba::from_vec3(color)));
     for mut light in &mut suns {
         if (light.color, light.illuminance) != (sun, 1.0) {
             (light.color, light.illuminance) = (sun, 1.0);

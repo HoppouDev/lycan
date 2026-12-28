@@ -7,10 +7,13 @@ use lycan_render::Land;
 
 use super::{color_at, is_drawing, open_with_someone_at, put_camera, run_until, take_last_picture};
 use crate::camera::Move;
+use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
 
-/// Shows a black shape 4 m below the camera, in this air.
-fn below(air: Air) -> Stage {
+const BLACK: [f32; 3] = [0.0; 3];
+
+/// Shows a shape with this color 4 m below the camera, in weathers with this air.
+fn below(color: [f32; 3], kinds: &[(&str, Air)]) -> Stage {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     let shape = (Vec3::ZERO, Vec3::splat(4.0), false);
@@ -18,7 +21,7 @@ fn below(air: Air) -> Stage {
         sun: Some([0.661_44, 0.0, 0.75].into()),
         ..default()
     };
-    world.insert_resource(Land::of(&[shape]).lit(light, [0.0; 3]).in_air(air));
+    world.insert_resource(Land::of(&[shape]).lit(light, color).in_air(kinds));
     let eye = Transform::from_xyz(0.0, 6.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
     put_camera(world, eye);
     stage
@@ -46,7 +49,7 @@ fn hazy() -> Air {
 #[test]
 #[ignore = "needs a graphics card"]
 fn haze_takes_its_color_from_the_sky_and_does_not_cover_it() {
-    let mut stage = below(hazy());
+    let mut stage = below(BLACK, &[("clear", hazy())]);
     let picture = take_last_picture(&mut stage);
     let middle = color_at(&picture, picture.size() / 2);
     assert!(is_close(middle, [0, 125, 0]), "the shape is {middle:?}");
@@ -57,7 +60,7 @@ fn haze_takes_its_color_from_the_sky_and_does_not_cover_it() {
 #[test]
 #[ignore = "needs a graphics card"]
 fn there_is_no_haze_from_above() {
-    let mut stage = below(hazy());
+    let mut stage = below(BLACK, &[("clear", hazy())]);
     run_until(&mut stage, |world| !is_drawing(world));
     stage.world().write_message(Move::Above);
     let picture = take_last_picture(&mut stage);
@@ -68,7 +71,7 @@ fn there_is_no_haze_from_above() {
 #[test]
 #[ignore = "needs a graphics card"]
 fn mist_shows_the_light_of_the_sun() {
-    let mut stage = below(Air {
+    let air = Air {
         sun_color: Vec3::Y,
         mist: Mist {
             strength: 1.0,
@@ -76,8 +79,30 @@ fn mist_shows_the_light_of_the_sun() {
             sun: 300.0,
         },
         ..default()
-    });
+    };
+    let mut stage = below(BLACK, &[("clear", air)]);
     let picture = take_last_picture(&mut stage);
     let middle = color_at(&picture, picture.size() / 2);
     assert!(is_close(middle, [0, 73, 0]), "the shape is {middle:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn another_weather_changes_the_light_without_the_focus() {
+    let lit = |sky_color| Air {
+        sky_color,
+        ..default()
+    };
+    let kinds = [("clear", lit(Vec3::X)), ("fog", lit(Vec3::Y))];
+    let mut stage = below([1.0; 3], &kinds);
+    stage.world().resource_mut::<Settings>().weather = WeatherChoice::Clear;
+    let middle = |stage: &mut Stage| {
+        let picture = take_last_picture(stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let before = middle(&mut stage);
+    assert!(before.red > before.green + 0.2, "the shape is {before:?}");
+    stage.world().resource_mut::<Settings>().weather = WeatherChoice::Fog;
+    let after = middle(&mut stage);
+    assert!(after.green > after.red + 0.2, "the shape is {after:?}");
 }

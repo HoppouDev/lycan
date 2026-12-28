@@ -173,12 +173,13 @@ impl Land {
         })
     }
 
-    /// Returns the same map below a green sky, with a weather that has this air and mist everywhere.
-    pub fn in_air(self, air: Air) -> Self {
+    /// Returns the same map below a green sky, with these weathers by their names and mist everywhere.
+    pub fn in_air(self, kinds: &[(&str, Air)]) -> Self {
         self.with(|ready| {
             ready.sky = Some(ready.images.len());
             ready.images.push(surroundings([[0, 255, 0, 255]; 6]));
-            ready.weather = Weather::new([(String::new(), air)]);
+            ready.weather =
+                Weather::new(kinds.iter().map(|(name, air)| ((*name).to_owned(), *air)));
             if let Some(weather) = &mut ready.weather {
                 weather.mist = Some([Vec3::splat(-1e6), Vec3::splat(1e6)]);
                 weather.blur = Some([0.0; 2]);

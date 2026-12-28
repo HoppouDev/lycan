@@ -22,6 +22,7 @@ use crate::recording::MapChoice;
 use crate::settings::Settings;
 use crate::status::Status;
 use crate::voxels;
+use crate::weather::{self, Outlook};
 use crate::workshop::Source;
 
 /// Is everything but the window and its interface.
@@ -57,6 +58,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Stir>()
         .init_resource::<Motion>()
         .init_resource::<Room>()
+        .init_resource::<Outlook>()
         .init_resource::<Saved>()
         .add_message::<Open>()
         .add_message::<TakePicture>()
@@ -80,8 +82,8 @@ impl Plugin for ViewerPlugin {
                 (
                     (opening::open, opening::receive).chain(),
                     picture::finish,
-                    // Everyone in a picture stands still until all of its frames are averaged.
-                    (playback::play, people::crowd::look)
+                    // Everything in a picture stands still until all of its frames are averaged.
+                    (playback::play, people::crowd::look, weather::follow)
                         .chain()
                         .run_if(not(any_with_component::<Painter>)),
                     figures::watch::watch,

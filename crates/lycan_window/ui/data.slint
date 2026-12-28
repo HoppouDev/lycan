@@ -55,6 +55,8 @@ export enum Action {
     map,
     // Shows or hides crowns of trees and far scenery.
     cut,
+    // Shows a weather from the list, of which the first one is that of the game.
+    weather,
     // Draws less often while another window has the focus.
     calm,
     go-back,
@@ -295,6 +297,9 @@ export global Show {
     in-out property <bool> has-trails;
     in-out property <bool> has-map;
     in-out property <bool> cuts-trees;
+    // Is missing for maps without any.
+    in property <bool> has-weather;
+    in-out property <int> weather;
     // Says why there is no map, or nothing.
     in property <string> map-problem;
     in-out property <bool> is-calm;

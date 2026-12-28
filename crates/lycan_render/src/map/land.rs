@@ -74,6 +74,11 @@ impl Land {
         )
     }
 
+    /// Returns the weather of the map, if it can have any.
+    pub fn weather(&self) -> Option<&Weather> {
+        self.weather.as_ref()
+    }
+
     /// Returns whether a place is where one can walk.
     pub(super) fn contains(&self, place: Vec3) -> bool {
         place.cmpge(self.low).all() && place.cmple(self.high).all()

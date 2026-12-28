@@ -3,7 +3,7 @@
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;
 use lycan_render::colors::heat_at_night;
-use lycan_render::{Look, Rays, Terrain};
+use lycan_render::{Land, Look, Rays, Terrain};
 use lycan_volume::{FARTHEST, density};
 use lycan_window::Show;
 use slint::{Color, ComponentHandle};
@@ -11,7 +11,7 @@ use slint::{Color, ComponentHandle};
 use super::{Front, model};
 use crate::camera::{Pilot, middle};
 use crate::map::Reading;
-use crate::settings::{Detail, LEAST, Settings, Viewpoint};
+use crate::settings::{Detail, LEAST, Settings, Viewpoint, WeatherChoice};
 use crate::text::about;
 use crate::view::{View, height};
 use crate::workshop::Built;
@@ -29,6 +29,14 @@ const SCALE: (f32, f32) = (32.0, 0.12);
 pub(crate) const LOOKS: [Look; 2] = [Look::Surface, Look::Fog];
 /// Has the sizes of voxels in the order of their buttons.
 pub(crate) const DETAILS: [Detail; 3] = [Detail::Coarse, Detail::Medium, Detail::Fine];
+
+/// Has the weathers in the order of their buttons.
+pub(crate) const WEATHERS: [WeatherChoice; 4] = [
+    WeatherChoice::Real,
+    WeatherChoice::Clear,
+    WeatherChoice::Rain,
+    WeatherChoice::Fog,
+];
 
 /// Returns the least time that shows for a step of its slider, in seconds for a cubic meter.
 pub(crate) fn least(step: i32) -> f32 {
@@ -57,6 +65,7 @@ pub(super) fn show_settings(
     settings: Res<Settings>,
     pilot: Res<Pilot>,
     reading: Res<Reading>,
+    land: Res<Land>,
 ) {
     let Some(window) = front.window() else {
         return;
@@ -64,6 +73,9 @@ pub(super) fn show_settings(
     let show = window.global::<Show>();
     let look = LOOKS.iter().position(|look| *look == settings.look);
     let detail = DETAILS.iter().position(|detail| *detail == settings.detail);
+    let weather = WEATHERS.iter().position(|one| *one == settings.weather);
+    show.set_weather(weather.unwrap_or_default() as i32);
+    show.set_has_weather(land.weather().is_some());
     show.set_look(look.unwrap_or_default() as i32);
     show.set_detail(detail.unwrap_or_default() as i32);
     show.set_reach(settings.reach as f32);

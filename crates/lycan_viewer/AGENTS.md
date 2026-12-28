@@ -46,9 +46,11 @@ While voxels grow, as in the running game, they are not averaged, because their 
 ### Map
 
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
-While the window has the focus, `Rest::is_live` lets the map go on.
+While the window has the focus or the weather changes, `Rest::is_live` lets the map go on.
 `clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
+`weather::follow` alone decides on the weather, and gives it to the renderer as a `Change`.
+It comes from the clock of the game at the shown moment, or from `Settings::weather`, and recordings could have it later.
 
 ### Layers
 
@@ -77,6 +79,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
 | `map.rs` | Reads the map of the game |
 | `clock.rs` | Lets water and wind move |
+| `weather.rs` | Decides which weather the map shows |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs` | Writes times and names |
 | `tests/` | Checks on the graphics card what several of them do together, with a file for each topic |
@@ -85,7 +88,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 
 - Never do slow work in a system, because the window stands still meanwhile.
   Give it to the threads in `workshop/`.
-- Draw nothing while nothing happens, except for the map while the window has the focus.
+- Draw nothing while nothing happens, except for the map while the window has the focus or the weather changes.
   Each changed property of the window draws all of it again, so round numbers to what a pixel can show.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
 - The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.

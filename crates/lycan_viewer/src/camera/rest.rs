@@ -9,6 +9,7 @@ use bevy::window::RequestRedraw;
 use lycan_render::{Backdrop, Halved, Look, Rays, Rest, shake};
 
 use crate::view::View;
+use crate::weather::Outlook;
 
 /// Is how long a frame may take in seconds before a moving camera gets half of the resolution.
 ///
@@ -107,7 +108,7 @@ pub(crate) fn rest(
     time: Res<Time<Real>>,
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
-    motion: Res<Motion>,
+    (motion, outlook): (Res<Motion>, Res<Outlook>),
     mut last: Local<Seen>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
@@ -130,7 +131,8 @@ pub(crate) fn rest(
     // A halved frame can't be averaged with others, and neither can people who move.
     let is_moved = is_new || was_halved || is_resized;
     let is_different = is_moved || is_stirred;
-    rest.is_live = motion.has_focus && backdrop.version() > 0;
+    let is_live = motion.has_focus || outlook.is_changing();
+    rest.is_live = is_live && backdrop.version() > 0;
     let left = match is_different || motion.next.is_some() {
         true => rest.start_over(),
         false => rest.go_on(),

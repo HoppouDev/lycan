@@ -34,6 +34,7 @@ mod view;
 mod viewer;
 mod voxels;
 mod wake;
+mod weather;
 mod workshop;
 
 use std::env;
