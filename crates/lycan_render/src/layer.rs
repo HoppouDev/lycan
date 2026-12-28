@@ -18,6 +18,7 @@ use bevy::render::view::ExtractedView;
 use super::{Look, Rays};
 use crate::Textures;
 use crate::map::camera::{Backdrop, MapView};
+use crate::map::haze::Haze;
 use crate::rest::{Rest, shake, spread};
 
 /// Is how many frames of a map that moves are blended, so that its edges are smooth.
@@ -81,11 +82,6 @@ impl Layer {
     /// Returns whether the map is shown.
     pub(super) fn has_map(&self) -> bool {
         self.shown.seen.map > 0
-    }
-
-    /// Returns the texture of the sky, if it is shown.
-    pub(super) fn sky(&self) -> Option<AssetId<Image>> {
-        self.shown.seen.sky
     }
 
     /// Returns the last picture of the map, and the one before, which the next one replaces.
@@ -176,7 +172,7 @@ pub(super) fn prepare(
         Option<&mut Layer>,
         Option<&Backdrop>,
     )>,
-    mut maps: Query<(&MainEntity, &mut TemporalJitter), With<MapView>>,
+    mut maps: Query<(&MainEntity, &mut TemporalJitter, &mut Haze), With<MapView>>,
 ) {
     let Some(textures) = textures else { return };
     for (entity, camera, view, halved, look, mut rays, rest, layer, backdrop) in &mut views {
@@ -207,14 +203,15 @@ pub(super) fn prepare(
             let layer = Layer::new(&device, size, shown);
             commands.entity(entity).insert(layer);
         }
-        rays.aside = spread(place);
+        rays.aside = spread(place).xy();
         // The second frame replaces the first, and old ones must not count for long in a map that moves.
         let most = if rest.is_live { BLENDED } else { u32::MAX };
         rays.share = 1.0 / turn.clamp(1, most) as f32;
-        for (entity, mut jitter) in &mut maps {
+        for (entity, mut jitter, mut haze) in &mut maps {
             // Both parts of the picture look at the same place in each pixel.
             if backdrop.is_some_and(|backdrop| backdrop.camera == entity.id()) {
                 jitter.offset = shake(place, view.clip_from_view);
+                haze.aside = spread(place);
             }
         }
     }

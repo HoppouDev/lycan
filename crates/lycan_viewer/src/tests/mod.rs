@@ -1,5 +1,6 @@
 //! Checks on the graphics card that the view shows what was calculated.
 
+mod air;
 mod camera;
 mod layers;
 mod light;

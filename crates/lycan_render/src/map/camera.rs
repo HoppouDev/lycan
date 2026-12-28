@@ -15,6 +15,7 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 
+use super::haze::Haze;
 use super::land::Land;
 use super::probes;
 use super::{MAP_LAYER, Scenery};
@@ -31,6 +32,15 @@ const LARGEST: u32 = 4096;
 pub struct MapView {
     /// Is the projection of the parent.
     clip: Mat4,
+    /// Is the texture of the sky, even where only haze has its colors.
+    pub(crate) sky: Option<AssetId<Image>>,
+}
+
+impl MapView {
+    /// Returns whether things look smaller when they are farther away.
+    pub(super) fn has_perspective(&self) -> bool {
+        self.clip.w_axis.w == 0.0
+    }
 }
 
 /// Names the camera that draws the map for a view.
@@ -105,7 +115,7 @@ pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Ent
             },
             RenderTarget::Image(picture.into()),
             Projection::custom(Copied(Mat4::IDENTITY)),
-            MapView::default(),
+            (MapView::default(), Haze::default()),
             (Hdr, Msaa::Off, DepthPrepass, OcclusionCulling),
             // Water needs a picture of everything behind it.
             ScreenSpaceTransmission::default(),
@@ -195,11 +205,15 @@ pub(super) fn aim(
             commands.entity(entity).remove::<OcclusionCulling>();
         }
         // The map from above has no place for a camera to be in.
-        let has_perspective = clip.w_axis.w == 0.0;
+        let has_perspective = map.has_perspective();
         let is_inside = has_perspective && land.contains(place.translation);
         // A map that is cut open would look odd in front of a sky.
         let has_sky = is_inside || has_perspective && *scenery != Scenery::Cut;
-        let sky = land.sky.as_ref().filter(|_| has_sky).map(Handle::id);
+        let sky = land.sky.as_ref().map(Handle::id);
+        if map.sky != sky {
+            map.sky = sky;
+        }
+        let sky = sky.filter(|_| has_sky);
         if backdrop.sky != sky {
             backdrop.sky = sky;
         }

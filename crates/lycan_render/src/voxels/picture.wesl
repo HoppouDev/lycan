@@ -6,8 +6,6 @@ import lycan_render::voxels::volume::view;
 /// Is the map in this frame, with a depth of 0 where there is nothing.
 @group(0) @binding(8) var map: texture_2d<f32>;
 @group(0) @binding(9) var map_depth: texture_depth_2d;
-/// Is the sky, which covers nothing where it is not shown.
-@group(0) @binding(10) var sky: texture_cube<f32>;
 
 /// Is the picture from the pass before, which has the voxels without people for the last pass.
 @group(1) @binding(0) var layer: texture_2d<f32>;

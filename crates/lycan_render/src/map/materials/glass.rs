@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 
+use crate::map::haze::HAZE;
+
 /// Is glass on a map.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 pub(crate) struct Glass {
@@ -15,6 +17,9 @@ pub(crate) struct Glass {
     color: Option<Handle<Image>>,
     #[texture(3)]
     bumps: Option<Handle<Image>>,
+    #[texture(4, dimension = "3d")]
+    #[sampler(5)]
+    haze: Handle<Image>,
 }
 
 /// Has the values of [`lycan_map::Glass`] in the form that shaders need.
@@ -47,6 +52,7 @@ impl Glass {
             },
             color: material.texture.map(texture),
             bumps: material.bumps.map(|bumps| texture(bumps.texture)),
+            haze: HAZE,
         }
     }
 }

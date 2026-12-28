@@ -1,0 +1,269 @@
+//! Has the passes that fill the picture of the haze and show it.
+
+use bevy::asset::load_embedded_asset;
+use bevy::core_pipeline::FullscreenShader;
+use bevy::core_pipeline::prepass::ViewPrepassTextures;
+use bevy::ecs::system::SystemParam;
+use bevy::pbr::{LightMeta, ShadowSamplers, ViewLightsUniformOffset, ViewShadowBindings};
+use bevy::prelude::*;
+use bevy::render::camera::ExtractedCamera;
+use bevy::render::diagnostic::RecordDiagnostics;
+use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
+use bevy::render::globals::{GlobalsBuffer, GlobalsUniform};
+use bevy::render::render_asset::RenderAssets;
+use bevy::render::render_resource::binding_types::{
+    sampler, texture_2d_array, texture_3d, texture_cube, texture_depth_2d, texture_storage_3d,
+    uniform_buffer, uniform_buffer_sized,
+};
+use bevy::render::render_resource::{
+    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
+    CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites,
+    ComputePassDescriptor, ComputePipelineDescriptor, FragmentState, PipelineCache,
+    RenderPipelineDescriptor, SamplerBindingType, ShaderStages, StorageTextureAccess,
+    TextureFormat, TextureSampleType,
+};
+use bevy::render::renderer::{RenderContext, ViewQuery};
+use bevy::render::texture::GpuImage;
+use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
+
+use super::{HAZE, Haze, SIZE};
+use crate::map::camera::MapView;
+use crate::map::probes::BLACK;
+use crate::stroke::{Stroke, kept, paint};
+
+/// Is how many places on each side a group of the shader fills.
+const GROUP: u32 = 8;
+
+/// Has the pipelines and what they need.
+#[derive(Debug, Resource)]
+pub(crate) struct Pass {
+    /// Has the camera, the sun and its shadows, with the numbers that Bevy gives them.
+    lit_layout: BindGroupLayoutDescriptor,
+    fill_layout: BindGroupLayoutDescriptor,
+    show_layout: BindGroupLayoutDescriptor,
+    fill: CachedComputePipelineId,
+    show: CachedRenderPipelineId,
+}
+
+/// Creates the pipelines.
+pub(crate) fn prepare(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    fullscreen: Res<FullscreenShader>,
+    cache: Res<PipelineCache>,
+) {
+    let assets = assets.as_ref();
+    let [lit_layout, fill_layout, show_layout] = create_layouts();
+    let fill = cache.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("fill haze".into()),
+        layout: vec![lit_layout.clone(), fill_layout.clone()],
+        shader: load_embedded_asset!(assets, "fill.wesl"),
+        shader_defs: vec!["SHADOW_FILTER_METHOD_HARDWARE_2X2".into()],
+        ..default()
+    });
+    let show = cache.queue_render_pipeline(RenderPipelineDescriptor {
+        label: Some("show haze".into()),
+        layout: vec![show_layout.clone()],
+        vertex: fullscreen.to_vertex_state(),
+        fragment: Some(FragmentState {
+            shader: load_embedded_asset!(assets, "show.wesl"),
+            targets: vec![Some(ColorTargetState {
+                format: TextureFormat::Rgba16Float,
+                blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: ColorWrites::ALL,
+            })],
+            ..default()
+        }),
+        ..default()
+    });
+    commands.insert_resource(Pass {
+        lit_layout,
+        fill_layout,
+        show_layout,
+        fill,
+        show,
+    });
+}
+
+/// Returns what both passes need: the light, the picture to fill, and everything to show it.
+fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
+    let filterable = TextureSampleType::Float { filterable: true };
+    let filtering = SamplerBindingType::Filtering;
+    let lit = BindGroupLayoutEntries::with_indices(
+        ShaderStages::COMPUTE,
+        (
+            (0, uniform_buffer::<ViewUniform>(true)),
+            (1, uniform_buffer_sized(true, None)),
+            (5, texture_2d_array(TextureSampleType::Depth)),
+            (6, sampler(SamplerBindingType::Comparison)),
+            (11, uniform_buffer::<GlobalsUniform>(false)),
+        ),
+    );
+    let fill = BindGroupLayoutEntries::sequential(
+        ShaderStages::COMPUTE,
+        (
+            uniform_buffer::<Haze>(true),
+            texture_cube(filterable),
+            sampler(filtering),
+            texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+        ),
+    );
+    let show = BindGroupLayoutEntries::sequential(
+        ShaderStages::FRAGMENT,
+        (
+            uniform_buffer::<ViewUniform>(true),
+            uniform_buffer::<Haze>(true),
+            texture_cube(filterable),
+            sampler(filtering),
+            texture_3d(filterable),
+            texture_depth_2d(),
+        ),
+    );
+    [
+        BindGroupLayoutDescriptor::new("lit haze", &lit),
+        BindGroupLayoutDescriptor::new("fill haze", &fill),
+        BindGroupLayoutDescriptor::new("show haze", &show),
+    ]
+}
+
+/// Has what both passes read.
+#[derive(SystemParam)]
+pub(crate) struct Sources<'w> {
+    pass: Option<Res<'w, Pass>>,
+    cache: Res<'w, PipelineCache>,
+    views: Res<'w, ViewUniforms>,
+    hazes: Res<'w, ComponentUniforms<Haze>>,
+    images: Res<'w, RenderAssets<GpuImage>>,
+}
+
+impl Sources<'_> {
+    /// Returns the picture of the haze and the sky, which is black for a map without one.
+    fn pictures(&self, map: &MapView) -> Option<[&GpuImage; 2]> {
+        let sky = map.sky.and_then(|sky| self.images.get(sky));
+        let sky = sky.or_else(|| self.images.get(&BLACK));
+        self.images.get(&HAZE).zip(sky).map(<[_; 2]>::from)
+    }
+}
+
+/// Fills the picture of the haze for a camera of the map.
+pub(crate) fn fill(
+    view: ViewQuery<(
+        &MapView,
+        &ViewUniformOffset,
+        &ViewLightsUniformOffset,
+        &ViewShadowBindings,
+        &DynamicUniformIndex<Haze>,
+    )>,
+    sources: Sources,
+    lights: Res<LightMeta>,
+    samplers: Res<ShadowSamplers>,
+    clock: Res<GlobalsBuffer>,
+    mut context: RenderContext,
+) {
+    let (map, view, light, shadows, index) = view.into_inner();
+    let cache = &sources.cache;
+    let (Some(pass), Some([haze, sky])) = (&sources.pass, sources.pictures(map)) else {
+        return;
+    };
+    let (Some(pipeline), Some(views), Some(lights), Some(hazes), Some(clock)) = (
+        cache.get_compute_pipeline(pass.fill),
+        sources.views.uniforms.binding(),
+        lights.view_gpu_lights.binding(),
+        sources.hazes.uniforms().binding(),
+        clock.buffer.binding(),
+    ) else {
+        return;
+    };
+    let device = context.render_device();
+    let lit = device.create_bind_group(
+        "lit haze",
+        &cache.get_bind_group_layout(&pass.lit_layout),
+        &BindGroupEntries::with_indices((
+            (0, views),
+            (1, lights),
+            (5, &shadows.directional_light_depth_texture_view),
+            (6, &samplers.directional_light_comparison_sampler),
+            (11, clock),
+        )),
+    );
+    let own = device.create_bind_group(
+        "fill haze",
+        &cache.get_bind_group_layout(&pass.fill_layout),
+        &BindGroupEntries::sequential((
+            hazes,
+            &sky.texture_view,
+            &haze.sampler,
+            &haze.texture_view,
+        )),
+    );
+    let recorder = context.diagnostic_recorder();
+    let recorder = recorder.as_deref();
+    let mut filling = context
+        .command_encoder()
+        .begin_compute_pass(&ComputePassDescriptor {
+            label: Some("fill haze"),
+            timestamp_writes: None,
+        });
+    let span = recorder.pass_span(&mut filling, "fill haze");
+    filling.set_pipeline(pipeline);
+    filling.set_bind_group(0, &lit, &[view.offset, light.offset]);
+    filling.set_bind_group(1, &own, &[index.index()]);
+    let [columns, rows] = [SIZE.width, SIZE.height].map(|side| side.div_ceil(GROUP));
+    filling.dispatch_workgroups(columns, rows, 1);
+    span.end(&mut filling);
+}
+
+/// Puts haze over everything that a camera of the map has drawn so far, and the sky behind it.
+pub(crate) fn show(
+    view: ViewQuery<(
+        &MapView,
+        &ExtractedCamera,
+        &ViewTarget,
+        &ViewPrepassTextures,
+        &ViewUniformOffset,
+        &DynamicUniformIndex<Haze>,
+    )>,
+    sources: Sources,
+    mut context: RenderContext,
+) {
+    let (map, camera, target, prepass, view, index) = view.into_inner();
+    let cache = &sources.cache;
+    let (Some(pass), Some([haze, sky])) = (&sources.pass, sources.pictures(map)) else {
+        return;
+    };
+    let (Some(pipeline), Some(views), Some(hazes), Some(depths), Some(size)) = (
+        cache.get_render_pipeline(pass.show),
+        sources.views.uniforms.binding(),
+        sources.hazes.uniforms().binding(),
+        prepass.depth_only_view(),
+        camera.physical_target_size,
+    ) else {
+        return;
+    };
+    let group = context.render_device().create_bind_group(
+        "show haze",
+        &cache.get_bind_group_layout(&pass.show_layout),
+        &BindGroupEntries::sequential((
+            views,
+            hazes,
+            &sky.texture_view,
+            &haze.sampler,
+            &haze.texture_view,
+            depths,
+        )),
+    );
+    let stroke = Stroke {
+        name: "show haze",
+        pipelines: &[pipeline],
+        before: None,
+        onto: kept(target.main_texture_view()),
+        depth: None,
+        size,
+        share: 1.0,
+    };
+    paint(
+        &mut context,
+        (&group, &[view.offset, index.index()]),
+        stroke,
+    );
+}

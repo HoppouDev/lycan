@@ -3,6 +3,7 @@
 //! `layer.rs` keeps the last picture of it, because the map only moves while its view is live.
 
 pub(crate) mod camera;
+pub(crate) mod haze;
 pub(crate) mod land;
 pub(crate) mod light;
 pub(crate) mod materials;
@@ -16,6 +17,7 @@ use bevy::camera::CameraUpdateSystems;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
+use lycan_map::Change;
 
 use self::land::Land;
 use self::materials::glass::Glass;
@@ -37,6 +39,10 @@ pub enum Scenery {
     /// Shows everything.
     Whole,
 }
+
+/// Is the weather that the map shows. Maps without any ignore it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
+pub struct CurrentWeather(pub Change);
 
 /// Are the steps in which the map gets into the picture.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
@@ -63,6 +69,7 @@ impl Plugin for MapPlugin {
         ))
         .init_resource::<Land>()
         .init_resource::<Scenery>()
+        .init_resource::<CurrentWeather>()
         .configure_sets(
             PostUpdate,
             (
@@ -78,12 +85,12 @@ impl Plugin for MapPlugin {
                     .before(VisibilitySystems::CheckVisibility),
             ),
         )
-        .add_systems(Startup, (light::create, probes::prepare))
+        .add_systems(Startup, (light::create, probes::prepare, haze::prepare))
         .add_systems(Update, land::place.in_set(MapSystems::Place))
         .add_systems(
             PostUpdate,
             (
-                camera::aim.in_set(MapSystems::Aim),
+                (camera::aim, haze::follow).chain().in_set(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
                 light::shine.before(TransformSystems::Propagate),
             ),

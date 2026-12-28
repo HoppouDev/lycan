@@ -38,7 +38,6 @@ Crowns of trees and far scenery are below `Land::outside`, which only shows whil
 
 The map has the light and the colors of the game, which are not those of Bevy.
 `light.wesl` lights each surface, and `grade.wesl` turns the light into colors once `blend_map` in `voxels/map.wesl` adds the frame to the picture of the map.
-That pass also puts the sky where nothing else is, but not behind a map that is cut open.
 Surfaces reflect the sun, and the pictures of `probes.rs` where the map has some, which is only near its start.
 `probes.wesl` blends those as the game does, so they carry other numbers than what Bevy means by them.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
@@ -48,6 +47,15 @@ Everything toward the sun throws a shadow, however far away it is.
 The game limits that by what the camera sees, so some places that are sunny there are shady here.
 With such a limit, the shadows of high trees would come and go whenever the camera turns.
 `shadows.rs` keeps the shadows until the camera, the sun or the map changes.
+
+## Air
+
+`Land` has the weather of its map, and `CurrentWeather` is the one that it shows.
+`haze/` fills a picture of the air between the camera and everything else, with the light that haze adds and how much it hides.
+It reaches as far as in the game, and a few layers behind that have the haze that hides what is far away.
+`show.wesl` puts it over everything solid, and the sky behind that, but not behind a map that is cut open.
+Whatever is drawn later, such as water and glass, has to read the picture itself with `haze.wesl`.
+The view from above has no haze, because nothing is farther away there.
 
 ## Materials
 
@@ -72,6 +80,7 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 | `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
+| `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/materials/` | Has the materials of the map and their shaders |
 | `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |
 | `colors.rs` | Has the colors |

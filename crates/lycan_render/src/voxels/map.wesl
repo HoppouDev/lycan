@@ -1,20 +1,13 @@
-//! Blends each frame of the map into its picture, with the sky behind it.
+//! Blends each frame of the map into its picture.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import lycan_render::map::materials::grade::graded;
-import lycan_render::voxels::picture::{Drawn, depth_of_map, layer, map, on_map, sky};
-import lycan_render::voxels::rays::sight_aside;
-import lycan_render::voxels::volume::{rays, smooth_sampler};
+import lycan_render::voxels::picture::{Drawn, depth_of_map, layer, map, on_map};
+import lycan_render::voxels::volume::rays;
 
-/// Returns the final color of the map in this frame, or of the sky where there is none.
+/// Returns the final color of the map in this frame.
 fn map_color(pixel: vec2<i32>) -> vec4<f32> {
-    let at = on_map(pixel);
-    var color = textureLoad(map, at, 0);
-    if color.a == 0.0 {
-        let direction = sight_aside(vec2<f32>(at) + 0.5).ray.direction;
-        // The game has its north where the view has its back, and z points up.
-        color = textureSampleLevel(sky, smooth_sampler, vec3<f32>(direction.x, -direction.z, direction.y), 0.0);
-    }
+    let color = textureLoad(map, on_map(pixel), 0);
     return vec4<f32>(graded(color.rgb, rays.film) * color.a, color.a);
 }
 

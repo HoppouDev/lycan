@@ -14,6 +14,9 @@ use self::clock::Clock;
 pub(crate) use self::found::Found;
 use crate::shape::Placement;
 
+/// Is how long each weather stays and how long a change takes, if the scene doesn't say it.
+const MINUTES: f32 = 10.0;
+const CHANGE_TIME: f32 = 5.0;
 /// Is after which share of a change it starts to rain.
 const RAIN_DELAY: f32 = 0.7;
 /// Is how many seconds it takes until all rain falls.
@@ -81,6 +84,24 @@ pub struct Change {
 }
 
 impl<T> Weather<T> {
+    /// Creates weather that nothing on a map shows yet, or nothing without any kind.
+    ///
+    /// Each kind has a name, and all are equally likely.
+    pub fn new(kinds: impl IntoIterator<Item = (String, Air)>) -> Option<Self> {
+        let kinds = kinds.into_iter().map(|(name, air)| Preset { name, air });
+        let kinds: Vec<Preset> = kinds.collect();
+        Some(Weather {
+            clock: Clock::new(MINUTES, vec![1.0; kinds.len()])?,
+            kinds,
+            change_time: CHANGE_TIME,
+            mist: None,
+            blur: None,
+            clouds: None,
+            rain: None,
+            dew: Vec::new(),
+        })
+    }
+
     /// Returns the number of the weather with this name.
     pub fn find(&self, name: &str) -> Option<usize> {
         self.kinds.iter().position(|kind| kind.name == name)
@@ -164,24 +185,15 @@ mod tests {
     use super::*;
 
     fn weather() -> Weather {
-        let kind = |name: &str, clouds, rain| Preset {
-            name: name.to_owned(),
-            air: Air {
+        let kind = |name: &str, clouds, rain| {
+            let air = Air {
                 clouds,
                 rain,
                 ..Air::default()
-            },
+            };
+            (name.to_owned(), air)
         };
-        Weather {
-            kinds: vec![kind("clear", 0.0, 0.0), kind("rain", 50.0, 500.0)],
-            clock: Clock::new(10.0, vec![1.0, 1.0]).unwrap(),
-            change_time: 5.0,
-            mist: None,
-            blur: None,
-            clouds: None,
-            rain: None,
-            dew: Vec::new(),
-        }
+        Weather::new([kind("clear", 0.0, 0.0), kind("rain", 50.0, 500.0)]).unwrap()
     }
 
     fn change(from: usize, to: usize, seconds: f32) -> Change {

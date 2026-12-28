@@ -12,7 +12,7 @@ use bevy::render::render_resource::{
     Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
     TextureViewDimension,
 };
-use lycan_map::Light;
+use lycan_map::{Light, Weather};
 use lycan_recording::METERS;
 
 use super::materials::ground::LAYERS;
@@ -33,6 +33,7 @@ pub struct Ready {
     pub(super) sky: Option<usize>,
     /// Are the pictures that surfaces reflect.
     pub(super) probes: Vec<lycan_map::Probe>,
+    pub(super) weather: Option<Weather>,
 }
 
 /// Is something that stands on the map.
@@ -88,6 +89,7 @@ impl Ready {
             light: map.light,
             sky: map.sky,
             probes: map.probes,
+            weather: map.weather,
             images: map.textures.into_iter().map(image).collect(),
             shapes: map
                 .shapes

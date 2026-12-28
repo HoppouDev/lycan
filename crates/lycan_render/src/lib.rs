@@ -21,17 +21,20 @@ mod voxels;
 use bevy::asset::embedded_asset;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::{Core3d, Core3dSystems};
+use bevy::pbr::main_transmissive_pass_3d;
 use bevy::prelude::*;
 use bevy::render::extract_component::{ExtractComponentPlugin, UniformComponentPlugin};
 use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
+use self::map::haze::{self, Haze};
+
 pub use self::map::camera::{Backdrop, MapView, add_camera};
 pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
 pub use self::map::ready::Ready;
-pub use self::map::{MapSystems, Scenery};
+pub use self::map::{CurrentWeather, MapSystems, Scenery};
 pub use self::rest::{HIGH, Halved, Rest, STILL, shake};
 pub use self::voxels::textures::Textures;
 pub use self::voxels::{Look, Rays};
@@ -51,15 +54,20 @@ impl Plugin for RenderPlugin {
             ExtractComponentPlugin::<Rest>::default(),
             ExtractComponentPlugin::<Backdrop>::default(),
             ExtractComponentPlugin::<MapView>::default(),
+            ExtractComponentPlugin::<Haze>::default(),
             ExtractResourcePlugin::<Textures>::default(),
             UniformComponentPlugin::<Rays>::default(),
+            UniformComponentPlugin::<Haze>::default(),
         ));
         let Some(render) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
         render
             .init_resource::<map::shadows::Kept>()
-            .add_systems(RenderStartup, (voxels::prepare, average::prepare))
+            .add_systems(
+                RenderStartup,
+                (voxels::prepare, average::prepare, haze::prepare_passes),
+            )
             .add_systems(
                 Render,
                 (
@@ -78,6 +86,14 @@ impl Plugin for RenderPlugin {
                         .in_set(Core3dSystems::MainPass)
                         .after(main_opaque_pass_3d)
                         .before(main_transparent_pass_3d),
+                    haze::fill
+                        .after(Core3dSystems::Prepass)
+                        .before(Core3dSystems::MainPass),
+                    // Water and glass bend a picture that has the haze already.
+                    haze::show
+                        .in_set(Core3dSystems::MainPass)
+                        .after(main_opaque_pass_3d)
+                        .before(main_transmissive_pass_3d),
                     average::draw.in_set(Core3dSystems::EarlyPostProcess),
                 ),
             );
@@ -94,6 +110,10 @@ fn embed_shaders(app: &mut App) {
     load_shader_library!(app, "voxels/volume.wesl");
     load_shader_library!(app, "voxels/rays.wesl");
     load_shader_library!(app, "voxels/picture.wesl");
+    embedded_asset!(app, "map/haze/fill.wesl");
+    embedded_asset!(app, "map/haze/show.wesl");
+    load_shader_library!(app, "map/haze/haze.wesl");
+    load_shader_library!(app, "map/haze/look.wesl");
     embedded_asset!(app, "map/materials/ground.wesl");
     embedded_asset!(app, "map/materials/water.wesl");
     embedded_asset!(app, "map/materials/glass.wesl");

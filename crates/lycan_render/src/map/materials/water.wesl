@@ -10,6 +10,7 @@ import bevy_pbr::render::{
     },
     view_transformations::{depth_ndc_to_view_z, position_ndc_to_world, uv_to_ndc},
 };
+import lycan_render::map::haze::haze::{behind_haze, haze_until};
 import lycan_render::map::materials::behind::depth_behind;
 import lycan_render::map::materials::light::{lit, rough, to_camera};
 import lycan_render::map::materials::units::INCH;
@@ -56,6 +57,8 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var waves_1: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var foam_map: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var flow_map: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var haze: texture_3d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var haze_sampler: sampler;
 
 /// Is how much nearer than the ground something may be to be seen bent, in inches.
 const BENT: f32 = 10.0;
@@ -167,5 +170,6 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     // This light was in the picture before, so it is not lit once more (`Emission`).
     let shining = seen * look.clearness * (1.0 - foam) + matte * look.glow;
     let shown = min(lit(surface) + shining, vec3<f32>(BRIGHTEST));
-    return FragmentOutput(vec4<f32>(shown, 1.0));
+    let there = haze_until(haze, haze_sampler, on_view, ahead(in.position.z));
+    return FragmentOutput(vec4<f32>(behind_haze(shown, there), 1.0));
 }

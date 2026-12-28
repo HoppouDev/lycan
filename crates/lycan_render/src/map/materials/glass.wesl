@@ -6,8 +6,11 @@ import bevy_pbr::render::{
     forward_io::{FragmentOutput, VertexOutput},
     mesh_view_bindings::{view, view_transmission_sampler, view_transmission_texture},
     pbr_lighting::{EnvBRDFApprox, F_AB},
-    view_transformations::{ndc_to_uv, position_ndc_to_world, position_world_to_ndc, uv_to_ndc},
+    view_transformations::{
+        depth_ndc_to_view_z, ndc_to_uv, position_ndc_to_world, position_world_to_ndc, uv_to_ndc,
+    },
 };
+import lycan_render::map::haze::haze::{behind_haze, haze_until};
 import lycan_render::map::materials::behind::depth_behind;
 import lycan_render::map::materials::bumps::bent;
 import lycan_render::map::materials::light::{REFLECTED, lit, rough, to_camera};
@@ -28,6 +31,8 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var repeating: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var colors: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var bumps: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var haze: texture_3d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var haze_sampler: sampler;
 
 /// Is the size at which the game reads its picture where glass blurs the most, as a power of 2.
 const BLURRIEST: f32 = 7.0;
@@ -80,5 +85,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     surface.level = level;
     surface.roughness = look.roughness;
     let shining = scene * (1.0 - away) * color * (1.0 - kept);
-    return FragmentOutput(vec4<f32>(lit(surface) + shining, 1.0));
+    let ahead = -depth_ndc_to_view_z(in.position.z) / INCH;
+    let there = haze_until(haze, haze_sampler, straight, ahead);
+    return FragmentOutput(vec4<f32>(behind_haze(lit(surface) + shining, there), 1.0));
 }

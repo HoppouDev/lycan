@@ -9,7 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
-use lycan_map::{Kind, Light, Material};
+use lycan_map::{Kind, Light, Material, Weather};
 use lycan_recording::METERS;
 
 use super::light::SUN;
@@ -42,6 +42,7 @@ pub struct Land {
     fresh: u32,
     pub(super) light: Light,
     pub(super) sky: Option<Handle<Image>>,
+    pub(super) weather: Option<Weather>,
 }
 
 impl Land {
@@ -189,6 +190,7 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
         fresh: FRESH,
         light: ready.light,
         sky: ready.sky.map(|sky| images[sky].clone()),
+        weather: ready.weather,
     };
 }
 

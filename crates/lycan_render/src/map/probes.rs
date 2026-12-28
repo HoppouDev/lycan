@@ -12,7 +12,7 @@ use lycan_map::Probe;
 use super::MAP_LAYER;
 
 /// Is the picture of those that reflect nothing, by which the shader finds them.
-pub(super) const BLACK: Handle<Image> = uuid_handle!("5f6c1f52-8f7e-4f55-9d0a-6b2f6f0f3a41");
+pub(crate) const BLACK: Handle<Image> = uuid_handle!("5f6c1f52-8f7e-4f55-9d0a-6b2f6f0f3a41");
 
 /// Creates the black picture.
 pub(super) fn prepare(mut images: ResMut<Assets<Image>>) -> Result {

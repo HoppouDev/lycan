@@ -8,6 +8,8 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
+use crate::map::haze::HAZE;
+
 /// Is the water of a map.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 pub(crate) struct Water {
@@ -23,6 +25,9 @@ pub(crate) struct Water {
     /// Is any other texture for water without a flow.
     #[texture(5)]
     flow: Handle<Image>,
+    #[texture(6, dimension = "3d")]
+    #[sampler(7)]
+    haze: Handle<Image>,
 }
 
 /// Has the values of [`lycan_map::Flow`] in the form that shaders need.
@@ -105,6 +110,7 @@ impl Water {
             waves_1: texture(water.waves[1]),
             foam: texture(water.foam),
             flow: texture(water.flow.unwrap_or(water.foam)),
+            haze: HAZE,
         }
     }
 }

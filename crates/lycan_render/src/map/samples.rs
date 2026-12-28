@@ -1,7 +1,7 @@
 //! Makes up maps for tests.
 
 use bevy::prelude::*;
-use lycan_map::Light;
+use lycan_map::{Air, Light, Weather};
 use lycan_recording::METERS;
 
 use super::land::Land;
@@ -37,6 +37,19 @@ fn pixel(number: [u8; 4]) -> Image {
     };
     let texture = lycan_map::Texture::new(pixels, number.to_vec());
     image(texture.expect("a single pixel should be a valid texture"))
+}
+
+/// Returns a picture of what is around something, with one color for each side.
+fn surroundings(sides: [[u8; 4]; 6]) -> Image {
+    let pixels = lycan_map::Pixels {
+        content: lycan_map::Content::Colors,
+        layout: lycan_map::Layout::Cube,
+        size: [1, 1],
+        format: lycan_map::Format::Rgba8,
+        levels: 1,
+    };
+    let texture = lycan_map::Texture::new(pixels, sides.concat());
+    image(texture.expect("six pixels should be a valid texture"))
 }
 
 /// Returns a round shape with this material.
@@ -92,6 +105,7 @@ impl Land {
             light: Light::default(),
             sky: None,
             probes: Vec::new(),
+            weather: None,
         };
         let mut land = Land::default();
         land.show(Box::new(ready));
@@ -136,25 +150,11 @@ impl Land {
     /// Returns a round mirror in the middle, which reflects a picture that is only green above.
     ///
     /// A black picture can be in front of it.
-    ///
-    /// # Panics
-    ///
-    /// Never, because the picture has all of its pixels.
     pub fn mirror(is_covered: bool) -> Self {
         Land::of(&[(Vec3::ZERO, Vec3::splat(4.0), false)]).with(|ready| {
-            let pixels = lycan_map::Pixels {
-                content: lycan_map::Content::Colors,
-                layout: lycan_map::Layout::Cube,
-                size: [1, 1],
-                format: lycan_map::Format::Rgba8,
-                levels: 1,
-            };
-            let sides = [[0, 0, 0, 255]; 4].into_iter();
-            let sides = sides.chain([[0, 255, 0, 255], [255, 0, 0, 255]]);
-            let texture = lycan_map::Texture::new(pixels, sides.flatten().collect());
-            ready.images.push(image(
-                texture.expect("six pixels should be a valid texture"),
-            ));
+            let [black, green, red] = [[0, 0, 0, 255], [0, 255, 0, 255], [255, 0, 0, 255]];
+            let sides = [black, black, black, black, green, red];
+            ready.images.push(surroundings(sides));
             ready.light.sky_color = [0.0; 3];
             ready.light.sun_color = [0.0; 3];
             ready.materials[0].metalness = 1.0;
@@ -170,6 +170,19 @@ impl Land {
                 ready.probes.push(probe(None));
             }
             ready.probes.push(probe(Some(0)));
+        })
+    }
+
+    /// Returns the same map below a green sky, with a weather that has this air and mist everywhere.
+    pub fn in_air(self, air: Air) -> Self {
+        self.with(|ready| {
+            ready.sky = Some(ready.images.len());
+            ready.images.push(surroundings([[0, 255, 0, 255]; 6]));
+            ready.weather = Weather::new([(String::new(), air)]);
+            if let Some(weather) = &mut ready.weather {
+                weather.mist = Some([Vec3::splat(-1e6), Vec3::splat(1e6)]);
+                weather.blur = Some([0.0; 2]);
+            }
         })
     }
 

@@ -6,8 +6,8 @@ use bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT;
 use bevy::image::ToExtents;
 use bevy::prelude::*;
 use bevy::render::render_resource::binding_types::{
-    sampler, storage_buffer_read_only_sized, texture_2d, texture_3d, texture_cube,
-    texture_depth_2d, uniform_buffer,
+    sampler, storage_buffer_read_only_sized, texture_2d, texture_3d, texture_depth_2d,
+    uniform_buffer,
 };
 use bevy::render::render_resource::{
     BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
@@ -16,7 +16,7 @@ use bevy::render::render_resource::{
     PipelineCache, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
     SamplerDescriptor, ShaderStages, StencilState, TextureDataOrder, TextureDescriptor,
     TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView,
-    TextureViewDescriptor, TextureViewDimension,
+    TextureViewDescriptor,
 };
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::view::ViewUniform;
@@ -54,7 +54,6 @@ pub(crate) struct Pass {
     pub(super) viridis: TextureView,
     /// Are used instead of a map where there is none.
     pub(super) no_map: [TextureView; 2],
-    pub(super) no_sky: TextureView,
 }
 
 /// Queues pipelines that fill a picture.
@@ -178,12 +177,7 @@ pub(crate) fn prepare(
         }),
         viridis: create_viridis(&device, &queue),
         no_map: [TextureFormat::Rgba16Float, CORE_3D_DEPTH_FORMAT]
-            .map(|format| create_empty(&device, format, TextureViewDimension::D2)),
-        no_sky: create_empty(
-            &device,
-            TextureFormat::Rgba16Float,
-            TextureViewDimension::Cube,
-        ),
+            .map(|format| create_empty(&device, format)),
         layout,
         before_layout,
         finished_layout,
@@ -208,7 +202,6 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
                 texture_2d(filterable),
                 texture_2d(TextureSampleType::Float { filterable: false }),
                 texture_depth_2d(),
-                texture_cube(filterable),
             ),
         ),
     );
@@ -228,21 +221,11 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
 }
 
 /// Creates a texture with a single pixel on each side, which stands for nothing.
-fn create_empty(
-    device: &RenderDevice,
-    format: TextureFormat,
-    dimension: TextureViewDimension,
-) -> TextureView {
+fn create_empty(device: &RenderDevice, format: TextureFormat) -> TextureView {
     // The graphics card fills new textures with zeros.
     let texture = device.create_texture(&TextureDescriptor {
         label: Some("nothing"),
-        size: Extent3d {
-            depth_or_array_layers: match dimension {
-                TextureViewDimension::Cube => 6,
-                _ => 1,
-            },
-            ..default()
-        },
+        size: Extent3d::default(),
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
@@ -250,10 +233,7 @@ fn create_empty(
         usage: TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
-    texture.create_view(&TextureViewDescriptor {
-        dimension: Some(dimension),
-        ..default()
-    })
+    texture.create_view(&TextureViewDescriptor::default())
 }
 
 /// Creates a texture that has all colors in a row.

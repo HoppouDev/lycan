@@ -1,0 +1,83 @@
+//! Checks what is in the air of the map.
+
+use bevy::prelude::*;
+use lycan_map::{Air, Distance, Light, Mist};
+use lycan_recording::METERS;
+use lycan_render::Land;
+
+use super::{color_at, is_drawing, open_with_someone_at, put_camera, run_until, take_last_picture};
+use crate::camera::Move;
+use crate::stage::Stage;
+
+/// Shows a black shape 4 m below the camera, in this air.
+fn below(air: Air) -> Stage {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    let shape = (Vec3::ZERO, Vec3::splat(4.0), false);
+    let light = Light {
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        ..default()
+    };
+    world.insert_resource(Land::of(&[shape]).lit(light, [0.0; 3]).in_air(air));
+    let eye = Transform::from_xyz(0.0, 6.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, eye);
+    stage
+}
+
+/// Returns whether a color is what was calculated by hand.
+fn is_close(color: Srgba, expected: [u8; 3]) -> bool {
+    let color = color.to_u8_array_no_alpha().into_iter();
+    color.zip(expected).all(|(a, b)| a.abs_diff(b) <= 3)
+}
+
+/// Returns air in which the shape is in the middle of the haze that hides what is far away.
+fn hazy() -> Air {
+    Air {
+        distance: Distance {
+            start: 0.0,
+            end: 8.0 / METERS,
+            falloff: 1.0,
+            tint: Vec3::splat(0.5),
+        },
+        ..default()
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn haze_takes_its_color_from_the_sky_and_does_not_cover_it() {
+    let mut stage = below(hazy());
+    let picture = take_last_picture(&mut stage);
+    let middle = color_at(&picture, picture.size() / 2);
+    assert!(is_close(middle, [0, 125, 0]), "the shape is {middle:?}");
+    let sky = color_at(&picture, uvec2(5, 5));
+    assert!(is_close(sky, [19, 207, 3]), "the sky is {sky:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn there_is_no_haze_from_above() {
+    let mut stage = below(hazy());
+    run_until(&mut stage, |world| !is_drawing(world));
+    stage.world().write_message(Move::Above);
+    let picture = take_last_picture(&mut stage);
+    let middle = color_at(&picture, picture.size() / 2);
+    assert!(middle.green < 0.05, "the shape is {middle:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn mist_shows_the_light_of_the_sun() {
+    let mut stage = below(Air {
+        sun_color: Vec3::Y,
+        mist: Mist {
+            strength: 1.0,
+            tint: Vec3::ONE,
+            sun: 300.0,
+        },
+        ..default()
+    });
+    let picture = take_last_picture(&mut stage);
+    let middle = color_at(&picture, picture.size() / 2);
+    assert!(is_close(middle, [0, 73, 0]), "the shape is {middle:?}");
+}

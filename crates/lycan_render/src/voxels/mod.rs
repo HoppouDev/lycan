@@ -9,13 +9,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
-use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{
     BindGroup, BindGroupEntries, PipelineCache, StoreOp, TextureView,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::sync_world::MainEntity;
-use bevy::render::texture::GpuImage;
 use bevy::render::view::{ViewDepthStencilTexture, ViewTarget, ViewUniformOffset, ViewUniforms};
 
 use self::pipelines::{Pass, Pipelines};
@@ -46,7 +44,6 @@ pub(crate) struct Sources<'w, 's> {
     cache: Res<'w, PipelineCache>,
     views: Res<'w, ViewUniforms>,
     rays: Res<'w, ComponentUniforms<Rays>>,
-    images: Res<'w, RenderAssets<GpuImage>>,
 }
 
 impl Sources<'_, '_> {
@@ -63,14 +60,11 @@ impl Sources<'_, '_> {
         &self,
         device: &RenderDevice,
         pass: &Pass,
-        layer: &Layer,
         figures: &TextureView,
         map: Option<[&TextureView; 2]>,
     ) -> Option<BindGroup> {
         let textures = self.textures.as_ref()?;
         let [map, map_depth] = map.unwrap_or(pass.no_map.each_ref());
-        let sky = layer.sky().and_then(|sky| self.images.get(sky));
-        let sky = sky.map_or(&pass.no_sky, |sky| &sky.texture_view);
         Some(device.create_bind_group(
             "voxels",
             &self.cache.get_bind_group_layout(&pass.layout),
@@ -85,7 +79,6 @@ impl Sources<'_, '_> {
                 &pass.viridis,
                 map,
                 map_depth,
-                sky,
             )),
         ))
     }
@@ -210,7 +203,7 @@ pub(crate) fn draw(
     let device = context.render_device();
     let group = prepass
         .depth_only_view()
-        .and_then(|figures| sources.bind(device, &pass, &layer, figures, map));
+        .and_then(|figures| sources.bind(device, &pass, figures, map));
     let Some(group) = group else {
         return;
     };
