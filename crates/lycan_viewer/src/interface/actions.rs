@@ -19,7 +19,7 @@ use crate::people::{Chosen, Selection};
 use crate::picture::{Cancel, Painter, TakePicture};
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::settings::{PictureSize, Settings, Viewpoint};
+use crate::settings::{PictureSize, Settings, Viewpoint, WeatherChoice};
 use crate::status::Status;
 use crate::text::SHORT;
 
@@ -138,7 +138,12 @@ impl Controls<'_, '_> {
             Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
             Action::Mist => self.settings.has_mist = !self.settings.has_mist,
-            Action::Weather => self.settings.weather = WEATHERS[value as usize % WEATHERS.len()],
+            Action::Weather => {
+                let weather = WEATHERS[value as usize % WEATHERS.len()];
+                self.settings.weather = weather;
+                // All fog of that weather is mist.
+                self.settings.has_mist |= weather == WeatherChoice::Fog;
+            }
             Action::NextLook | Action::Look | Action::Detail | Action::Reach | Action::Least => {
                 self.act_on_voxels(action, value);
             }

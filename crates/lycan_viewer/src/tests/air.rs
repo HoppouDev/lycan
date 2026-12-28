@@ -12,9 +12,9 @@ use super::{
     take_picture,
 };
 use crate::camera::{Motion, Move};
+use crate::playback::Playback;
 use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
-use crate::weather::Outlook;
 
 const BLACK: [f32; 3] = [0.0; 3];
 
@@ -155,7 +155,6 @@ fn rain_falls_without_being_blended_away() {
     let mut drops = |weather| {
         let world = stage.world();
         world.resource_mut::<Settings>().weather = weather;
-        *world.resource_mut::<Outlook>() = Outlook::default();
         world.resource_mut::<Motion>().has_focus = true;
         let eye = Transform::from_xyz(0.0, 3.0, 0.0).looking_to(Vec3::X, Vec3::Y);
         put_camera(world, eye);
@@ -183,19 +182,23 @@ fn dew_grows_when_rain_ends() {
         rain,
         ..default()
     };
-    let kinds = [("clear", bright(0.0)), ("rain", bright(500.0))];
+    // By the clock of the game, the second one follows the first when the recording begins.
+    let kinds = [
+        ("rain", bright(500.0)),
+        ("clear", bright(0.0)),
+        ("fog", bright(0.0)),
+    ];
     let mut stage = below([1.0; 3], &kinds);
     let mut middle = |weather| {
-        stage.world().resource_mut::<Settings>().weather = weather;
-        stage.update();
-        stage.pass(Duration::from_secs(40));
+        let world = stage.world();
+        world.resource_mut::<Settings>().weather = weather;
+        world.resource_mut::<Playback>().moment = Duration::from_secs(19);
         let picture = take_last_picture(&mut stage);
         color_at(&picture, picture.size() / 2)
     };
     let before = middle(WeatherChoice::Clear);
     assert!(before.green > 0.5, "the shape is {before:?}");
-    middle(WeatherChoice::Rain);
-    let dew = middle(WeatherChoice::Clear);
+    let dew = middle(WeatherChoice::Real);
     assert!(dew.red > dew.green + 0.2, "the dew is {dew:?}");
 }
 

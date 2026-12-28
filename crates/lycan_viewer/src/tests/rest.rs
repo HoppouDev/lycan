@@ -166,12 +166,10 @@ fn another_weather_wakes_a_view_that_rests() {
         assert!(start.elapsed() < PATIENCE, "the view never rests");
     }
     stage.world().resource_mut::<Settings>().weather = WeatherChoice::Fog;
-    for _ in 0..10 {
-        stage.update();
-    }
-    let change = stage.world().resource::<CurrentWeather>().0;
-    assert_eq!((change.from, change.to), (0, 1));
-    assert!(!change.since.is_zero(), "the weather stands still");
+    stage.update();
+    assert!(is_drawing(stage.world()), "the view still rests");
+    let shown = stage.world().resource::<CurrentWeather>().0;
+    assert_eq!((shown.from, shown.to), (1, 1), "another weather shows too");
 }
 
 #[test]

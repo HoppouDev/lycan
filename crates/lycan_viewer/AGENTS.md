@@ -51,6 +51,7 @@ While the window has the focus or the weather changes, `Rest::is_live` lets the 
 Everything else needs `Time<Real>`.
 `weather::follow` alone decides on the weather, and gives it to the renderer as a `Change`.
 It comes from the clock of the game at the shown moment, or from `Settings::weather`.
+What the user picks is there at once, because a slow change would first show what was picked before.
 New recordings also have it as `Channel::Weather`, which the viewer does not use yet.
 
 ### Layers
