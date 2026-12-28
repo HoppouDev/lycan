@@ -15,6 +15,7 @@ use bevy::render::render_resource::{
 use lycan_map::{Light, Weather};
 use lycan_recording::METERS;
 
+use super::heights::Heights;
 use super::materials::ground::LAYERS;
 
 /// Is a map in the form that Bevy needs.
@@ -34,6 +35,8 @@ pub struct Ready {
     /// Are the pictures that surfaces reflect.
     pub(super) probes: Vec<lycan_map::Probe>,
     pub(super) weather: Option<Weather>,
+    /// Is where rain ends.
+    pub(super) heights: Heights,
 }
 
 /// Is something that stands on the map.
@@ -81,6 +84,7 @@ impl Ready {
         });
         // The lowest place becomes the one farthest to the south.
         let [low, high] = [map.area.low, map.area.high];
+        let heights = Heights::of(&map);
         let mut images: Vec<_> = map.textures.into_iter().map(image).collect();
         // The game shows each pixel of a cloud as it is.
         if let Some(clouds) = map.weather.as_ref().and_then(|weather| weather.clouds) {
@@ -95,6 +99,7 @@ impl Ready {
             sky: map.sky,
             probes: map.probes,
             weather: map.weather,
+            heights,
             images,
             shapes: map
                 .shapes

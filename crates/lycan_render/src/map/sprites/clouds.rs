@@ -114,7 +114,7 @@ pub(in crate::map) fn sky(
     };
     (
         sky,
-        Mesh3d(meshes.add(squares(MOST as u16))),
+        Mesh3d(meshes.add(squares(MOST as u32))),
         MeshMaterial3d(covers.add(cover)),
         sprites(root),
     )

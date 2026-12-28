@@ -1,6 +1,7 @@
 //! Shows flat pictures in the air of the map, which the game does with particles.
 
 pub(crate) mod clouds;
+pub(crate) mod rain;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -33,11 +34,10 @@ const COVERING: BlendState = BlendState {
 };
 
 /// Returns this many squares, whose corners know the number of theirs instead of their height.
-fn squares(count: u16) -> Mesh {
+fn squares(count: u32) -> Mesh {
     let corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
-    let places = (0..count).flat_map(|i| corners.map(|[x, y]| [x, y, f32::from(i)]));
-    let indices =
-        (0..u32::from(count)).flat_map(|i| [0, 1, 2, 0, 2, 3].map(|corner| i * 4 + corner));
+    let places = (0..count).flat_map(|i| corners.map(|[x, y]| [x, y, i as f32]));
+    let indices = (0..count).flat_map(|i| [0, 1, 2, 0, 2, 3].map(|corner| i * 4 + corner));
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,

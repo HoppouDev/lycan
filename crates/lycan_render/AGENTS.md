@@ -60,7 +60,10 @@ The view from above has no haze, because nothing is farther away there.
 
 Sprites are what the game shows as particles, and a map has a single mesh of squares for each sort.
 Their shaders find out where each square is, so the mesh and its place never change.
-Only the material of the clouds changes, whenever one of them ends.
+Only the material of the clouds changes, whenever one of them ends, and that of the rain while it gets heavier.
+Rain ends at the heights of `heights.rs`, which leaves don't raise.
+Clouds leave the alpha of the picture alone, but fast sprites lower it, and `blend_map` then takes those pixels from the newest frame.
+Otherwise the average of the last frames would hide drops.
 
 ## Materials
 
@@ -86,7 +89,8 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
-| `map/sprites/` | Shows clouds |
+| `map/sprites/` | Shows clouds and rain |
+| `map/heights.rs` | Finds how high the map is for the rain |
 | `map/materials/` | Has the materials of the map and their shaders |
 | `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |
 | `colors.rs` | Has the colors |

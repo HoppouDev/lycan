@@ -5,10 +5,14 @@ use lycan_map::{Air, Distance, Light, Mist};
 use lycan_recording::METERS;
 use lycan_render::Land;
 
-use super::{color_at, is_drawing, open_with_someone_at, put_camera, run_until, take_last_picture};
-use crate::camera::Move;
+use super::{
+    color_at, is_drawing, open_with_someone_at, put_camera, run_until, take_last_picture,
+    take_picture,
+};
+use crate::camera::{Motion, Move};
 use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
+use crate::weather::Outlook;
 
 const BLACK: [f32; 3] = [0.0; 3];
 
@@ -127,4 +131,37 @@ fn clouds_hide_the_sky_but_never_the_map() {
     let eye = Transform::from_xyz(0.0, 1500.0, 0.0);
     let map = middle(eye.looking_to(Vec3::NEG_Y, Vec3::NEG_Z));
     assert!(map.red < 0.1, "the map is {map:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn rain_falls_without_being_blended_away() {
+    let rainy = Air {
+        rain: 500.0,
+        ..default()
+    };
+    let kinds = [("clear", Air::default()), ("rain", rainy)];
+    let mut stage = below(BLACK, &kinds);
+    // Drops are the only thing with any blue in front of a green sky.
+    let mut drops = |weather| {
+        let world = stage.world();
+        world.resource_mut::<Settings>().weather = weather;
+        *world.resource_mut::<Outlook>() = Outlook::default();
+        world.resource_mut::<Motion>().has_focus = true;
+        let eye = Transform::from_xyz(0.0, 3.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+        put_camera(world, eye);
+        for _ in 0..60 {
+            stage.update();
+        }
+        let picture = take_picture(&mut stage);
+        let size = picture.size();
+        let pixels = (0..size.y / 2).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+        pixels
+            .filter(|pixel| color_at(&picture, *pixel).blue > 0.5)
+            .count()
+    };
+    assert_eq!(drops(WeatherChoice::Clear), 0);
+    let rain = drops(WeatherChoice::Rain);
+    // Hundreds of drops are in front of the camera, and most of them are a few pixels large.
+    assert!((1000..100_000).contains(&rain), "{rain} pixels show rain");
 }

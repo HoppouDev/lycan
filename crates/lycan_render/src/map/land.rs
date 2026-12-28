@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use lycan_map::{Kind, Light, Material, Weather};
 use lycan_recording::METERS;
 
+use super::heights::Heights;
 use super::light::SUN;
 use super::materials::glass::Glass;
 use super::materials::ground::Painted;
@@ -20,6 +21,7 @@ use super::materials::water::Water;
 use super::probes;
 use super::ready::{Ground, Ready, Shape, Standing};
 use super::sprites::clouds::{self, Cover};
+use super::sprites::rain::{self, Fall};
 use super::{MAP_LAYER, Scenery};
 
 /// Is how many frames after a map came its picture may still miss something.
@@ -131,6 +133,7 @@ pub(super) struct Stock<'w> {
     glasses: ResMut<'w, Assets<Glass>>,
     grounds: ResMut<'w, Assets<Painted>>,
     covers: ResMut<'w, Assets<Cover>>,
+    falls: ResMut<'w, Assets<Fall>>,
 }
 
 /// Is what a shape is covered with.
@@ -187,9 +190,15 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
     for (rank, probe) in ready.probes.iter().enumerate() {
         commands.spawn((probes::reflect(rank, probe, &images), ChildOf(root)));
     }
-    if let Some(clouds) = ready.weather.as_ref().and_then(|weather| weather.clouds) {
-        let Stock { meshes, covers, .. } = &mut stock;
-        commands.spawn(clouds::sky(&clouds, &images, meshes, covers, root));
+    if let Some(weather) = &ready.weather {
+        spawn_weather(
+            &mut commands,
+            weather,
+            &ready.heights,
+            &mut stock,
+            &images,
+            root,
+        );
     }
     *land = Land {
         next: None,
@@ -310,6 +319,32 @@ fn spawn_ground(
         )
     });
     commands.spawn_batch(tiles.collect::<Vec<_>>());
+}
+
+/// Spawns everything below `root` that the weather can show.
+fn spawn_weather(
+    commands: &mut Commands,
+    weather: &Weather,
+    heights: &Heights,
+    stock: &mut Stock,
+    pictures: &[Handle<Image>],
+    root: Entity,
+) {
+    let Stock {
+        images,
+        meshes,
+        covers,
+        falls,
+        ..
+    } = stock;
+    if let Some(clouds) = &weather.clouds {
+        commands.spawn(clouds::sky(clouds, pictures, meshes, covers, root));
+    }
+    if let Some(rain) = &weather.rain {
+        commands.spawn(rain::rain(
+            rain, heights, pictures, images, meshes, falls, root,
+        ));
+    }
 }
 
 /// Returns between which distances a copy with this scale has one of its forms.

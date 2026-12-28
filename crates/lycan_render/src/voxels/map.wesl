@@ -8,7 +8,14 @@ import lycan_render::voxels::volume::rays;
 /// Returns the final color of the map in this frame.
 fn map_color(pixel: vec2<i32>) -> vec4<f32> {
     let color = textureLoad(map, on_map(pixel), 0);
-    return vec4<f32>(graded(color.rgb, rays.film) * color.a, color.a);
+    let is_there = f32(color.a > 0.0);
+    return vec4<f32>(graded(color.rgb, rays.film) * is_there, is_there);
+}
+
+/// Returns how much of a pixel moves too fast to be blended, such as a drop of rain.
+fn haste(pixel: vec2<i32>) -> f32 {
+    let still = textureLoad(map, on_map(pixel), 0).a;
+    return select(0.0, 1.0 - still, still > 0.0);
 }
 
 /// Blends this frame of the map into the ones before.
@@ -26,5 +33,5 @@ fn blend_map(in: FullscreenVertexOutput) -> Drawn {
     }
     // What is not around any more has moved away, and would leave a trail.
     let before = clamp(textureLoad(layer, pixel, 0), least, highest);
-    return Drawn(mix(before, now, rays.share), depth_of_map(pixel));
+    return Drawn(mix(before, now, max(rays.share, haste(pixel))), depth_of_map(pixel));
 }

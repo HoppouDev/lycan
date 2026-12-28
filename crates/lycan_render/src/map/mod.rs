@@ -4,6 +4,7 @@
 
 pub(crate) mod camera;
 pub(crate) mod haze;
+mod heights;
 pub(crate) mod land;
 pub(crate) mod light;
 pub(crate) mod materials;
@@ -26,6 +27,7 @@ use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
 use self::sprites::clouds::{self, Cover};
+use self::sprites::rain::{self, Fall};
 
 /// Keeps the map apart from everything that the other cameras draw.
 const MAP_LAYER: usize = 2;
@@ -69,6 +71,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Glass>::default(),
             MaterialPlugin::<Surface>::default(),
             MaterialPlugin::<Cover>::default(),
+            MaterialPlugin::<Fall>::default(),
         ))
         .init_resource::<Land>()
         .init_resource::<Scenery>()
@@ -93,7 +96,7 @@ impl Plugin for MapPlugin {
         .add_systems(
             PostUpdate,
             (
-                (camera::aim, haze::follow, clouds::follow)
+                (camera::aim, haze::follow, clouds::follow, rain::follow)
                     .chain()
                     .in_set(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),

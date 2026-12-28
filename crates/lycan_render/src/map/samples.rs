@@ -1,9 +1,10 @@
 //! Makes up maps for tests.
 
 use bevy::prelude::*;
-use lycan_map::{Air, Clouds, Light, Weather};
+use lycan_map::{Air, Clouds, Light, Rain, Weather};
 use lycan_recording::METERS;
 
+use super::heights::Heights;
 use super::land::Land;
 use super::ready::{Ready, Shape, Standing, image};
 
@@ -106,6 +107,7 @@ impl Land {
             sky: None,
             probes: Vec::new(),
             weather: None,
+            heights: Heights::new(Vec3::splat(-400.0), Vec3::splat(400.0)),
         };
         let mut land = Land::default();
         land.show(Box::new(ready));
@@ -175,7 +177,7 @@ impl Land {
 
     /// Returns the same map below a green sky, with these weathers by their names.
     ///
-    /// Mist is everywhere, and clouds are white.
+    /// Mist is everywhere, clouds and drops are white, and rain ends in the middle of the height.
     pub fn in_air(self, kinds: &[(&str, Air)]) -> Self {
         self.with(|ready| {
             ready.sky = Some(ready.images.len());
@@ -189,7 +191,17 @@ impl Land {
                     picture: ready.images.len(),
                     middle: Vec3::ZERO,
                 });
+                weather.rain = Some(Rain {
+                    drop: ready.images.len(),
+                    splash: None,
+                    ripple: None,
+                    drips: Vec::new(),
+                });
                 ready.images.push(pixel([255; 4]));
+                let corners = [[-9e3, -9e3], [9e3, -9e3], [0.0, 9e3]];
+                ready
+                    .heights
+                    .fill(corners.map(|[x, y]| vec3(x, y, 0.0)), false);
             }
         })
     }
