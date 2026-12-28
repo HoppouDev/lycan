@@ -4,16 +4,15 @@ use bevy::asset::load_embedded_asset;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::ecs::system::SystemParam;
-use bevy::pbr::{LightMeta, ShadowSamplers, ViewLightsUniformOffset, ViewShadowBindings};
+use bevy::pbr::{LightMeta, ViewLightsUniformOffset};
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
-use bevy::render::globals::{GlobalsBuffer, GlobalsUniform};
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{
-    sampler, texture_2d_array, texture_3d, texture_cube, texture_depth_2d, texture_storage_3d,
-    uniform_buffer, uniform_buffer_sized,
+    sampler, texture_3d, texture_cube, texture_depth_2d, texture_storage_3d, uniform_buffer,
+    uniform_buffer_sized,
 };
 use bevy::render::render_resource::{
     BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
@@ -37,7 +36,7 @@ const GROUP: u32 = 8;
 /// Has the pipelines and what they need.
 #[derive(Debug, Resource)]
 pub(crate) struct Pass {
-    /// Has the camera, the sun and its shadows, with the numbers that Bevy gives them.
+    /// Has the camera and the sun, with the numbers that Bevy gives them.
     lit_layout: BindGroupLayoutDescriptor,
     fill_layout: BindGroupLayoutDescriptor,
     show_layout: BindGroupLayoutDescriptor,
@@ -58,7 +57,6 @@ pub(crate) fn prepare(
         label: Some("fill haze".into()),
         layout: vec![lit_layout.clone(), fill_layout.clone()],
         shader: load_embedded_asset!(assets, "fill.wesl"),
-        shader_defs: vec!["SHADOW_FILTER_METHOD_HARDWARE_2X2".into()],
         ..default()
     });
     let show = cache.queue_render_pipeline(RenderPipelineDescriptor {
@@ -94,9 +92,6 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
         (
             (0, uniform_buffer::<ViewUniform>(true)),
             (1, uniform_buffer_sized(true, None)),
-            (5, texture_2d_array(TextureSampleType::Depth)),
-            (6, sampler(SamplerBindingType::Comparison)),
-            (11, uniform_buffer::<GlobalsUniform>(false)),
         ),
     );
     let fill = BindGroupLayoutEntries::sequential(
@@ -151,26 +146,22 @@ pub(crate) fn fill(
         &MapView,
         &ViewUniformOffset,
         &ViewLightsUniformOffset,
-        &ViewShadowBindings,
         &DynamicUniformIndex<Haze>,
     )>,
     sources: Sources,
     lights: Res<LightMeta>,
-    samplers: Res<ShadowSamplers>,
-    clock: Res<GlobalsBuffer>,
     mut context: RenderContext,
 ) {
-    let (map, view, light, shadows, index) = view.into_inner();
+    let (map, view, light, index) = view.into_inner();
     let cache = &sources.cache;
     let (Some(pass), Some([haze, sky])) = (&sources.pass, sources.pictures(map)) else {
         return;
     };
-    let (Some(pipeline), Some(views), Some(lights), Some(hazes), Some(clock)) = (
+    let (Some(pipeline), Some(views), Some(lights), Some(hazes)) = (
         cache.get_compute_pipeline(pass.fill),
         sources.views.uniforms.binding(),
         lights.view_gpu_lights.binding(),
         sources.hazes.uniforms().binding(),
-        clock.buffer.binding(),
     ) else {
         return;
     };
@@ -178,13 +169,7 @@ pub(crate) fn fill(
     let lit = device.create_bind_group(
         "lit haze",
         &cache.get_bind_group_layout(&pass.lit_layout),
-        &BindGroupEntries::with_indices((
-            (0, views),
-            (1, lights),
-            (5, &shadows.directional_light_depth_texture_view),
-            (6, &samplers.directional_light_comparison_sampler),
-            (11, clock),
-        )),
+        &BindGroupEntries::with_indices(((0, views), (1, lights))),
     );
     let own = device.create_bind_group(
         "fill haze",

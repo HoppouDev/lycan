@@ -1,12 +1,10 @@
 //! Fills the picture of the haze.
 //!
 //! These are `cs_volumetric_fog.shader` and `fog.slangh` of the game, whose names are in the comments.
-//! The game looks at one place of each cell in a frame and blends about 20 frames.
-//! Here each frame looks at several places that never change, so that nothing flickers.
+//! Mist gets the light of the sun everywhere, because pictures of the game have no shafts of light below its trees.
 
 import bevy_pbr::render::{
     mesh_view_bindings::{lights, view},
-    shadows::fetch_directional_shadow,
     view_transformations::position_ndc_to_world,
 };
 import bevy_render::maths::PI;
@@ -26,11 +24,6 @@ const FADE: f32 = 192.0;
 /// Is how much of the light goes straight on (`g_flAnisotropy`).
 const FORWARD: f32 = 0.8;
 
-/// Is at how many places in each cell the sun is looked for.
-const PLACES: u32 = 4u;
-/// Are the steps between them across the view, which spread them evenly (`g_vJitterOffset`).
-const STEP: vec2<f32> = vec2<f32>(0.7548777, 0.5698403);
-
 /// Returns how much of the light goes on in a direction (`GetPhaseFunction`).
 fn scattered(toward_sun: f32) -> f32 {
     let square = FORWARD * FORWARD;
@@ -49,22 +42,6 @@ fn mist(place: vec3<f32>) -> f32 {
 fn sight_through(on_view: vec2<f32>) -> vec3<f32> {
     let there = position_ndc_to_world(vec3<f32>(on_view.x * 2.0 - 1.0, 1.0 - on_view.y * 2.0, 0.5));
     return (there - view.world_position) / -(view.view_from_world * vec4<f32>(there, 1.0)).z;
-}
-
-/// Returns how much of the sun gets into a cell between two distances in meters.
-fn sun_in(cell: vec3<u32>, size: vec2<f32>, begin: f32, end: f32) -> f32 {
-    var sum = 0.0;
-    for (var i = 0u; i < PLACES; i++) {
-        // Each layer looks at other places, which add up along the way.
-        let place = fract(f32(cell.z * PLACES + i) * STEP);
-        let sight = sight_through((vec2<f32>(cell.xy) + place) / size);
-        let ahead = mix(begin, end, (f32(i) + 0.5) / f32(PLACES));
-        sum += fetch_directional_shadow(
-            0u, vec4<f32>(view.world_position + sight * ahead, 1.0), vec3<f32>(0.0), -ahead, vec2<f32>(cell.xy));
-    }
-    // The game averages the square root of the light, which makes shafts narrower.
-    let share = sum / f32(PLACES);
-    return share * share;
 }
 
 /// Returns the color of the haze that hides what is far away, and how much it hides (`Calculate`).
@@ -105,8 +82,7 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
             let faded = saturate((ahead - NEAREST) / FADE);
             let amount = mist(place) * DENSITY * stretch * (ahead - before) * faded;
             if amount > 0.0 {
-                let sun = sun_in(vec3<u32>(id.xy, i), across, begin * INCH, ahead * INCH);
-                light += exp(-thickness) * haze.sun * phase * sun * amount;
+                light += exp(-thickness) * haze.sun * phase * amount;
                 thickness += amount;
             }
             before = ahead;

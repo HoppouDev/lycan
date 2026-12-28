@@ -159,7 +159,7 @@ mod tests {
             has_map: false,
             cuts_trees: false,
             weather: WeatherChoice::Fog,
-            has_mist: true,
+            has_mist: false,
             is_calm: false,
             ..Settings::default()
         };

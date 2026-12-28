@@ -93,7 +93,7 @@ fn mist_shows_the_light_of_the_sun() {
         color_at(&picture, picture.size() / 2)
     };
     // Even black shapes shine a little in the sun.
-    for (has_mist, expected) in [(false, [0, 5, 0]), (true, [0, 73, 0]), (false, [0, 5, 0])] {
+    for (has_mist, expected) in [(false, [0, 5, 0]), (true, [0, 78, 0]), (false, [0, 5, 0])] {
         let color = middle(has_mist);
         assert!(is_close(color, expected), "the shape is {color:?}");
     }
@@ -201,7 +201,7 @@ fn dew_grows_when_rain_ends() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn shafts_of_light_hold_still() {
+fn nothing_throws_a_shadow_on_mist() {
     let misty = Air {
         sun_color: Vec3::ONE,
         mist: Mist {
@@ -212,28 +212,16 @@ fn shafts_of_light_hold_still() {
         ..default()
     };
     let mut stage = below(BLACK, &[("clear", misty)]);
-    stage.world().resource_mut::<Settings>().has_mist = true;
-    // The shadow of the shape crosses the view, but the shape itself is above it.
+    // The shape keeps the sun away from a part of the view, but is above it itself.
     let eye = Transform::from_xyz(-8.0, -9.0, 10.0).looking_to(Vec3::NEG_Z, Vec3::Y);
     put_camera(stage.world(), eye);
-    run_until(&mut stage, |world| !is_drawing(world));
-    stage.world().resource_mut::<Motion>().has_focus = true;
-    for _ in 0..40 {
-        stage.update();
-    }
+    let picture = take_last_picture(&mut stage);
     // Only haze is in the middle row, and not the person.
-    let rows = [(); 4].map(|()| {
-        let picture = take_picture(&mut stage);
-        let size = picture.size();
-        let row = (0..size.x).map(|x| color_at(&picture, uvec2(x, size.y / 2)).red);
-        row.collect::<Vec<_>>()
-    });
-    let brightest = rows[0].iter().copied().fold(0.0, f32::max);
-    let darkest = rows[0].iter().copied().fold(1.0, f32::min);
-    assert!(brightest - darkest > 0.2, "{darkest} to {brightest}");
-    for next in &rows[1..] {
-        let changes = rows[0].iter().zip(next).map(|(a, b)| (a - b).abs());
-        let change = changes.fold(0.0, f32::max);
-        assert!(change < 0.01, "the haze changes by {change}");
-    }
+    let size = picture.size();
+    let at = |x| color_at(&picture, uvec2(x, size.y / 2)).red;
+    let step = size.x / 16;
+    let changes = (step..size.x).map(|x| (at(x) - at(x - step)).abs());
+    let change = changes.fold(0.0, f32::max);
+    assert!(at(size.x / 2) > 0.2, "there is no mist");
+    assert!(change < 0.04, "the mist changes by {change}");
 }
