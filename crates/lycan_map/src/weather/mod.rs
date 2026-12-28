@@ -1,0 +1,223 @@
+//! Knows the weather of a map, and when the game shows which one.
+
+mod air;
+mod clock;
+mod found;
+
+use std::f32::consts::PI;
+use std::time::Duration;
+
+use glam::Vec3;
+
+pub use self::air::{Air, Distance, Mist};
+use self::clock::Clock;
+pub(crate) use self::found::Found;
+use crate::shape::Placement;
+
+/// Is after which share of a change it starts to rain.
+const RAIN_DELAY: f32 = 0.7;
+/// Is how many seconds it takes until all rain falls.
+const RAIN_START: f32 = 20.0;
+/// Is how much longer than a change it takes until no rain falls.
+const RAIN_END: f32 = 1.1;
+
+/// Has all weathers of a map. The first one is there when nothing else is known.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Weather<T = usize> {
+    kinds: Vec<Preset>,
+    clock: Clock,
+    /// Is how many seconds a change takes.
+    change_time: f32,
+    /// Are the lowest and the highest corner of the haze that shows the rays of the sun.
+    pub mist: Option<[Vec3; 2]>,
+    /// Is how blurred the sky is in the haze where that starts, and where it hides everything.
+    pub blur: Option<[f32; 2]>,
+    /// Are the clouds, if the map can have any.
+    pub clouds: Option<Clouds<T>>,
+    /// Is the rain, if the map can have any.
+    pub rain: Option<Rain<T>>,
+    /// Are drops that grow on the map after rain, with their full size.
+    pub dew: Vec<Placement>,
+}
+
+/// Is a weather with its name.
+#[derive(Clone, Debug, PartialEq)]
+struct Preset {
+    name: String,
+    air: Air,
+}
+
+/// Has the picture and the place of clouds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clouds<T = usize> {
+    /// Is the number of their texture.
+    pub picture: T,
+    /// Is what they are spread around.
+    pub middle: Vec3,
+}
+
+/// Has the pictures of rain, and where it drips.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rain<T = usize> {
+    /// Is the number of the texture of a drop.
+    pub drop: T,
+    /// Is the texture of what a drop leaves where it ends, with 6 x 6 pictures in it.
+    pub splash: Option<T>,
+    /// Is the texture of rings on the water.
+    pub ripple: Option<T>,
+    /// Are places from which more drops fall.
+    pub drips: Vec<Vec3>,
+}
+
+/// Says which weather there is, and which one it comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    /// Is the number of the weather before.
+    pub from: usize,
+    /// Is the number of the current weather.
+    pub to: usize,
+    /// Is for how long it is the current one.
+    pub since: Duration,
+}
+
+impl<T> Weather<T> {
+    /// Returns the number of the weather with this name.
+    pub fn find(&self, name: &str) -> Option<usize> {
+        self.kinds.iter().position(|kind| kind.name == name)
+    }
+
+    /// Returns the weather that the game has at a time, from the time since 1970.
+    pub fn at(&self, since_epoch: Duration) -> Change {
+        let (from, to, since) = self.clock.at(since_epoch);
+        Change { from, to, since }
+    }
+
+    /// Returns what one sees of a weather. Numbers that no weather has stand for the first one.
+    pub fn air(&self, change: &Change) -> Air {
+        let [before, now] = [change.from, change.to].map(|kind| self.kind(kind));
+        let since = change.since.as_secs_f32();
+        let share = eased(since / self.change_time, 0.0);
+        let share_of_rain = if now.rain > 0.0 {
+            (since - self.change_time * RAIN_DELAY) / RAIN_START
+        } else {
+            since / (self.change_time * RAIN_END)
+        };
+        let rain = before.rain + (now.rain - before.rain) * eased(share_of_rain, PI);
+        Air {
+            rain,
+            ..before.blend(&now, share)
+        }
+    }
+
+    /// Returns for how long dew has been growing, which starts when rain ends.
+    pub fn dew_age(&self, change: &Change) -> Option<Duration> {
+        let has_rained = self.kind(change.from).rain > 0.0 && self.kind(change.to).rain <= 0.0;
+        has_rained.then_some(change.since)
+    }
+
+    /// Returns the values of a weather that has been there for a while.
+    fn kind(&self, number: usize) -> Air {
+        let kind = self.kinds.get(number).or(self.kinds.first());
+        kind.map_or_else(Air::default, |kind| kind.air)
+    }
+
+    /// Gives the textures other numbers, and leaves out what lacks its texture.
+    pub(crate) fn with<U>(self, mut find: impl FnMut(&T) -> Option<U>) -> Weather<U> {
+        let clouds = self.clouds.and_then(|clouds| {
+            Some(Clouds {
+                picture: find(&clouds.picture)?,
+                middle: clouds.middle,
+            })
+        });
+        let rain = self.rain.and_then(|rain| {
+            Some(Rain {
+                drop: find(&rain.drop)?,
+                splash: rain.splash.as_ref().and_then(&mut find),
+                ripple: rain.ripple.as_ref().and_then(&mut find),
+                drips: rain.drips,
+            })
+        });
+        Weather {
+            kinds: self.kinds,
+            clock: self.clock,
+            change_time: self.change_time,
+            mist: self.mist,
+            blur: self.blur,
+            clouds,
+            rain,
+            dew: self.dew,
+        }
+    }
+}
+
+/// Follows the curves with which the game changes the weather, from 0 to 1.
+///
+/// They start flat and end with this slope.
+fn eased(share: f32, slope: f32) -> f32 {
+    let share = share.clamp(0.0, 1.0);
+    let value = share * share * (share * (slope - 2.0) + 3.0 - slope);
+    value.clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn weather() -> Weather {
+        let kind = |name: &str, clouds, rain| Preset {
+            name: name.to_owned(),
+            air: Air {
+                clouds,
+                rain,
+                ..Air::default()
+            },
+        };
+        Weather {
+            kinds: vec![kind("clear", 0.0, 0.0), kind("rain", 50.0, 500.0)],
+            clock: Clock::new(10.0, vec![1.0, 1.0]).unwrap(),
+            change_time: 5.0,
+            mist: None,
+            blur: None,
+            clouds: None,
+            rain: None,
+            dew: Vec::new(),
+        }
+    }
+
+    fn change(from: usize, to: usize, seconds: f32) -> Change {
+        let since = Duration::from_secs_f32(seconds);
+        Change { from, to, since }
+    }
+
+    #[test]
+    fn rain_starts_later_than_clouds() {
+        let weather = weather();
+        let air = |seconds| weather.air(&change(0, 1, seconds));
+        assert_eq!((air(0.0).clouds, air(0.0).rain), (0.0, 0.0));
+        assert_eq!((air(2.5).clouds, air(2.5).rain), (25.0, 0.0));
+        // Half of the time is a share of 3/8 minus the slope through 8.
+        let half = 500.0 * (0.5 - PI / 8.0);
+        assert!((air(13.5).rain - half).abs() < 0.01, "{}", air(13.5).rain);
+        assert_eq!((air(60.0).clouds, air(60.0).rain), (50.0, 500.0));
+    }
+
+    #[test]
+    fn rain_ends_and_leaves_dew() {
+        let weather = weather();
+        assert_eq!(weather.air(&change(1, 0, 5.5)).rain, 0.0);
+        assert!(weather.air(&change(1, 0, 5.0)).rain > 0.0);
+        let age = weather.dew_age(&change(1, 0, 5.0));
+        assert_eq!(age, Some(Duration::from_secs(5)));
+        assert_eq!(weather.dew_age(&change(0, 1, 5.0)), None);
+        assert_eq!(weather.dew_age(&change(1, 1, 5.0)), None);
+    }
+
+    #[test]
+    fn unknown_numbers_stand_for_the_first_weather() {
+        let weather = weather();
+        assert_eq!(weather.find("rain"), Some(1));
+        assert_eq!(weather.find("snow"), None);
+        let air = weather.air(&change(9, 9, 60.0));
+        assert_eq!(air, weather.air(&Change::default()));
+    }
+}

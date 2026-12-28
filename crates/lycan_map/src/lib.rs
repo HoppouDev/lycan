@@ -23,6 +23,7 @@ mod resource;
 mod scene;
 mod shape;
 mod texture;
+mod weather;
 
 pub use crate::cut::Area;
 pub use crate::error::Error;
@@ -36,3 +37,4 @@ pub use crate::mesh::{Corners, Mesh};
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};
+pub use crate::weather::{Air, Change, Clouds, Distance, Mist, Rain, Weather};

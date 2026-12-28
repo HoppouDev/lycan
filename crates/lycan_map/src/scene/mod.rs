@@ -14,6 +14,7 @@ use crate::json::{list, numbers};
 use crate::light::Light;
 use crate::probe::Probe;
 use crate::resource::Resource;
+use crate::weather::Found;
 
 /// Is how many objects before another one are compared with it, because twins share a parent.
 const MOST_TWINS: usize = 8;
@@ -31,6 +32,8 @@ pub(crate) struct Object {
 #[derive(Debug, Default)]
 pub(crate) struct Scene {
     pub(crate) objects: Vec<Object>,
+    /// Are drops of water, which only show up after rain.
+    pub(crate) dew: Vec<Object>,
     /// Is the file of the ground, and where its corner is.
     pub(crate) ground: Option<(String, Affine3A)>,
     /// Are the corners of the area where one can walk.
@@ -40,6 +43,8 @@ pub(crate) struct Scene {
     pub(crate) sky: Option<String>,
     /// Are all probes with their priorities.
     pub(crate) probes: Vec<(i64, Probe<String>)>,
+    /// Has the parts of the weather.
+    pub(crate) weather: Found,
 }
 
 impl Scene {

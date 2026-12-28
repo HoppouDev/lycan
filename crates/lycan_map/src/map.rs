@@ -20,6 +20,7 @@ use crate::resource::Resource;
 use crate::scene::{Object, Scene};
 use crate::shape::{Placement, Shape};
 use crate::texture::{Content, Layout, Texture};
+use crate::weather::Weather;
 
 /// Is how many inches are left over the highest ground, which is enough for a person with a name.
 const HEADROOM: f32 = 140.0;
@@ -47,6 +48,8 @@ pub struct Map {
     pub sky: Option<usize>,
     /// Are the pictures that surfaces reflect, from the front to the back.
     pub probes: Vec<Probe>,
+    /// Is the weather, if the map has any.
+    pub weather: Option<Weather>,
     /// Says what is left out because it is broken or missing.
     pub problems: Vec<String>,
 }
@@ -86,9 +89,14 @@ impl Map {
         }
         map.area = area(scene.bounds, map.ground.as_ref());
         let parts = map.read_models(folders, &scene.objects, &mut names);
+        let weather = map.check("weather", scene.weather.read(folders)).flatten();
+        map.weather =
+            weather.map(|weather| weather.with(|name| Some(names.texture(name, Content::Colors))));
+        let dew = map.read_models(folders, &scene.dew, &mut names);
         let (materials, textures) = names.into_parts();
         map.materials = materials;
         map.arrange(parts);
+        map.add_dew(dew);
         map.read_textures(folders, &textures);
         Ok(map)
     }
@@ -149,6 +157,31 @@ impl Map {
         }
     }
 
+    /// Adds drops, which stay whole because they grow around their places.
+    fn add_dew(&mut self, parts: Vec<Part>) {
+        let Some(weather) = &mut self.weather else {
+            return;
+        };
+        for part in parts {
+            let shape = self.shapes.len();
+            weather.dew.extend(part.places.iter().map(|place| {
+                let (scale, turn, place) = place.to_scale_rotation_translation();
+                Placement {
+                    shape,
+                    place,
+                    turn,
+                    scale,
+                    is_outside: false,
+                }
+            }));
+            self.shapes.push(Shape {
+                mesh: part.mesh,
+                material: part.material,
+                far: Vec::new(),
+            });
+        }
+    }
+
     fn add(&mut self, group: Group, material: usize) {
         self.placements.extend(group.placements(self.shapes.len()));
         let mesh = group.mesh;
@@ -198,6 +231,8 @@ impl Map {
         for material in &mut self.materials {
             *material = material.with(&mut |texture, _| numbers[*texture]);
         }
+        let weather = self.weather.take();
+        self.weather = weather.map(|weather| weather.with(|texture| numbers[*texture]));
         // The ground names its layers by their order, so it needs all of them.
         let ground = self.ground.take();
         self.ground = ground.and_then(|ground| ground.with(&mut |texture, _| numbers[*texture]));

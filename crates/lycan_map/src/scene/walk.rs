@@ -21,10 +21,19 @@ const SHOWN: [&str; 3] = [
 ];
 /// Are in the names of models that are no part of the map.
 ///
-/// These are helpers of the editor, animals and drops of water.
+/// These are helpers of the editor, animals and effects.
 const HIDDEN: [&str; 3] = ["models/dev/", "/animals/", "models/fx/"];
+/// Starts the names of effects that are drops of water.
+const DEW: &str = "models/fx/dew_";
 /// Is how deep prefabs can be in each other, which ends those that contain themselves.
 const DEEPEST: usize = 16;
+
+/// Is the object that others are in.
+#[derive(Clone, Copy)]
+struct Parent<'a> {
+    id: &'a str,
+    place: Affine3A,
+}
 
 /// Goes through all objects of a scene.
 pub(super) struct Walk<'a> {
@@ -51,15 +60,21 @@ impl<'a> Walk<'a> {
 
     /// Adds these objects and everything in them.
     pub(super) fn visit_all(&mut self, objects: &[Value]) {
+        let scene = Parent {
+            id: "",
+            place: Affine3A::IDENTITY,
+        };
         for object in objects {
-            self.visit(object, Affine3A::IDENTITY, DEEPEST);
+            self.visit(object, scene, DEEPEST);
         }
     }
 
-    fn visit(&mut self, object: &Value, parent: Affine3A, depth: usize) {
+    fn visit(&mut self, object: &Value, parent: Parent, depth: usize) {
         let Some(depth) = depth.checked_sub(1) else {
             return;
         };
+        // An instance has an id of its own, and not the one that its prefab names.
+        let id = object["__guid"].as_str().unwrap_or_default();
         let instance;
         let object = match path(&object["__Prefab"]) {
             None => object,
@@ -75,14 +90,17 @@ impl<'a> Walk<'a> {
         if object["Enabled"] == false {
             return;
         }
-        let place = parent * transform(object);
+        let place = parent.place * transform(object);
         for component in list(&object["Components"]) {
             self.add(component, place);
+            if component["__enabled"] != false {
+                self.scene.weather.add(component, place, id, parent.id);
+            }
         }
         // Children of a prefab can be prefabs too, but plain ones never end up in themselves.
         for child in list(&object["Children"]) {
             let depth = depth + usize::from(child["__Prefab"].is_null());
-            self.visit(child, place, depth);
+            self.visit(child, Parent { id, place }, depth);
         }
     }
 
@@ -124,9 +142,14 @@ impl<'a> Walk<'a> {
         let Some(model) = path(&component["Model"]).filter(|_| SHOWN.contains(&kind)) else {
             return;
         };
-        let is_hidden = HIDDEN.iter().any(|part| model.contains(part));
+        let is_dew = model.starts_with(DEW);
+        let is_hidden = !is_dew && HIDDEN.iter().any(|part| model.contains(part));
         if !is_hidden && component["RenderType"] != "ShadowsOnly" {
-            self.scene.objects.push(Object {
+            let objects = match is_dew {
+                true => &mut self.scene.dew,
+                false => &mut self.scene.objects,
+            };
+            objects.push(Object {
                 model: model.to_owned(),
                 material: path(&component["MaterialOverride"]).map(str::to_owned),
                 place,

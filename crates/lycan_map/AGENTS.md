@@ -18,6 +18,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `material/` | Reads how surfaces look, with a file for each shader of the game that needs values |
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
 | `probe.rs` | Reads the pictures that surfaces reflect, and which of them are in front |
+| `weather/` | Reads the weather of a map with everything that shows it, and picks it by the clock like the game |
 | `ground/` | Reads the painted ground, and gives it fewer triangles |
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
@@ -39,3 +40,5 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.
+  `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.
+- The rule in `weather/clock.rs` has to stay exactly like in the game, with all its overflows, or the weather is another one.
