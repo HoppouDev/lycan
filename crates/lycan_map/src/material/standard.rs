@@ -14,7 +14,6 @@ pub(super) fn read(settings: &Settings, material: Material<String>) -> Material<
     Material {
         color: color.extend(1.0).to_array(),
         texture: settings.texture("g_tColor"),
-        is_shiny: settings.is_on("F_SPECULAR"),
         cutout: has_holes.then(|| settings.float_or("g_flAlphaTestReference", CUTOUT)),
         metalness: settings.float_or("g_flMetalness", 0.0),
         bumps: settings.texture("g_tNormal").map(|texture| Bumps {
@@ -23,6 +22,7 @@ pub(super) fn read(settings: &Settings, material: Material<String>) -> Material<
         }),
         shade: settings.texture("g_tAmbientOcclusion"),
         sun_shade: settings.float_or("g_flAmbientOcclusionDirectDiffuse", 0.0),
+        shine_shade: settings.float_or("g_flAmbientOcclusionDirectSpecular", 0.0),
         ..material
     }
 }

@@ -198,17 +198,18 @@ mod tests {
     }
 
     #[test]
-    fn only_materials_with_the_switch_for_it_shine() {
-        let [dull, shiny] = [0, 1].map(|on| {
+    fn only_the_standard_shader_lets_the_sun_shine_in_dark_corners() {
+        let [standard, clamped] = ["standard", "lit_clamped"].map(|shader| {
             let settings = json!({
-                "m_shaderName": "shaders/standard.shader",
-                "m_intParams": [{ "m_name": "F_SPECULAR", "m_nValue": on }],
+                "m_shaderName": format!("shaders/{shader}.shader"),
                 "m_textureParams": [{ "m_name": "g_tNormal", "m_pValue": "a.vtex" }],
             });
-            read(&format!("shine-{on}"), &settings).unwrap().material
+            read(&format!("corners-{shader}"), &settings)
+                .unwrap()
+                .material
         });
-        assert!(!dull.is_shiny && shiny.is_shiny);
-        let bumps = dull.bumps.unwrap();
+        assert_eq!([standard.shine_shade, clamped.shine_shade], [0.0, 1.0]);
+        let bumps = standard.bumps.unwrap();
         assert_eq!((bumps.texture.as_str(), bumps.power), ("a.vtex", 1.0));
     }
 

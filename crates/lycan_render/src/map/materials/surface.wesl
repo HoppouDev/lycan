@@ -29,11 +29,11 @@ import lycan_render::map::materials::units::INCH;
 struct Look {
     color: vec4<f32>,
     least: f32,
-    shine: f32,
     roughness: f32,
     metalness: f32,
     roughness_power: f32,
     sun_shade: f32,
+    shine_shade: f32,
     brightest: f32,
     second: vec3<f32>,
     second_power: f32,
@@ -366,7 +366,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var surface = rough(in.world_position, in.position.xy, normal, paint.rgb * look.color.rgb);
     surface.roughness = look.roughness;
     surface.metalness = look.metalness;
-    surface.shine = look.shine;
+    surface.sun_shade = look.sun_shade;
+    surface.shine_shade = look.shine_shade;
     surface.brightest = look.brightest;
     @if(FUZZ) {
         // The game does not light moss at all.
@@ -391,9 +392,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         surface.roughness = pow(bump.b, look.roughness_power);
         surface.normal = bent(unfolded(bump.rg), normal, in.world_position.xyz, in.uv);
     }
-    @if(!BANK && !PLANT && !FUR) {
-        surface.shade = read(own.shade, in.uv).r;
-        surface.sun_shade = mix(1.0, surface.shade, look.sun_shade);
-    }
+    @if(!BANK && !PLANT && !FUR)
+    surface.shade = read(own.shade, in.uv).r;
     return FragmentOutput(vec4<f32>(lit(surface), look.color.a));
 }

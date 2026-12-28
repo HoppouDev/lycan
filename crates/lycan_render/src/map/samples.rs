@@ -15,12 +15,12 @@ fn surface() -> lycan_map::Material {
         cutout: None,
         is_two_sided: false,
         casts_shadow: true,
-        is_shiny: false,
         roughness: 1.0,
         metalness: 0.0,
         bumps: None,
         shade: None,
         sun_shade: 0.0,
+        shine_shade: 1.0,
         brightest: None,
         kind: lycan_map::Kind::Plain,
     }

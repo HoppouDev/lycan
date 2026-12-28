@@ -37,8 +37,6 @@ pub struct Material<T = usize> {
     pub is_two_sided: bool,
     /// Says whether it keeps the sun from what is behind it.
     pub casts_shadow: bool,
-    /// Says whether it reflects light, and does not only have a color.
-    pub is_shiny: bool,
     /// Is how much it blurs what it reflects from 0 to 1, if no bumps say it.
     pub roughness: f32,
     /// Is how much it reflects like metal from 0 to 1.
@@ -49,6 +47,8 @@ pub struct Material<T = usize> {
     pub shade: Option<T>,
     /// Is how much dark corners also keep the light of the sun away, from 0 to 1.
     pub sun_shade: f32,
+    /// Is the same for the sun that it reflects.
+    pub shine_shade: f32,
     /// Is the brightest it can look, if it has a limit.
     pub brightest: Option<f32>,
     /// Says what else the game does with it.
@@ -91,12 +91,12 @@ impl Default for Material<String> {
             cutout: None,
             is_two_sided: false,
             casts_shadow: true,
-            is_shiny: true,
             roughness: 1.0,
             metalness: 0.0,
             bumps: None,
             shade: None,
             sun_shade: 0.0,
+            shine_shade: 1.0,
             brightest: None,
             kind: Kind::Plain,
         }
@@ -115,7 +115,6 @@ impl<T> Material<T> {
             cutout: self.cutout,
             is_two_sided: self.is_two_sided,
             casts_shadow: self.casts_shadow,
-            is_shiny: self.is_shiny,
             roughness: self.roughness,
             metalness: self.metalness,
             bumps: self.bumps.as_ref().and_then(|bumps| {
@@ -129,6 +128,7 @@ impl<T> Material<T> {
                 .as_ref()
                 .and_then(|name| find(name, Content::Numbers)),
             sun_shade: self.sun_shade,
+            shine_shade: self.shine_shade,
             brightest: self.brightest,
             kind: self.kind.with(find).unwrap_or(Kind::Plain),
         }

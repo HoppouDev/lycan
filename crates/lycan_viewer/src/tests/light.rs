@@ -77,7 +77,7 @@ fn the_map_has_the_colors_of_the_game() {
         saturation: 1.04,
     };
     let dirt = [0.217_09, 0.109_49, 0.033_42];
-    let [sunny, shady] = [[183, 123, 53], [131, 72, 19]];
+    let [sunny, shady] = [[183, 127, 63], [131, 72, 19]];
     let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
     // This is beside the camera, and between the ground and the sun.
     let cloud = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), false);

@@ -64,14 +64,14 @@ struct Look {
     color: Vec4,
     /// Is how much a pixel of the texture has to cover to be seen at all.
     least: f32,
-    /// Is 1 for a surface that reflects light, and else 0.
-    shine: f32,
     roughness: f32,
     metalness: f32,
     /// Is the power by which the roughness in the texture with bumps is raised.
     roughness_power: f32,
     /// Is how much dark corners keep the light of the sun away.
     sun_shade: f32,
+    /// Is the same for the sun that the surface reflects.
+    shine_shade: f32,
     brightest: f32,
     /// Is the color at the bottom of a plant, or at the edge of fur.
     second: Vec3,
@@ -129,11 +129,11 @@ impl Surface {
             look: Look {
                 color: Vec4::from_array(material.color),
                 least: material.cutout.unwrap_or(0.0),
-                shine: f32::from(material.is_shiny),
                 roughness: material.roughness,
                 metalness: material.metalness,
                 roughness_power: bumps.map_or(1.0, |bumps| bumps.power),
                 sun_shade: material.sun_shade,
+                shine_shade: material.shine_shade,
                 brightest: material.brightest.unwrap_or(ANY_BRIGHTNESS),
                 ..default()
             },
