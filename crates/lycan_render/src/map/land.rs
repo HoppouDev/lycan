@@ -19,6 +19,7 @@ use super::materials::surface::Surface;
 use super::materials::water::Water;
 use super::probes;
 use super::ready::{Ground, Ready, Shape, Standing};
+use super::sprites::clouds::{self, Cover};
 use super::{MAP_LAYER, Scenery};
 
 /// Is how many frames after a map came its picture may still miss something.
@@ -129,6 +130,7 @@ pub(super) struct Stock<'w> {
     waters: ResMut<'w, Assets<Water>>,
     glasses: ResMut<'w, Assets<Glass>>,
     grounds: ResMut<'w, Assets<Painted>>,
+    covers: ResMut<'w, Assets<Cover>>,
 }
 
 /// Is what a shape is covered with.
@@ -184,6 +186,10 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
     }
     for (rank, probe) in ready.probes.iter().enumerate() {
         commands.spawn((probes::reflect(rank, probe, &images), ChildOf(root)));
+    }
+    if let Some(clouds) = ready.weather.as_ref().and_then(|weather| weather.clouds) {
+        let Stock { meshes, covers, .. } = &mut stock;
+        commands.spawn(clouds::sky(&clouds, &images, meshes, covers, root));
     }
     *land = Land {
         next: None,

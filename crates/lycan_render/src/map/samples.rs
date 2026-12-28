@@ -1,7 +1,7 @@
 //! Makes up maps for tests.
 
 use bevy::prelude::*;
-use lycan_map::{Air, Light, Weather};
+use lycan_map::{Air, Clouds, Light, Weather};
 use lycan_recording::METERS;
 
 use super::land::Land;
@@ -173,7 +173,9 @@ impl Land {
         })
     }
 
-    /// Returns the same map below a green sky, with these weathers by their names and mist everywhere.
+    /// Returns the same map below a green sky, with these weathers by their names.
+    ///
+    /// Mist is everywhere, and clouds are white.
     pub fn in_air(self, kinds: &[(&str, Air)]) -> Self {
         self.with(|ready| {
             ready.sky = Some(ready.images.len());
@@ -183,6 +185,11 @@ impl Land {
             if let Some(weather) = &mut ready.weather {
                 weather.mist = Some([Vec3::splat(-1e6), Vec3::splat(1e6)]);
                 weather.blur = Some([0.0; 2]);
+                weather.clouds = Some(Clouds {
+                    picture: ready.images.len(),
+                    middle: Vec3::ZERO,
+                });
+                ready.images.push(pixel([255; 4]));
             }
         })
     }

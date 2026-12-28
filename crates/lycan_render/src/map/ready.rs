@@ -81,6 +81,11 @@ impl Ready {
         });
         // The lowest place becomes the one farthest to the south.
         let [low, high] = [map.area.low, map.area.high];
+        let mut images: Vec<_> = map.textures.into_iter().map(image).collect();
+        // The game shows each pixel of a cloud as it is.
+        if let Some(clouds) = map.weather.as_ref().and_then(|weather| weather.clouds) {
+            images[clouds.picture].sampler = ImageSampler::nearest();
+        }
         Ready {
             materials: map.materials,
             copies: copies.collect(),
@@ -90,7 +95,7 @@ impl Ready {
             sky: map.sky,
             probes: map.probes,
             weather: map.weather,
-            images: map.textures.into_iter().map(image).collect(),
+            images,
             shapes: map
                 .shapes
                 .into_iter()

@@ -12,6 +12,7 @@ pub(crate) mod ready;
 #[cfg(any(test, feature = "samples"))]
 mod samples;
 pub(crate) mod shadows;
+pub(crate) mod sprites;
 
 use bevy::camera::CameraUpdateSystems;
 use bevy::camera::visibility::VisibilitySystems;
@@ -24,6 +25,7 @@ use self::materials::glass::Glass;
 use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
+use self::sprites::clouds::{self, Cover};
 
 /// Keeps the map apart from everything that the other cameras draw.
 const MAP_LAYER: usize = 2;
@@ -66,6 +68,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Water>::default(),
             MaterialPlugin::<Glass>::default(),
             MaterialPlugin::<Surface>::default(),
+            MaterialPlugin::<Cover>::default(),
         ))
         .init_resource::<Land>()
         .init_resource::<Scenery>()
@@ -90,7 +93,9 @@ impl Plugin for MapPlugin {
         .add_systems(
             PostUpdate,
             (
-                (camera::aim, haze::follow).chain().in_set(MapSystems::Aim),
+                (camera::aim, haze::follow, clouds::follow)
+                    .chain()
+                    .in_set(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
                 light::shine.before(TransformSystems::Propagate),
             ),

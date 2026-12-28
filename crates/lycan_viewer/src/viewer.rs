@@ -83,7 +83,11 @@ impl Plugin for ViewerPlugin {
                     (opening::open, opening::receive).chain(),
                     picture::finish,
                     // Everything in a picture stands still until all of its frames are averaged.
-                    (playback::play, people::crowd::look, weather::follow)
+                    (
+                        playback::play,
+                        people::crowd::look,
+                        weather::follow.after(MapSystems::Place),
+                    )
                         .chain()
                         .run_if(not(any_with_component::<Painter>)),
                     figures::watch::watch,

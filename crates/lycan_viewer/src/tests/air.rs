@@ -106,3 +106,25 @@ fn another_weather_changes_the_light_without_the_focus() {
     let after = middle(&mut stage);
     assert!(after.green > after.red + 0.2, "the shape is {after:?}");
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn clouds_hide_the_sky_but_never_the_map() {
+    let air = Air {
+        clouds: 50.0,
+        cloud_colors: [Vec3::X; 2],
+        ..default()
+    };
+    let mut stage = below(BLACK, &[("clear", air)]);
+    let mut middle = |eye: Transform| {
+        put_camera(stage.world(), eye);
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let eye = Transform::from_xyz(0.0, 6.0, 0.0);
+    let sky = middle(eye.looking_to(Vec3::Y, Vec3::NEG_Z));
+    assert!(sky.red > 0.5, "the sky is {sky:?}");
+    let eye = Transform::from_xyz(0.0, 1500.0, 0.0);
+    let map = middle(eye.looking_to(Vec3::NEG_Y, Vec3::NEG_Z));
+    assert!(map.red < 0.1, "the map is {map:?}");
+}

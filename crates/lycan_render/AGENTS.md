@@ -55,8 +55,12 @@ Light, haze and everything else calculate what they need from both with `Weather
 `haze/` fills a picture of the air between the camera and everything else, with the light that haze adds and how much it hides.
 It reaches as far as in the game, and a few layers behind that have the haze that hides what is far away.
 `show.wesl` puts it over everything solid, and the sky behind that, but not behind a map that is cut open.
-Whatever is drawn later, such as water and glass, has to read the picture itself with `haze.wesl`.
+Whatever is drawn later, such as water, glass and sprites, has to read the picture itself with `haze.wesl`.
 The view from above has no haze, because nothing is farther away there.
+
+Sprites are what the game shows as particles, and a map has a single mesh of squares for each sort.
+Their shaders find out where each square is, so the mesh and its place never change.
+Only the material of the clouds changes, whenever one of them ends.
 
 ## Materials
 
@@ -82,6 +86,7 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
+| `map/sprites/` | Shows clouds |
 | `map/materials/` | Has the materials of the map and their shaders |
 | `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |
 | `colors.rs` | Has the colors |
