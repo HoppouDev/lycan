@@ -88,12 +88,35 @@ pub enum Channel {
     RankUp = 26,
     /// Is a photo that somebody else took, with how many milliseconds before the capture this was.
     PhotoTaken = 27,
+    /// Has what somebody does until they end it, with up to three at once and the lowest number first.
+    ///
+    /// This is 3 for clapping, 4 for sitting, 5 for scaring others, 6 for being afraid, and 13 for offering a hand.
+    Emote = 28,
+    /// Is a gesture, with 2 for a wave, 7 for a nod, and 8 for shaking the head.
+    ///
+    /// The same one twice in a row only counts once, because the game does not tell them apart.
+    Gesture = 29,
+    /// Has 1 for holding a hand with the left one or 2 with the right one, and then whose it is as a line in `players.txt`.
+    HeldHand = 30,
+    /// Has 1 for taking photos in first person, and 2 for taking selfies.
+    PhotoMode = 31,
+    /// Has where somebody in photo mode aims, and how far they zoomed in.
+    ///
+    /// First comes how far down and then how far left of the body this is, both in whole degrees.
+    /// In a selfie this is how the arm holds the camera, which always looks at the head.
+    /// Then comes the zoom in percent, with a view of 140 degrees at 0 and one of 5 degrees at 100.
+    PhotoAim = 32,
+    /// Has 1 for being heard in the voice chat, until half a second after the last sound.
+    Speaking = 33,
+    /// Is a message in the chat, as a text.
+    Chat = 34,
 }
 
 impl Channel {
     /// Returns whether a change tells that something happened, rather than how it is from now on.
     pub fn is_event(self) -> bool {
-        matches!(self, Channel::Note | Channel::RankUp | Channel::PhotoTaken)
+        use Channel::{Chat, Gesture, Note, PhotoTaken, RankUp};
+        matches!(self, Note | RankUp | PhotoTaken | Gesture | Chat)
     }
 }
 

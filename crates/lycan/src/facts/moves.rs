@@ -3,7 +3,7 @@
 use lycan_recording::change::Channel;
 use mat::{Addr, Memory, Ptr64};
 
-use super::{Facts, Look, Word, stored};
+use super::{Facts, Look, Word, percent, stored};
 use crate::error::Result;
 use crate::game::text;
 use crate::objects::Object;
@@ -97,13 +97,11 @@ fn ride(look: &Look, moves: &Object) -> Result<[Word; 2]> {
             animals.push((kind, animal.get("GameObject")?));
         }
     }
-    let mut at = first;
-    while !at.is_null() {
+    for at in look.above(first)? {
         if let Some((kind, animal)) = animals.iter().find(|(_, animal)| *animal == at) {
             let name = things::name(look.sbox, kind, *animal)?;
             return Ok([mode.into(), name.into()]);
         }
-        at = look.sbox.read::<GameObject>(at)?.parent;
     }
     let first: GameObject = look.sbox.read(first)?;
     let name = text(look.sbox, first.name.into())?;
@@ -114,11 +112,6 @@ fn ride(look: &Look, moves: &Object) -> Result<[Word; 2]> {
 fn direction(x: f32, y: f32) -> i32 {
     let degrees = ((y.atan2(x).to_degrees() / STEP).round() * STEP) as i32;
     if degrees == -180 { 180 } else { degrees }
-}
-
-/// Returns a part of a whole in percent.
-fn percent(part: f32) -> i32 {
-    (part * 100.0).round() as i32
 }
 
 #[cfg(test)]

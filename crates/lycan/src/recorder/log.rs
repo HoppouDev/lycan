@@ -58,6 +58,7 @@ impl<W: Write> Log<W> {
                 *number = match word {
                     Word::Number(number) => *number,
                     Word::Text(text) => self.texts.id(text)? as u32,
+                    Word::Player(index) => players[*index].index() as u32,
                 };
             }
             let is_new = fact.channel.is_event()

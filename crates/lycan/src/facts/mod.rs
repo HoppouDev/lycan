@@ -6,18 +6,22 @@ mod calls;
 mod fishing;
 mod moves;
 mod server;
+mod social;
 mod stored;
+mod talk;
 
 use lycan_recording::change::Channel;
-use mat::{Addr, Process, Ptr64};
+use mat::{Addr, Memory, Process, Ptr64};
 
 use self::calls::Calls;
+use self::talk::Talk;
 use crate::error::{Error, Result};
 use crate::game::{entries, find, text};
 use crate::objects::{Object, Objects};
 use crate::players::{Index, Sample};
 use crate::server::owners;
 use crate::session::INTERVAL;
+use crate::types::game_object::GameObject;
 use crate::types::guid::Guid;
 use crate::types::mirror::Mirror;
 
@@ -27,9 +31,11 @@ use crate::types::mirror::Mirror;
 const FAILURES: u32 = 20;
 /// Counts the looks in a second, which is often enough for what rarely changes.
 const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
+/// Limits how far up a scene is followed, because garbage could lead around in a circle.
+const HIGHEST: usize = 64;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 5] = [
+const GROUPS: [Group; 8] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -54,6 +60,21 @@ const GROUPS: [Group; 5] = [
         name: "bait and skins",
         every: SECOND,
         read: fishing::gear,
+    },
+    Group {
+        name: "held hands and photo mode",
+        every: 1,
+        read: social::read,
+    },
+    Group {
+        name: "emotes",
+        every: 1,
+        read: social::emotes,
+    },
+    Group {
+        name: "voices",
+        every: 1,
+        read: social::voices,
     },
 ];
 
@@ -125,6 +146,27 @@ impl Look<'_> {
         Ok(owners.iter().position(|owner| *owner == connection))
     }
 
+    /// Returns an object of the scene and everything above it, up to the scene itself.
+    fn above(&self, object: Ptr64<GameObject>) -> Result<Vec<Ptr64<GameObject>>> {
+        let mut found = Vec::new();
+        let mut at = object;
+        while !at.is_null() && found.len() < HIGHEST {
+            found.push(at);
+            at = self.sbox.read::<GameObject>(at)?.parent;
+        }
+        Ok(found)
+    }
+
+    /// Returns the player that a component is a part of.
+    fn player_of(&self, component: &Object) -> Result<Option<usize>> {
+        let above = self.above(component.get("GameObject")?)?;
+        let is_part = |sample: &Sample| {
+            let object = sample.mouse.as_ref().map(|mouse| mouse.get("GameObject"));
+            object.is_some_and(|object| object.is_ok_and(|object| above.contains(&object)))
+        };
+        Ok(self.samples.iter().position(is_part))
+    }
+
     /// Returns whether this is Mouse Fishing, which most groups need.
     fn is_mouse(&self) -> bool {
         self.samples.iter().any(|sample| sample.mouse.is_some())
@@ -164,6 +206,8 @@ pub(crate) struct Fact {
 pub(crate) enum Word {
     Number(u32),
     Text(String),
+    /// Is the place of a player in the samples.
+    Player(usize),
 }
 
 impl Facts {
@@ -208,6 +252,11 @@ impl From<String> for Word {
     }
 }
 
+/// Returns a part of a whole in percent.
+fn percent(part: f32) -> i32 {
+    (part * 100.0).round() as i32
+}
+
 /// Reads each group as often as it needs.
 #[derive(Debug, Default)]
 pub(crate) struct Watch {
@@ -215,7 +264,9 @@ pub(crate) struct Watch {
     looks: u32,
     failures: [Failures; GROUPS.len()],
     calls: Calls,
-    calls_failures: Failures,
+    talk: Talk,
+    /// Belongs to the two that remember something.
+    memory_failures: [Failures; 2],
 }
 
 impl Watch {
@@ -243,9 +294,16 @@ impl Watch {
             }
         }
         if look.is_mouse() {
-            let result = self.calls.read(look, &mut facts);
-            if let Some(e) = self.calls_failures.count(result) {
-                facts.leave_out("notes, rank-ups and photos", &e);
+            let calls = self.calls.read(look, &mut facts);
+            let talk = self.talk.read(look, &mut facts);
+            let results = [
+                ("notes, rank-ups and photos", calls),
+                ("chat and gestures", talk),
+            ];
+            for ((name, result), failures) in results.into_iter().zip(&mut self.memory_failures) {
+                if let Some(e) = failures.count(result) {
+                    facts.leave_out(name, &e);
+                }
             }
         }
         self.looks = self.looks.wrapping_add(1);
@@ -316,6 +374,11 @@ mod tests {
             Channel::Bait,
             Channel::RodSkin,
             Channel::BobberSkin,
+            Channel::Emote,
+            Channel::HeldHand,
+            Channel::PhotoMode,
+            Channel::PhotoAim,
+            Channel::Speaking,
         ];
         for channel in always {
             assert!(found.contains(&channel), "{channel:?} is missing");
