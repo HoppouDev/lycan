@@ -13,7 +13,6 @@ mod error;
 mod facts;
 mod game;
 mod objects;
-mod things;
 mod types;
 
 pub use self::error::Error;

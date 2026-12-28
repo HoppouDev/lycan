@@ -45,7 +45,7 @@ pub enum Channel {
     Swim = 9,
     /// Has 1 for scrambling up a wall.
     Scramble = 10,
-    /// Has 1 for standing on an animal or 2 for climbing it, and then its name as a text.
+    /// Has 1 for standing on an animal or 2 for climbing it, and then its name in `things.txt` as a text.
     Ride = 11,
     /// Has 1 for pushing something.
     Push = 12,

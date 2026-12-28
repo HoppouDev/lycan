@@ -3,11 +3,10 @@
 use lycan_recording::change::Channel;
 use mat::{Addr, Memory, Ptr64};
 
-use super::{Facts, Look, Word, percent, stored};
+use super::{Facts, Look, Word, percent, stored, things};
 use crate::error::Result;
 use crate::game::text;
 use crate::objects::Object;
-use crate::things::{self, DUCK, SNAIL};
 use crate::types::game_object::GameObject;
 use crate::types::guid::Guid;
 
@@ -91,20 +90,15 @@ fn ride(look: &Look, moves: &Object) -> Result<[Word; 2]> {
     }
     let first: Ptr64<GameObject> = look.read(platform)?.get("GameObject")?;
     // The platform is a part of the animal, and its own name says nothing.
-    let mut animals = Vec::new();
-    for (kind, class) in [("duck", DUCK), ("snail", SNAIL)] {
-        for animal in look.components(class)? {
-            animals.push((kind, animal.get("GameObject")?));
+    let above = look.above(first)?;
+    let mut animals = things::animals(look)?.into_iter();
+    let name = match animals.find(|(animal, _)| above.contains(animal)) {
+        Some((_, name)) => name,
+        None => {
+            let first: GameObject = look.sbox.read(first)?;
+            text(look.sbox, first.name.into())?
         }
-    }
-    for at in look.above(first)? {
-        if let Some((kind, animal)) = animals.iter().find(|(_, animal)| *animal == at) {
-            let name = things::name(look.sbox, kind, *animal)?;
-            return Ok([mode.into(), name.into()]);
-        }
-    }
-    let first: GameObject = look.sbox.read(first)?;
-    let name = text(look.sbox, first.name.into())?;
+    };
     Ok([mode.into(), name.into()])
 }
 

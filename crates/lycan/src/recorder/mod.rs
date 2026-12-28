@@ -80,7 +80,7 @@ fn follow(mut session: Session, recording: &mut Option<Tape<File>>) -> Result<()
             Some(recording) => recording,
             None => recording.insert(create(time)?),
         };
-        recording.add(time, &samples, &facts.list)?;
+        recording.add(time, &samples, &facts)?;
         let second = time.since_epoch().as_secs();
         if second != shown {
             shown = second;

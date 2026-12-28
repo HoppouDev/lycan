@@ -13,7 +13,6 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `players/layout.rs` | Checks that the classes of the game are still as we know them |
 | `server.rs` | Reads the server and who is connected |
 | `facts/` | Reads what else gets recorded, with a file for each group of channels |
-| `things.rs` | Finds animals and gives them names |
 | `game.rs` | Finds things by their names in the game's code |
 | `types/` | Mirrors the engine's classes as they lie in memory, with a file for each |
 | `objects.rs` | Reads objects of a gamemode by the names of their fields |

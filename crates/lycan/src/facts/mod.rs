@@ -10,6 +10,7 @@ mod server;
 mod social;
 mod stored;
 mod talk;
+mod things;
 mod world;
 
 use lycan_recording::change::Channel;
@@ -17,6 +18,7 @@ use mat::{Addr, Memory, Process, Ptr64};
 
 use self::calls::Calls;
 use self::talk::Talk;
+pub(crate) use self::things::Thing;
 use crate::error::{Error, Result};
 use crate::game::{entries, find, text};
 use crate::objects::{Object, Objects};
@@ -37,7 +39,7 @@ const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 const HIGHEST: usize = 64;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 12] = [
+const GROUPS: [Group; 13] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -97,6 +99,11 @@ const GROUPS: [Group; 12] = [
         name: "raids",
         every: 1,
         read: world::raid,
+    },
+    Group {
+        name: "animals and shells",
+        every: SECOND / 4,
+        read: things::read,
     },
 ];
 
@@ -210,6 +217,8 @@ impl Look<'_> {
 #[derive(Debug, Default)]
 pub(crate) struct Facts {
     pub(crate) list: Vec<Fact>,
+    /// Has where animals and shells are, which is only read in some looks.
+    pub(crate) things: Vec<Thing>,
     /// Has a message for each group that broke.
     pub(crate) broken: Vec<String>,
 }
@@ -362,12 +371,14 @@ mod tests {
     fn facts_are_read_from_the_running_game() {
         let mut session = Session::find().unwrap();
         let mut found = HashSet::new();
+        let mut things = HashSet::new();
         for _ in 0..3 * SECOND {
             if let State::Playing(samples) = session.players().unwrap() {
                 session.listen(&samples);
                 let facts = session.facts(&samples);
                 assert!(facts.broken.is_empty(), "{:?}", facts.broken);
                 found.extend(facts.list.iter().map(|fact| fact.channel));
+                things.extend(facts.things.into_iter().map(|thing| thing.name));
             }
             sleep(INTERVAL);
         }
@@ -410,6 +421,9 @@ mod tests {
         for channel in always {
             assert!(found.contains(&channel), "{channel:?} is missing");
         }
+        // Animals come and go, but the map always has two shells.
+        let shells = things.iter().filter(|name| name.starts_with("shell"));
+        assert_eq!(shells.count(), 2);
     }
 
     #[test]
