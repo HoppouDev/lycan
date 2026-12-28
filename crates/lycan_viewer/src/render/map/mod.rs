@@ -81,9 +81,6 @@ impl Plugin for MapPlugin {
                 camera::aim.in_set(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
                 light::shine.before(TransformSystems::Propagate),
-                light::reach
-                    .after(SimulationLightSystems::UpdateDirectionalLightCascades)
-                    .before(SimulationLightSystems::UpdateLightFrusta),
             ),
         );
     }

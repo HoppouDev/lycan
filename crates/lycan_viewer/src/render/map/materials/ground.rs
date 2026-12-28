@@ -1,11 +1,7 @@
 //! Has the material for the painted ground of a map.
 
-use bevy::mesh::MeshVertexBufferLayoutRef;
-use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
-use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
-};
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use lycan_map::Layer;
 
@@ -104,16 +100,5 @@ impl Painted {
 impl Material for Painted {
     fn fragment_shader() -> ShaderRef {
         "embedded://lycan_viewer/render/map/materials/ground.wesl".into()
-    }
-
-    fn specialize(
-        _: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        // Shadows end where `reach` in `light.rs` says.
-        descriptor.primitive.unclipped_depth = false;
-        Ok(())
     }
 }

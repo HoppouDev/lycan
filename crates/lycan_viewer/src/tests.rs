@@ -1,5 +1,6 @@
 //! Checks on the graphics card that the view shows what was calculated.
 
+use std::f32::consts::FRAC_PI_2;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -587,6 +588,42 @@ fn trees_throw_shadows_at_once_when_the_camera_jumps_below_them() {
     // The first one is above the area where one can walk, where all trees are cut.
     let [above, below] = [12.0, 9.0].map(&mut shoot);
     assert!(difference(above, below) > 0.1, "{below:?} is not shady");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn high_trees_throw_shadows_wherever_the_camera_looks() {
+    let sun = vec3(0.661_44, 0.75, 0.0);
+    let light = lycan_map::Light {
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        sun_color: [1.0; 3],
+        sky_color: [0.2; 3],
+        ..default()
+    };
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    let shoot = |shapes: &[_], tilt: f32| {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        world.insert_resource(Land::of(shapes).lit(light, [0.1; 3]));
+        let turn = Quat::from_rotation_z(tilt) * Quat::from_rotation_x(-FRAC_PI_2);
+        put_camera(
+            world,
+            Transform::from_xyz(0.0, 9.0, 0.0).with_rotation(turn),
+        );
+        let picture = take_last_picture(&mut stage);
+        let world = stage.world();
+        let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+        let (camera, transform) = view.single(world).unwrap();
+        let top = camera.world_to_viewport(transform, Vec3::Y * 2.0);
+        color_at(&picture, top.unwrap().as_uvec2())
+    };
+    let sunny = shoot(&[ground], 0.0);
+    let crown = (sun * 150.0, Vec3::splat(12.0), false);
+    for tilt in [-0.4, 0.0, 0.4] {
+        let shady = shoot(&[ground, crown], tilt);
+        let change = difference(sunny, shady);
+        assert!(change > 0.1, "there is no shadow with a tilt of {tilt}");
+    }
 }
 
 #[test]

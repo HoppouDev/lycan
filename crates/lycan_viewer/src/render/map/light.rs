@@ -1,10 +1,8 @@
 //! Has the light of the map, and how far its shadows reach.
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::light::cascade::Cascade;
-use bevy::light::{CascadeShadowConfigBuilder, Cascades};
+use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
-use lycan_recording::METERS;
 
 use super::MAP_LAYER;
 use super::camera::MapView;
@@ -18,12 +16,6 @@ const SHADOWS: f32 = 1200.0;
 const NEAR_SHADOWS: f32 = 30.0;
 /// Is how many times shadows get less sharp on the way.
 const CASCADES: usize = 3;
-/// Is how much nearer to the sun something can be and still throw a shadow, in meters.
-///
-/// The game has the same limit near the camera, where trees far away would shade the ground otherwise.
-const NEAR_CASTERS: f32 = 4096.0 * METERS;
-/// Is the same for the least sharp shadows.
-const FAR_CASTERS: f32 = 131_072.0 * METERS;
 
 /// Marks the sun that only lights the map.
 #[derive(Clone, Component, Copy, Debug)]
@@ -72,59 +64,5 @@ pub(super) fn shine(
         if light.color != sky {
             (light.color, light.brightness) = (sky, 1.0);
         }
-    }
-}
-
-/// Sets how near to the sun something can throw shadows, which Bevy does not limit.
-pub(super) fn reach(mut suns: Query<&mut Cascades, With<MapSun>>) {
-    for mut cascades in &mut suns {
-        for cascades in cascades.cascades.values_mut() {
-            for (i, cascade) in cascades.iter_mut().enumerate() {
-                let more = match i + 1 < CASCADES {
-                    true => NEAR_CASTERS,
-                    false => FAR_CASTERS,
-                };
-                *cascade = deeper(cascade, more);
-            }
-        }
-    }
-}
-
-/// Returns a part of the shadows that begins this much nearer to the sun, and ends at the same place.
-fn deeper(cascade: &Cascade, more: f32) -> Cascade {
-    let mut clip_from_cascade = cascade.clip_from_cascade;
-    // The depth is 0 at the far end and 1 at the near one, which was at a height of 0.
-    let depth = 1.0 / clip_from_cascade.z_axis.z;
-    clip_from_cascade.z_axis.z = 1.0 / (depth + more);
-    clip_from_cascade.w_axis.z = depth / (depth + more);
-    Cascade {
-        clip_from_cascade,
-        clip_from_world: clip_from_cascade * cascade.world_from_cascade.inverse(),
-        ..cascade.clone()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shadows_begin_nearer_to_the_sun_and_end_at_the_same_place() {
-        let clip_from_cascade = Mat4::from_cols(
-            Vec4::X,
-            Vec4::Y,
-            vec4(0.0, 0.0, 0.1, 0.0),
-            vec4(0.0, 0.0, 1.0, 1.0),
-        );
-        let cascade = Cascade {
-            world_from_cascade: Mat4::from_translation(vec3(0.0, 0.0, 5.0)),
-            clip_from_cascade,
-            clip_from_world: Mat4::IDENTITY,
-            texel_size: 1.0,
-        };
-        let deeper = deeper(&cascade, 100.0);
-        let depth = |z: f32| deeper.clip_from_world.project_point3(Vec3::Z * z).z;
-        assert!((depth(105.0) - 1.0).abs() < 1e-5);
-        assert!(depth(-5.0).abs() < 1e-5);
     }
 }

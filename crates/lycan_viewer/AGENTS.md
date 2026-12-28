@@ -50,7 +50,8 @@ The map has the light and the colors of the game, which are not those of Bevy.
 `render/map/materials/light.wesl` lights each surface, and `render/map/materials/grade.wesl` turns the light into colors once `blend_map` in `render/voxels/voxels.wesl` adds the frame to the picture of the map.
 That pass also puts the sky where nothing else is, but not behind a map that is cut open.
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
-`reach` limits how far toward the sun something can be and still throw a shadow, because trees far away would shade places that are sunny in the game.
+Everything toward the sun throws a shadow, however far away it is, and never limit that by what the camera sees.
+The game does limit it, so some places that are sunny there are shady here, but shadows of high trees would come and go with each turn.
 `render/map/shadows.rs` keeps the shadows until the camera, the sun or the map changes, so nothing that throws one may ever move.
 `render/map/materials/surface.wesl` has ports of all shaders for things and plants, and `render/map/materials/ground.wesl` that for the ground.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
