@@ -10,7 +10,7 @@ The look of the window is in [lycan_window](../lycan_window/AGENTS.md).
 Slint owns the window, the keyboard and the mouse, and Bevy draws the 3D view into a picture that Slint shows behind its cards.
 Both run in one thread, and Bevy only goes on when something changed or the map moves.
 
-1. A key or button becomes an `Action`, which `interface/` handles itself or hands on to `actions.rs`.
+1. A key or button becomes an `Action`, which `interface/desk.rs` handles itself or hands on to `actions.rs`.
 2. `actions.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
 3. The systems in `viewer.rs` update the view, and those in `interface/parts/` write the result into the window.
 
@@ -39,7 +39,7 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
 When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
 People only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
-`Desk::plan` in `interface/` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
+`Desk::plan` in `interface/frames.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
 It also keeps the program at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 
@@ -61,7 +61,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | Files | Job |
 | --- | --- |
 | `main.rs`, `lib.rs`, `stage.rs` | Start the program, and run Bevy without a window |
-| `interface/` | Connects Bevy with the window, and has the actions and keys |
+| `interface/` | Connects Bevy with the window, with a file each for actions, keys, the mouse, frames and lists |
 | `interface/parts/` | Fills one part of the window in each file |
 | `viewer.rs` | Lists the Bevy systems in their order |
 | `opening.rs` | Opens recordings, and shows what the workshop made of them |

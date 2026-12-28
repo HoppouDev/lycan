@@ -34,15 +34,37 @@ pub(crate) struct Memory {
     pub(crate) is_calm: bool,
 }
 
+/// Is what the next start needs besides the settings.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Frame {
+    /// Is the size of the window, in pixels at the scale of the screen.
+    pub(crate) width: f32,
+    pub(crate) height: f32,
+    pub(crate) is_maximized: bool,
+    pub(crate) has_single_keys: bool,
+}
+
 impl Default for Memory {
     fn default() -> Self {
-        let settings = Settings::default();
-        Memory {
+        let frame = Frame {
             width: 1600.0,
             height: 900.0,
             is_maximized: false,
-            text: settings.text,
             has_single_keys: true,
+        };
+        Memory::new(frame, &Settings::default())
+    }
+}
+
+impl Memory {
+    /// Notes what the window and everything in it look like.
+    pub(crate) fn new(frame: Frame, settings: &Settings) -> Self {
+        Memory {
+            width: frame.width,
+            height: frame.height,
+            is_maximized: frame.is_maximized,
+            has_single_keys: frame.has_single_keys,
+            text: settings.text,
             look: settings.look,
             detail: settings.detail,
             reach: settings.reach,
@@ -56,9 +78,23 @@ impl Default for Memory {
             is_calm: settings.is_calm,
         }
     }
-}
 
-impl Memory {
+    /// Changes the settings to what they were.
+    pub(crate) fn restore(&self, settings: &mut Settings) {
+        settings.text = self.text;
+        settings.look = self.look;
+        settings.detail = self.detail;
+        settings.reach = self.reach;
+        settings.least = self.least;
+        settings.has_voxels = self.has_voxels;
+        settings.has_people = self.has_people;
+        settings.has_names = self.has_names;
+        settings.has_trails = self.has_trails;
+        settings.has_map = self.has_map;
+        settings.cuts_trees = self.cuts_trees;
+        settings.is_calm = self.is_calm;
+    }
+
     /// Replaces what the program can't show, because anyone can change the file.
     fn repaired(self) -> Self {
         let default = Memory::default();
@@ -101,6 +137,34 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_come_back_as_they_were() {
+        let settings = Settings {
+            text: 1.4,
+            look: Look::Fog,
+            detail: Detail::Fine,
+            reach: 2,
+            least: 7.0,
+            has_voxels: false,
+            has_people: false,
+            has_names: false,
+            has_trails: false,
+            has_map: false,
+            cuts_trees: false,
+            is_calm: false,
+            ..Settings::default()
+        };
+        let frame = Frame {
+            width: 800.0,
+            height: 600.0,
+            is_maximized: true,
+            has_single_keys: false,
+        };
+        let mut restored = Settings::default();
+        Memory::new(frame, &settings).restore(&mut restored);
+        assert_eq!(restored, settings);
+    }
 
     #[test]
     fn a_broken_file_still_gives_a_window_that_can_be_used() {

@@ -38,7 +38,6 @@ mod wake;
 mod workshop;
 
 use std::env;
-use std::error::Error;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -51,12 +50,23 @@ use crate::stage::Stage;
 use crate::viewer::{ViewerPlugin, first};
 use crate::workshop::Source;
 
+/// Is why the program can't run.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Can't record.
+    #[error(transparent)]
+    Recorder(#[from] recorder::Error),
+    /// Can't open the window.
+    #[error(transparent)]
+    Interface(#[from] interface::Error),
+}
+
 /// Runs the program with the arguments from the command line until its window closes.
 ///
 /// # Errors
 ///
 /// Fails when recording, or opening the window, is not possible.
-pub fn run() -> Result<(), Box<dyn Error>> {
+pub fn run() -> Result<(), Error> {
     let argument = env::args_os().nth(1);
     if argument.as_deref() == Some(OsStr::new(background::RECORD)) {
         return Ok(recorder::record()?);
@@ -69,7 +79,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new()
         .require_wgpu_30(stage.graphics())
         .with_winit_custom_application_handler(ear.clone())
-        .select()?;
+        .select()
+        .map_err(interface::Error::from)?;
     let interface = Interface::new(stage, &ear)?;
     let mut store = Store::open();
     interface.recall(&store.read());

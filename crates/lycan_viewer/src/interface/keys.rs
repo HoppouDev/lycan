@@ -5,7 +5,6 @@
 use bevy::prelude::*;
 use lycan_window::{Action, KeyEntry, KeyGroup};
 use slint::platform::Key;
-use slint::winit_030::winit::keyboard::PhysicalKey;
 use slint::{ModelRc, SharedString};
 
 use crate::interface::parts::model;
@@ -19,6 +18,13 @@ pub(crate) struct Wish(pub(crate) Action, pub(crate) i32);
 pub(crate) struct Held {
     pub(crate) control: bool,
     pub(crate) shift: bool,
+}
+
+/// Says whether keys without `Ctrl` do anything, which some people need for themselves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SingleKeys {
+    On,
+    Off,
 }
 
 /// Is a line of the help.
@@ -302,11 +308,11 @@ fn is_single(name: &str) -> bool {
 }
 
 /// Returns the first key for something, or nothing when it has none.
-pub(crate) fn name(action: Action, value: i32, has_single_keys: bool) -> &'static str {
+pub(crate) fn name(action: Action, value: i32, single: SingleKeys) -> &'static str {
     let is_for = |(_, other, number): &&(&str, Action, i32)| (*other, *number) == (action, value);
     let key = keys()
         .filter(is_for)
-        .find(|(name, ..)| has_single_keys || !is_single(name));
+        .find(|(name, ..)| single == SingleKeys::On || !is_single(name));
     key.map_or("", |(name, ..)| name)
 }
 
@@ -328,8 +334,8 @@ fn called(text: &str, held: Held) -> Option<String> {
 }
 
 /// Returns what a key does.
-pub(crate) fn find(text: &str, held: Held, has_single_keys: bool) -> Option<Wish> {
-    let name = called(text, held).filter(|name| has_single_keys || !is_single(name))?;
+pub(crate) fn find(text: &str, held: Held, single: SingleKeys) -> Option<Wish> {
+    let name = called(text, held).filter(|name| single == SingleKeys::On || !is_single(name))?;
     let (_, action, value) = keys().find(|(key, ..)| *key == name)?;
     Some(Wish(*action, *value))
 }
@@ -360,37 +366,6 @@ pub(crate) fn way(Wish(action, value): Wish) -> Option<Vec2> {
     }
 }
 
-/// Has the held keys that move the view, with where each of them goes.
-#[derive(Debug, Default)]
-pub(crate) struct Driving(Vec<(PhysicalKey, Vec2)>);
-
-impl Driving {
-    pub(crate) fn press(&mut self, key: PhysicalKey, way: Vec2) {
-        self.release(key);
-        self.0.push((key, way));
-    }
-
-    /// Lets go of a key, and returns whether it moved the view.
-    pub(crate) fn release(&mut self, key: PhysicalKey) -> bool {
-        let count = self.0.len();
-        self.0.retain(|(other, _)| *other != key);
-        self.0.len() < count
-    }
-
-    pub(crate) fn release_all(&mut self) {
-        self.0.clear();
-    }
-
-    pub(crate) fn has(&self, key: PhysicalKey) -> bool {
-        self.0.iter().any(|(other, _)| *other == key)
-    }
-
-    /// Returns where all keys together go, which is nowhere for opposite ones.
-    pub(crate) fn way(&self) -> Vec2 {
-        self.0.iter().map(|(_, way)| way).sum()
-    }
-}
-
 /// Returns everything for the help.
 pub(crate) fn help() -> ModelRc<KeyGroup> {
     let line = |keys: Vec<&'static str>, text: &'static str| KeyEntry {
@@ -418,8 +393,6 @@ pub(crate) fn help() -> ModelRc<KeyGroup> {
 
 #[cfg(test)]
 mod tests {
-    use slint::winit_030::winit::keyboard::KeyCode;
-
     use super::*;
 
     const NONE: Held = Held {
@@ -463,38 +436,23 @@ mod tests {
             (&up, both, Some(Wish(Action::Tilt, 15))),
             ("z", NONE, None),
         ] {
-            assert_eq!(find(text, held, true), wish, "{text:?} with {held:?}");
+            assert_eq!(
+                find(text, held, SingleKeys::On),
+                wish,
+                "{text:?} with {held:?}"
+            );
         }
     }
 
     #[test]
-    fn the_view_moves_until_all_keys_are_released() {
-        let [ahead, right, back] =
-            [KeyCode::KeyW, KeyCode::KeyD, KeyCode::KeyS].map(PhysicalKey::Code);
-        let mut driving = Driving::default();
-        driving.press(ahead, Vec2::Y);
-        driving.press(right, Vec2::X);
-        // Pressing a key again doesn't make it faster.
-        driving.press(ahead, Vec2::Y);
-        assert_eq!(driving.way(), Vec2::ONE);
-        assert!(driving.release(right));
-        assert!(!driving.release(right));
-        assert_eq!(driving.way(), Vec2::Y);
-        driving.press(back, Vec2::NEG_Y);
-        assert_eq!(driving.way(), Vec2::ZERO);
-        driving.release_all();
-        assert!(!driving.has(ahead));
-    }
-
-    #[test]
     fn without_single_keys_everything_else_still_works() {
-        assert_eq!(find("f", NONE, false), None);
-        assert_eq!(find("1", NONE, false), None);
+        assert_eq!(find("f", NONE, SingleKeys::Off), None);
+        assert_eq!(find("1", NONE, SingleKeys::Off), None);
         let space = Some(Wish(Action::Play, 0));
-        assert_eq!(find(" ", NONE, false), space);
+        assert_eq!(find(" ", NONE, SingleKeys::Off), space);
         // Tooltips name another key where there is one.
-        assert_eq!(name(Action::Search, 0, true), "/");
-        assert_eq!(name(Action::Search, 0, false), "Ctrl+F");
-        assert_eq!(name(Action::Follow, 0, false), "");
+        assert_eq!(name(Action::Search, 0, SingleKeys::On), "/");
+        assert_eq!(name(Action::Search, 0, SingleKeys::Off), "Ctrl+F");
+        assert_eq!(name(Action::Follow, 0, SingleKeys::Off), "");
     }
 }

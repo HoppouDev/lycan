@@ -13,9 +13,7 @@ use bevy::window::RequestRedraw;
 use lycan_window::{MainWindow, Show};
 use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
 
-use crate::interface::actions;
 use crate::interface::keys;
-use crate::interface::keys::Wish;
 
 /// Is the window, which only the main thread can use.
 ///
@@ -29,8 +27,8 @@ impl Front {
     }
 }
 
-/// Lets the window show a world, and the world do what the window asks for.
-pub(crate) fn attach(app: &mut App, window: &MainWindow) {
+/// Lets the window show a world.
+pub(crate) fn add(app: &mut App, window: &MainWindow) {
     let show = window.global::<Show>();
     show.set_rows(model([]));
     show.set_marks(model([]));
@@ -42,9 +40,7 @@ pub(crate) fn attach(app: &mut App, window: &MainWindow) {
         .init_resource::<marks::Marks>()
         .init_resource::<marks::Mouse>()
         .init_resource::<player::Hovered>()
-        .add_message::<Wish>()
         .add_message::<people::Search>()
-        .add_systems(PreUpdate, actions::act)
         .add_systems(Update, marks::click.before(crate::figures::move_figures))
         .add_systems(
             Last,

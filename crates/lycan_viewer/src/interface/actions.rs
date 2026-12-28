@@ -32,7 +32,7 @@ pub(crate) const PICTURES: [PictureSize; 3] =
 
 /// Is everything that wishes change.
 #[derive(SystemParam)]
-pub(crate) struct Controls<'w, 's> {
+struct Controls<'w, 's> {
     front: NonSend<'w, Front>,
     settings: ResMut<'w, Settings>,
     pilot: Res<'w, Pilot>,
@@ -71,8 +71,13 @@ pub(crate) fn next<T: Copy>(values: &[T], is_current: impl Fn(&T) -> bool, by: i
     values[at.saturating_add_signed(by).min(values.len() - 1)]
 }
 
+/// Lets the world do what keys and buttons ask for.
+pub(super) fn add(app: &mut App) {
+    app.add_message::<Wish>().add_systems(PreUpdate, act);
+}
+
 /// Does everything that was asked for.
-pub(crate) fn act(mut asked: MessageReader<Wish>, mut controls: Controls) {
+fn act(mut asked: MessageReader<Wish>, mut controls: Controls) {
     for wish in asked.read() {
         controls.act(*wish);
     }
