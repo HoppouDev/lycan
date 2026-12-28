@@ -116,6 +116,16 @@ pub enum Channel {
     Outfit = 35,
     /// Has 1 for changing the looks in front of the wardrobe, and 2 for trying on clothes in the shop.
     Dressing = 36,
+    /// Has the weather as a text, such as `rain`.
+    Weather = 37,
+    /// Has how far a raid is, then how it ended, and then its fish as a text.
+    ///
+    /// A raid is at 0 when there is none, 1 while people can join, 2 while they fish, 3 while it ends, and 4 after that.
+    /// It ended with 1 for a success, 2 for a failure, and 3 when nobody joined, while 0 means not yet.
+    /// The fish is known from the start of the fishing.
+    Raid = 38,
+    /// Has 1 for taking part in a raid, and then how much somebody did for it.
+    RaidScore = 39,
 }
 
 impl Channel {

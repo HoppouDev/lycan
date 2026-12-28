@@ -10,6 +10,7 @@ mod server;
 mod social;
 mod stored;
 mod talk;
+mod world;
 
 use lycan_recording::change::Channel;
 use mat::{Addr, Memory, Process, Ptr64};
@@ -36,7 +37,7 @@ const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 const HIGHEST: usize = 64;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 10] = [
+const GROUPS: [Group; 12] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -86,6 +87,16 @@ const GROUPS: [Group; 10] = [
         name: "the wardrobe and the shop",
         every: 1,
         read: looks::dressing,
+    },
+    Group {
+        name: "the weather",
+        every: SECOND,
+        read: world::weather,
+    },
+    Group {
+        name: "raids",
+        every: 1,
+        read: world::raid,
     },
 ];
 
@@ -392,6 +403,9 @@ mod tests {
             Channel::Speaking,
             Channel::Outfit,
             Channel::Dressing,
+            Channel::Weather,
+            Channel::Raid,
+            Channel::RaidScore,
         ];
         for channel in always {
             assert!(found.contains(&channel), "{channel:?} is missing");

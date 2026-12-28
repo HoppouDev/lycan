@@ -50,7 +50,8 @@ While the window has the focus or the weather changes, `Rest::is_live` lets the 
 `clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
 `weather::follow` alone decides on the weather, and gives it to the renderer as a `Change`.
-It comes from the clock of the game at the shown moment, or from `Settings::weather`, and recordings could have it later.
+It comes from the clock of the game at the shown moment, or from `Settings::weather`.
+New recordings also have it as `Channel::Weather`, which the viewer does not use yet.
 
 ### Layers
 

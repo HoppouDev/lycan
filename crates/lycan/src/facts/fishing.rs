@@ -100,12 +100,17 @@ fn shown(look: &Look, mouse: &Object) -> Result<[Word; 3]> {
     if !shown.is("ShowingOff.ShowingOff")? {
         return Ok(NO_FISH);
     }
-    let kinds = look.list(&look.at(ITEMS)?, "AllFish")?;
-    let index = usize::try_from(shown.get::<i32>("ShowingOff.ItemIndex")?);
-    let kind = index.ok().and_then(|index| kinds.get(index));
+    let kind = kind_at(look, shown.get("ShowingOff.ItemIndex")?)?;
     let size = shown.get("ShowingOff.NormalizedSize")?;
     let is_shiny = shown.is("ShowingOff.Shiny")?;
-    kind.map_or(Ok(NO_FISH), |kind| fish(look, *kind, size, is_shiny))
+    kind.map_or(Ok(NO_FISH), |kind| fish(look, kind, size, is_shiny))
+}
+
+/// Returns the kind of fish with a number that others know it by, unless there is none.
+pub(super) fn kind_at(look: &Look, number: i32) -> Result<Option<Ptr64>> {
+    let kinds = look.list(&look.at(ITEMS)?, "AllFish")?;
+    let number = usize::try_from(number).ok();
+    Ok(number.and_then(|number| kinds.get(number).copied()))
 }
 
 /// Returns a fish as [`Channel::Catch`] has it.

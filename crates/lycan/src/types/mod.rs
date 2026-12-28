@@ -16,6 +16,7 @@ pub(crate) mod guid;
 pub(crate) mod hash_set;
 pub(crate) mod mirror;
 pub(crate) mod network_object;
+pub(crate) mod participant;
 pub(crate) mod player;
 pub(crate) mod player_controller;
 pub(crate) mod runtime_type;
