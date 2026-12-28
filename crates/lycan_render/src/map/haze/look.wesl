@@ -10,7 +10,6 @@ struct Haze {
     end: f32,
     tint: vec3<f32>,
     falloff: f32,
-    aside: vec3<f32>,
     has_sky: u32,
     blur: vec2<f32>,
 }

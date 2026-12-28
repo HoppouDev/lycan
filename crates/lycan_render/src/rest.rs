@@ -110,7 +110,7 @@ impl ExtractComponent<RenderApp> for Halved {
 
 /// Returns the offset that makes Bevy look at a place in a pixel for a frame of people.
 pub fn shake(frame: u32, clip: Mat4) -> Vec2 {
-    let offset = spread(frame).xy();
+    let offset = spread(frame);
     if clip.w_axis.w == 0.0 {
         return offset;
     }
@@ -118,10 +118,10 @@ pub fn shake(frame: u32, clip: Mat4) -> Vec2 {
     offset * 2.0 / (vec2(clip.x_axis.x, clip.y_axis.y) * HIGH)
 }
 
-/// Returns where in a pixel or a cell a frame looks, which fills it evenly over time.
-pub(crate) fn spread(frame: u32) -> Vec3 {
+/// Returns where in a pixel a frame looks, which fills it evenly over time.
+pub(crate) fn spread(frame: u32) -> Vec2 {
     if frame == 0 {
-        return Vec3::ZERO;
+        return Vec2::ZERO;
     }
     // This is the Halton sequence, whose points never clump together.
     let halton = |base: u32| {
@@ -133,7 +133,7 @@ pub(crate) fn spread(frame: u32) -> Vec3 {
         }
         sum
     };
-    vec3(halton(2), halton(3), halton(5)) - 0.5
+    vec2(halton(2), halton(3)) - 0.5
 }
 
 #[cfg(test)]
@@ -173,12 +173,12 @@ mod tests {
     #[test]
     fn frames_spread_evenly_in_a_pixel() {
         for count in [STILL, Look::Fog.frames(), Look::Surface.frames()] {
-            let places: Vec<Vec3> = (1..=count).map(spread).collect();
+            let places: Vec<Vec2> = (1..=count).map(spread).collect();
             assert!(places.iter().all(|place| place.abs().max_element() <= 0.5));
-            let middle = places.iter().sum::<Vec3>().xy() / count as f32;
+            let middle = places.iter().sum::<Vec2>() / count as f32;
             // Nobody sees a picture move by a twentieth of a pixel.
             assert!(middle.length() < 0.05, "{middle} after {count}");
         }
-        assert_eq!(spread(0), Vec3::ZERO);
+        assert_eq!(spread(0), Vec2::ZERO);
     }
 }

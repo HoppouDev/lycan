@@ -19,10 +19,10 @@ pub(crate) use self::passes::{fill, prepare as prepare_passes, show};
 
 /// Is the picture of the haze, which all shaders read that draw something after it.
 pub(super) const HAZE: Handle<Image> = uuid_handle!("0f0c2f0e-3f0b-4a55-8c4e-6a1d6f0f3b52");
-/// Is its size as in the game, with 16 more layers for what is farther away.
+/// Is its size as in the game with high quality, with 16 more layers for what is farther away.
 const SIZE: Extent3d = Extent3d {
-    width: 240,
-    height: 160,
+    width: 192,
+    height: 128,
     depth_or_array_layers: 80,
 };
 
@@ -44,8 +44,6 @@ pub(crate) struct Haze {
     /// Is the color by which it changes the sky.
     tint: Vec3,
     falloff: f32,
-    /// Is how far beside its middle each place is looked at, which only the render world knows.
-    pub(crate) aside: Vec3,
     /// Is 1 where the sky is shown, and else 0.
     has_sky: u32,
     /// Is how blurred the sky is in this haze where it begins and ends.

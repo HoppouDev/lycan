@@ -18,7 +18,6 @@ use bevy::render::view::ExtractedView;
 use super::{Look, Rays};
 use crate::Textures;
 use crate::map::camera::{Backdrop, MapView};
-use crate::map::haze::Haze;
 use crate::rest::{Rest, shake, spread};
 
 /// Is how many frames of a map that moves are blended, so that its edges are smooth.
@@ -172,7 +171,7 @@ pub(super) fn prepare(
         Option<&mut Layer>,
         Option<&Backdrop>,
     )>,
-    mut maps: Query<(&MainEntity, &mut TemporalJitter, &mut Haze), With<MapView>>,
+    mut maps: Query<(&MainEntity, &mut TemporalJitter), With<MapView>>,
 ) {
     let Some(textures) = textures else { return };
     for (entity, camera, view, halved, look, mut rays, rest, layer, backdrop) in &mut views {
@@ -203,15 +202,14 @@ pub(super) fn prepare(
             let layer = Layer::new(&device, size, shown);
             commands.entity(entity).insert(layer);
         }
-        rays.aside = spread(place).xy();
+        rays.aside = spread(place);
         // The second frame replaces the first, and old ones must not count for long in a map that moves.
         let most = if rest.is_live { BLENDED } else { u32::MAX };
         rays.share = 1.0 / turn.clamp(1, most) as f32;
-        for (entity, mut jitter, mut haze) in &mut maps {
+        for (entity, mut jitter) in &mut maps {
             // Both parts of the picture look at the same place in each pixel.
             if backdrop.is_some_and(|backdrop| backdrop.camera == entity.id()) {
                 jitter.offset = shake(place, view.clip_from_view);
-                haze.aside = spread(place);
             }
         }
     }
