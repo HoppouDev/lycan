@@ -5,7 +5,7 @@ use std::process::Child;
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::background::{self, Progress, Recorder};
+use super::background::{self, Progress, Recorder};
 
 /// Is how long a recorder may take to stop, although it normally takes a few milliseconds.
 const STOPPING: Duration = Duration::from_secs(1);

@@ -2,6 +2,11 @@
 //!
 //! [`lycan_recording::format`] describes the files.
 
+pub mod background;
+pub mod control;
+
+mod tape;
+
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
@@ -12,9 +17,9 @@ use std::time::Duration;
 use lycan_recording::UnixTime;
 use lycan_recording::format::{CAPTURES, MAPS, NAMES, RECORDINGS};
 
+use self::tape::Tape;
 use crate::clock::unix_time;
 use crate::session::{Moment, SEARCH_INTERVAL, Session};
-use crate::tape::Tape;
 
 /// Follows running players closely, while 8 hours with 60 players stay below 700 MB.
 const INTERVAL: Duration = Duration::from_millis(50);

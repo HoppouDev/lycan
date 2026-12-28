@@ -47,7 +47,7 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use lycan::{background, recorder};
+use lycan::recorder::{self, background};
 
 use crate::interface::{Ear, Interface};
 use crate::recording::MapChoice;

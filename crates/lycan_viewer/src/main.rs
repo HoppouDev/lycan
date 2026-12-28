@@ -4,7 +4,7 @@
 
 use std::process::ExitCode;
 
-use lycan::background;
+use lycan::recorder::background;
 
 fn main() -> ExitCode {
     match lycan_viewer::run() {

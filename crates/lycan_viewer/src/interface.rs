@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bevy::math::{Rect, UVec2, Vec2, vec2};
 use bevy::prelude::Message;
-use lycan::control::{Control, State};
+use lycan::recorder::control::{Control, State};
 use lycan_window::{Action, Do, MainWindow, Note, Offer as Shown, Show};
 use slint::platform::WindowEvent;
 use slint::winit_030::winit::event::{
