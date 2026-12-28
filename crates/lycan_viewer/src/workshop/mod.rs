@@ -1,26 +1,33 @@
 //! Reads a recording and builds its voxels in the background, so that the view never stops.
 
+mod build;
+mod film;
+mod follow;
+mod older;
+mod summary;
+
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
-use lycan_recording::{Captures, MapId, Recording};
-use lycan_render::{Rays, Textures};
-use lycan_volume::{Area, Build, Choice, Grid, SCALE, Tree, Voxels};
+use lycan_recording::{MapId, Recording};
+use lycan_volume::Choice;
 
-use crate::live::{self, Ticket};
+pub(crate) use self::build::Built;
+use self::build::{Job, build};
+use self::summary::Ticket;
 use crate::recording::{MapChoice, Opened};
 use crate::settings::Detail;
 
 /// Is the least time between two builds for what happened meanwhile in the running game.
 const GROWTH: Duration = Duration::from_secs(5);
 /// Is how many times longer that is than building takes, which leaves the processor to the game.
-const REST: u32 = 10;
+pub(super) const REST: u32 = 10;
 
 /// Says which voxels to build.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,53 +49,6 @@ pub(crate) enum Source {
     Map(PathBuf, Arc<Recording>, MapId),
 }
 
-/// Has voxels that are ready to be shown.
-#[derive(Clone, Debug, Resource)]
-pub(crate) struct Built {
-    pub(crate) textures: Textures,
-    pub(crate) build: Build,
-    grid: Grid,
-    /// Is how many bricks the textures have on each axis.
-    bricks: UVec3,
-    tree: Arc<Tree>,
-    /// Is only locked by the thread while it builds the next ones.
-    pub(crate) voxels: Arc<RwLock<Voxels>>,
-}
-
-impl Built {
-    /// Returns the levels that get the first and the last color.
-    ///
-    /// In 2D, colors stand for the time in whole columns.
-    pub(crate) fn ends(&self, is_flat: bool) -> [f32; 2] {
-        match is_flat {
-            true => self.build.columns,
-            false => self.build.voxels,
-        }
-    }
-
-    /// Returns what a camera needs to know about the voxels.
-    pub(crate) fn rays(&self, is_flat: bool) -> Rays {
-        let [cold, hot] = self.ends(is_flat);
-        Rays {
-            low: self.grid.low,
-            voxel: self.grid.voxel,
-            blocks: self.grid.blocks,
-            bricks: self.bricks,
-            cold,
-            hot,
-            scale: SCALE,
-            step: self.build.step,
-            ..default()
-        }
-    }
-
-    /// Returns the middle of each brick in meters.
-    pub(crate) fn places(&self) -> impl Iterator<Item = Vec3> {
-        let places = self.tree.places().iter();
-        places.map(|place| self.grid.middle(*place))
-    }
-}
-
 /// Tells what happened in the background.
 #[derive(Debug)]
 pub(crate) enum News {
@@ -100,18 +60,6 @@ pub(crate) enum News {
     /// Says why a recording can't be shown.
     Failed(String),
     Built(Box<Built>),
-}
-
-/// Is everything that voxels are built from.
-#[derive(Clone, Debug)]
-struct Job {
-    recording: Arc<Recording>,
-    /// Has the captures of earlier recordings.
-    older: Arc<Captures>,
-    map: MapId,
-    order: Order,
-    /// Is the opening that it belongs to.
-    opening: u32,
 }
 
 /// Gives orders to the threads that work on a recording.
@@ -225,7 +173,7 @@ impl Workshop {
 /// Reads a recording, or follows the running game until nobody listens any more.
 fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 'static) {
     let opened = match source {
-        Source::Live => return live::follow(tell),
+        Source::Live => return follow::follow(tell),
         Source::Folder(folder, map) => Opened::open(folder, map),
         Source::Map(folder, recording, map) => Opened::new(folder, recording, map),
     };
@@ -236,83 +184,6 @@ fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 
             "Can't open the recording: {e}. Open another one with Ctrl+O."
         )),
     });
-}
-
-/// Has the captures to build voxels from, and the part of the map where they are.
-struct Ground {
-    /// Is the recording of the order, without older captures.
-    recording: Arc<Recording>,
-    all: Arc<Recording>,
-    area: Area,
-}
-
-impl Ground {
-    fn new(job: &Job) -> Option<Self> {
-        let recording = Arc::clone(&job.recording);
-        let all = match job.older.is_empty() {
-            true => Arc::clone(&recording),
-            false => Arc::new(recording.after(&job.older)),
-        };
-        let area = Area::find(&all, job.map)?;
-        Some(Ground {
-            recording,
-            all,
-            area,
-        })
-    }
-}
-
-/// Builds the voxels of every order until nobody listens any more.
-fn build(
-    orders: &Receiver<Job>,
-    device: &RenderDevice,
-    queue: &RenderQueue,
-    tell: impl Fn((Option<u32>, News)) -> ControlFlow<()>,
-) {
-    let mut ground: Option<Ground> = None;
-    let mut current: Option<(Detail, Textures, Arc<RwLock<Voxels>>)> = None;
-    while let Ok(job) = orders.recv() {
-        // Only the newest order counts, because dragging gives many.
-        let job = orders.try_iter().last().unwrap_or(job);
-        let opening = Some(job.opening);
-        let is_same = |ground: &Ground| Arc::ptr_eq(&ground.recording, &job.recording);
-        if !ground.as_ref().is_some_and(is_same) {
-            ground = Ground::new(&job);
-            current = None;
-        }
-        let Some(ground) = &ground else {
-            let text =
-                "Nobody was here long enough to show anything. Open another recording with Ctrl+O.";
-            if tell((opening, News::Failed(text.to_owned()))).is_break() {
-                return;
-            }
-            continue;
-        };
-        let order = job.order;
-        current = current.filter(|(detail, ..)| *detail == order.detail);
-        let (_, textures, voxels) = current.get_or_insert_with(|| {
-            let voxels = Voxels::new(&ground.all, job.map, &ground.area, order.detail.voxel());
-            let textures = Textures::new(&voxels, device);
-            (order.detail, textures, Arc::new(RwLock::new(voxels)))
-        });
-        // Another thread only reads, so it can't leave anything half done.
-        let mut locked = voxels.write().unwrap_or_else(PoisonError::into_inner);
-        let build = locked.build(&order.choice, order.reach);
-        textures.update(&locked, &build.changed, queue);
-        let (grid, bricks, tree) = (*locked.grid(), locked.bricks(), Arc::clone(locked.tree()));
-        drop(locked);
-        let built = Built {
-            textures: textures.clone(),
-            build,
-            grid,
-            bricks,
-            tree,
-            voxels: Arc::clone(voxels),
-        };
-        if tell((opening, News::Built(Box::new(built)))).is_break() {
-            return;
-        }
-    }
 }
 
 #[cfg(test)]

@@ -15,12 +15,10 @@
 
 mod act;
 mod camera;
-mod diary;
+mod figures;
 mod interface;
 mod keys;
-mod live;
 mod map;
-mod now;
 mod parts;
 mod people;
 mod picture;
@@ -34,8 +32,9 @@ mod status;
 #[cfg(test)]
 mod tests;
 mod text;
+mod view;
 mod viewer;
-mod words;
+mod wake;
 mod workshop;
 
 use std::env;

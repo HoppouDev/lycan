@@ -1,6 +1,5 @@
 //! Runs everything in 3D without a window, and hands the picture of it to Slint.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::app::Plugins;
@@ -19,15 +18,12 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::{ExitCondition, RequestRedraw};
 use slint::wgpu_30::WGPUConfiguration;
 
-use crate::camera::{self, View};
+use crate::camera;
 use crate::playback::Playback;
 use crate::status::Status;
+use crate::view::View;
 use crate::viewer::ViewerPlugin;
 use crate::workshop::Source;
-
-/// Lets threads tell that they have news, because nothing happens by itself.
-#[derive(Clone, Resource)]
-pub(crate) struct Wake(pub(crate) Arc<dyn Fn() + Send + Sync>);
 
 /// Has the 3D world.
 pub(crate) struct Stage {

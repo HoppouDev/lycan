@@ -11,8 +11,7 @@ use lycan_window::{Event, Row, Show};
 use slint::ComponentHandle;
 
 use super::{Front, fill, model};
-use crate::now::Now;
-use crate::people::Chosen;
+use crate::people::{Chosen, Now};
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::text::{SHORT, long};
@@ -308,8 +307,8 @@ mod tests {
     use lycan_recording::samples::recording;
 
     use super::*;
-    use crate::now::Person;
-    use crate::words::{Activity, Away};
+    use crate::people::Activity;
+    use crate::people::now::{Away, Person};
 
     /// Is the player at this computer.
     const YOU: u16 = 0;

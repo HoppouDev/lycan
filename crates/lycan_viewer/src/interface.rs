@@ -34,11 +34,11 @@ use crate::playback::Playback;
 use crate::recording::{MapChoice, Offer, Opened, offers, throw_away};
 use crate::saved::Memory;
 use crate::settings::{PictureSize, Settings};
-use crate::stage::{Stage, Wake};
+use crate::stage::Stage;
 use crate::status::Status;
-use crate::text::{date, long};
+use crate::text::{clock, date, long};
 use crate::viewer::{Open, close};
-use crate::words::clock;
+use crate::wake::Wake;
 use crate::workshop::Source;
 
 /// Are the text sizes that can be set, as factors.

@@ -12,8 +12,7 @@ use crate::people::Chosen;
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
-use crate::text::{date, long};
-use crate::words::readable;
+use crate::text::{date, long, readable};
 use crate::workshop::Workshop;
 
 /// Is after how long building voxels is worth a message.

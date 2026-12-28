@@ -12,16 +12,17 @@ use lycan_recording::{Moment, folder};
 use lycan_render::{Land, Look, MapSystems, Rays, RenderPlugin, Rest, Textures};
 use lycan_volume::{Choice, level};
 
-use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch, View};
+use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch};
+use crate::figures;
 use crate::map::ReadingPlugin;
-use crate::now::{self, Now};
-use crate::people::{self, Chosen, Crowd};
+use crate::people::{self, Chosen, Crowd, Now};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::{self, MapChoice};
 use crate::settings::{Settings, Viewpoint};
-use crate::stage::Wake;
 use crate::status::Status;
+use crate::view::{View, is_flat};
+use crate::wake::Wake;
 use crate::workshop::{Built, News, Order, Source, Workshop};
 
 /// Is how much light a meter of the hottest fog holds back.
@@ -78,7 +79,7 @@ impl Plugin for ViewerPlugin {
             .add_message::<Move>()
             .add_message::<Touch>()
             .add_message::<Click>()
-            .add_systems(Startup, people::prepare)
+            .add_systems(Startup, (figures::prepare, figures::trails::prepare))
             .add_systems(
                 PreUpdate,
                 camera::steer.before(PanOrbitCamera::update_camera_positions),
@@ -89,12 +90,12 @@ impl Plugin for ViewerPlugin {
                     (open, receive).chain(),
                     picture::finish,
                     // Everyone in a picture stands still until all of its frames are averaged.
-                    (playback::play, people::look)
+                    (playback::play, people::crowd::look)
                         .chain()
                         .run_if(not(any_with_component::<Painter>)),
-                    people::watch,
-                    people::move_figures,
-                    people::hide,
+                    figures::watch::watch,
+                    figures::move_figures,
+                    figures::hide,
                     (
                         camera::make_room,
                         camera::plan,
@@ -103,11 +104,11 @@ impl Plugin for ViewerPlugin {
                         camera::glide,
                     )
                         .chain(),
-                    now::look,
+                    people::now::look,
                     (picture::cancel, picture::start).chain(),
                     order.run_if(not(any_with_component::<Painter>)),
                     show_voxels,
-                    people::draw_trails,
+                    figures::trails::draw_trails,
                 )
                     .chain(),
             )
@@ -285,13 +286,15 @@ fn show_voxels(
     view: Single<(&Camera, &mut Rays, &mut Look, &mut Rest), With<View>>,
 ) {
     let (camera, mut rays, mut look, mut rest) = view.into_inner();
-    let is_flat = camera::is_flat(camera);
-    look.set_if_neq(if is_flat { Look::Flat } else { settings.look });
+    look.set_if_neq(match is_flat(camera) {
+        true => Look::Flat,
+        false => settings.look,
+    });
     // While new voxels arrive all the time, the light would change with each of them.
     let is_growing =
         settings.grows && playback.is_playing || opened.is_some_and(|opened| opened.live.is_some());
     rest.voxel_frames = if is_growing { 0 } else { look.frames() };
-    let shape = built.map_or_else(Rays::default, |built| built.rays(is_flat));
+    let shape = built.map_or_else(Rays::default, |built| built.rays(*look));
     if !settings.has_voxels {
         // The pass still draws the map, but no ray finds anything in an empty box.
         *rays = Rays {

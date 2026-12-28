@@ -20,9 +20,10 @@ use lycan_render::{
 };
 use lycan_volume::Voxels;
 
-use crate::people::{Chosen, Crowd, VIEW_LAYER};
+use crate::people::{Chosen, Crowd};
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
+use crate::view::{VIEW_LAYER, View, deep, is_flat, span};
 use crate::workshop::Built;
 
 /// Is how high the eyes of a player are in meters.
@@ -55,17 +56,9 @@ const FILLED: f32 = 0.94;
 pub(crate) const SIDE: Vec3 = Vec3::new(-0.35, 0.75, 0.9);
 /// Is how much faster the wheel zooms than Slint scrolls, which is right for a list.
 const WHEEL: f32 = 2.5;
-/// Is how far the view reaches up at a distance of 1, which makes it 90° wide with 16:9.
-///
-/// As in most games, a wider window shows more at its sides, and not less above.
-const REACH: f32 = 9.0 / 16.0;
 /// Is the part of the view that no card covers, in pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Resource)]
 pub(crate) struct Room(pub(crate) Rect);
-
-/// Is the camera that the user moves.
-#[derive(Component, Debug)]
-pub(crate) struct View;
 
 /// Tells that something in the view changed, so that averaging has to start over.
 #[derive(Debug, Default, Resource)]
@@ -308,30 +301,6 @@ fn from_above() -> Quat {
     Transform::default()
         .looking_to(Vec3::NEG_Y, Vec3::NEG_Z)
         .rotation
-}
-
-/// Returns how many meters a camera in 3D sees from top to bottom at a distance.
-fn span(distance: f32) -> f32 {
-    2.0 * distance * REACH
-}
-
-/// Returns the projection of a camera in 3D.
-fn deep() -> Projection {
-    Projection::Perspective(PerspectiveProjection {
-        fov: 2.0 * REACH.atan(),
-        ..default()
-    })
-}
-
-/// Returns whether a camera has no perspective.
-pub(crate) fn is_flat(camera: &Camera) -> bool {
-    camera.clip_from_view().w_axis.w == 1.0
-}
-
-/// Returns how many meters the view shows from top to bottom, for what is this far away.
-pub(crate) fn height(camera: &Camera, distance: f32) -> f32 {
-    let far = if is_flat(camera) { 1.0 } else { distance };
-    2.0 * far / camera.clip_from_view().y_axis.y
 }
 
 /// Returns how far the free part of a view reaches at a distance of 1, to the side and up.

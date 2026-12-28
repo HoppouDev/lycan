@@ -7,13 +7,14 @@ use bevy::math::Vec3;
 use lycan_recording::steps::GAP;
 use lycan_recording::{MapId, Moment, PlayerId, Recording};
 
-use crate::text::long;
-use crate::words::{CROWD, MOVING, joined, left};
+use super::events::{Event, events};
 
 /// Is how far apart people are looked at.
 ///
 /// The noise of a single capture would make everyone move all the time.
 const STEP: Duration = Duration::from_millis(500);
+/// Is slower than anyone walks in meters per second, but above what swaying and rounding cause.
+pub(crate) const MOVING: f32 = 0.2;
 
 /// Tells whether someone goes somewhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,15 +61,6 @@ pub(crate) struct Doing {
     pub(crate) time: Duration,
     /// Is set when they already did it when they were first seen.
     pub(crate) at_least: bool,
-}
-
-/// Tells that people came or went at the same moment.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Event {
-    pub(crate) time: Moment,
-    pub(crate) has_joined: bool,
-    /// Has everyone with how long they were there, if that is known.
-    pub(crate) people: Vec<(PlayerId, Option<Duration>)>,
 }
 
 /// Has every visit of everyone to a map.
@@ -208,74 +200,22 @@ impl Visit {
     }
 }
 
-impl Event {
-    /// Writes what happened. A crowd is only counted.
-    pub(crate) fn text<'a>(&self, name: impl Fn(PlayerId) -> &'a str) -> String {
-        match (self.people.as_slice(), self.has_joined) {
-            ([(player, _)], true) => joined(name(*player)),
-            // Less than a second would show as no time at all.
-            ([(player, Some(time))], false) if time.as_secs() > 0 => {
-                format!("{} after {}", left(name(*player)), long(*time))
-            }
-            ([(player, _)], false) => left(name(*player)),
-            (people, true) => format!("{} people joined", people.len()),
-            (people, false) => format!("{} people left", people.len()),
-        }
-    }
-}
-
-/// Returns everything that happened, in the order of time.
-fn events(visits: &[Vec<Visit>]) -> Vec<Event> {
-    let mut events = Vec::new();
-    for (index, visits) in visits.iter().enumerate() {
-        let Some(player) = PlayerId::new(index) else {
-            break;
-        };
-        for visit in visits {
-            let (start, end) = (*visit.time.start(), *visit.time.end());
-            if visit.has_joined {
-                events.push((start, true, player, None));
-            }
-            if visit.has_left {
-                let time = visit.has_joined.then(|| end.since(start));
-                events.push((end, false, player, time));
-            }
-        }
-    }
-    events.sort_unstable();
-    let mut together = Vec::new();
-    for group in events.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-        // Fewer people get an entry each, because their names say more.
-        let size = if group.len() >= CROWD { group.len() } else { 1 };
-        together.extend(group.chunks(size).map(|people| {
-            let (time, has_joined, ..) = people[0];
-            let people = people.iter().map(|&(.., player, time)| (player, time));
-            Event {
-                time,
-                has_joined,
-                people: people.collect(),
-            }
-        }));
-    }
-    together
-}
-
 #[cfg(test)]
-mod tests {
+pub(super) mod samples {
     use bevy::math::vec3;
     use lycan_recording::samples::recording;
 
     use super::*;
 
     /// Returns the moment this many milliseconds after the beginning.
-    fn at(millis: u32) -> Moment {
+    pub(in crate::recording) fn at(millis: u32) -> Moment {
         Moment::from_millis(millis)
     }
 
     /// Returns 20 s of two people.
     ///
     /// One walks from 5 to 10 s, and the other is only there from 4 to 8 s and again from 15 s on.
-    fn diary() -> Diary {
+    pub(in crate::recording) fn diary() -> Diary {
         let people: Vec<Vec<(i32, Vec3)>> = (0..=400)
             .map(|i| {
                 let x = (i as f32 * 0.05).clamp(5.0, 10.0);
@@ -292,6 +232,13 @@ mod tests {
             .collect();
         Diary::read(&recording(&captures), MapId::default())
     }
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::samples::{at, diary};
+    use super::*;
 
     #[test]
     fn a_visit_ends_when_someone_is_not_there() {
@@ -335,36 +282,5 @@ mod tests {
             [4000, 6000, 8000, 15_000].map(|time| Some(at(time)))
         );
         assert_eq!(diary.nearest(19.into(), at(0)), None);
-    }
-
-    #[test]
-    fn events_leave_out_who_was_there_from_start_to_end() {
-        let diary = diary();
-        let texts = |moment| -> Vec<String> {
-            let events = diary.events(at(moment)).iter();
-            events.map(|event| event.text(|_| "Anna")).collect()
-        };
-        assert_eq!(texts(3999), [""; 0]);
-        assert_eq!(
-            texts(20_000),
-            ["Anna joined", "Anna left after 4 s", "Anna joined"]
-        );
-    }
-
-    #[test]
-    fn a_crowd_is_one_event() {
-        let crowd: Vec<_> = (0..8).map(|player| (player, Vec3::ZERO)).collect();
-        let captures = [
-            (0, 0, &crowd[..]),
-            (500, 0, &crowd[..]),
-            (1000, 0, &crowd[..1]),
-        ];
-        let diary = Diary::read(&recording(&captures), MapId::default());
-        let texts: Vec<_> = diary
-            .events(at(1000))
-            .iter()
-            .map(|event| event.text(|_| "Anna"))
-            .collect();
-        assert_eq!(texts, ["7 people left"]);
     }
 }

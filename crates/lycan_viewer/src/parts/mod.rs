@@ -44,7 +44,7 @@ pub(crate) fn attach(app: &mut App, window: &MainWindow) {
         .add_message::<Wish>()
         .add_message::<people::Search>()
         .add_systems(PreUpdate, act::act)
-        .add_systems(Update, marks::click.before(crate::people::move_figures))
+        .add_systems(Update, marks::click.before(crate::figures::move_figures))
         .add_systems(
             Last,
             (

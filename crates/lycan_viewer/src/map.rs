@@ -8,11 +8,12 @@ use bevy::prelude::*;
 use lycan_map::Map;
 use lycan_render::{Land, MapSystems, Ready, Rest, Scenery};
 
-use crate::camera::{self, View};
+use crate::camera;
 use crate::picture::Painter;
 use crate::recording::Opened;
 use crate::settings::Settings;
-use crate::stage::Wake;
+use crate::view::View;
+use crate::wake::Wake;
 
 /// Adds everything that reads maps and moves what is on them.
 #[derive(Debug)]

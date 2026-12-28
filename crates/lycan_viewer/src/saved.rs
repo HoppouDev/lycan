@@ -5,8 +5,7 @@ use bevy::settings::{ReflectSettingsGroup, SaveSettingsSync, SettingsGroup, Sett
 use lycan_render::Look;
 use lycan_volume::FARTHEST;
 
-use crate::settings::Detail;
-use crate::settings::{LEAST, Settings};
+use crate::settings::{Detail, LEAST, Settings};
 
 /// Is the name of the folder for it, beside those of other programs.
 const NAME: &str = "lycan";

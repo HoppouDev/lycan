@@ -8,10 +8,12 @@ use lycan_window::{MainWindow, Mark as Shown, Show, Symbol};
 use slint::{ComponentHandle, Model};
 
 use super::{Front, fill};
-use crate::camera::{Click, Followed, Move, View};
-use crate::people::{Chosen, Crowd, HEIGHT, RADIUS, Selection};
+use crate::camera::{Click, Followed, Move};
+use crate::figures::{HEIGHT, RADIUS};
+use crate::people::{Chosen, Crowd, Selection};
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
+use crate::view::View;
 
 /// Is the height of a mark, and the size of a dot with the room around it.
 const SIZE: f32 = 24.0;

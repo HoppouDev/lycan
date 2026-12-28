@@ -17,13 +17,14 @@ use lycan_recording::samples::recording;
 use lycan_recording::{MapId, PlayerId};
 use lycan_render::{Land, Look, MapView, Rays, Rest, STILL, colors};
 
-use crate::camera::{Drive, EYES, Motion, Move, Pilot, Stir, Touch, View, is_flat};
+use crate::camera::{Drive, EYES, Motion, Move, Pilot, Stir, Touch};
 use crate::map::Reading;
 use crate::people::Chosen;
 use crate::playback::Playback;
 use crate::settings::{Settings, Viewpoint};
 use crate::stage::Stage;
 use crate::status::Status;
+use crate::view::{View, is_flat};
 use crate::viewer::Open;
 use crate::workshop::{Built, Source};
 

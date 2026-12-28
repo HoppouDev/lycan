@@ -8,13 +8,11 @@ use lycan_window::{Friend, Person, Show};
 use slint::{ComponentHandle, SharedString};
 
 use super::{Front, model};
-use crate::camera::View;
-use crate::now::Now;
-use crate::people::Chosen;
+use crate::people::{Activity, Chosen, Now};
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 use crate::text::{SHORT, date, long};
-use crate::words::Activity;
+use crate::view::View;
 
 /// Shows the person, and who else is picked.
 pub(super) fn show(

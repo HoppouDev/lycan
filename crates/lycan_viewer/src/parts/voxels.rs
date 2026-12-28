@@ -1,21 +1,23 @@
 //! Shows how voxels look, and explains them on the lower edge of the view.
 
-use crate::words::SCALES;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;
-use lycan_render::{Look, Rays, Terrain, colors::heat_at_night};
+use lycan_render::colors::heat_at_night;
+use lycan_render::{Look, Rays, Terrain};
 use lycan_volume::{FARTHEST, density};
 use lycan_window::Show;
 use slint::{Color, ComponentHandle};
 
 use super::{Front, model};
-use crate::camera::{Pilot, View, height, middle};
+use crate::camera::{Pilot, middle};
 use crate::map::Reading;
-use crate::settings::Detail;
-use crate::settings::{LEAST, Settings, Viewpoint};
+use crate::settings::{Detail, LEAST, Settings, Viewpoint};
 use crate::text::about;
+use crate::view::{View, height};
 use crate::workshop::Built;
 
+/// Are the lengths that the scale of a map can have in meters.
+pub(crate) const SCALES: [f32; 7] = [200.0, 100.0, 50.0, 20.0, 10.0, 5.0, 2.0];
 /// Is by which factor the least time changes with each step, because times differ by thousands.
 const FACTOR: f32 = 1.584_893_2;
 /// Counts the colors of the legend.
@@ -94,7 +96,11 @@ pub(super) fn show_legend(
         show.set_hottest("".into());
         return;
     }
-    let [cold, hot] = built.ends(pilot.is_flat);
+    let look = match pilot.is_flat {
+        true => Look::Flat,
+        false => settings.look,
+    };
+    let [cold, hot] = built.ends(look);
     // Without any voxels, the colors stand for nothing.
     if cold <= 0.0 {
         show.set_coldest("No voxels for this choice".into());

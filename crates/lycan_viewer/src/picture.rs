@@ -16,12 +16,13 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::RequestRedraw;
 use lycan_render::{Look, Rays, Rest, STILL, add_camera, shake};
 
-use crate::camera::{View, camera};
+use crate::camera::camera;
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::settings::PictureSize;
-use crate::stage::Wake;
 use crate::status::Status;
+use crate::view::View;
+use crate::wake::Wake;
 
 /// Is the folder for pictures.
 const PICTURES: &str = "pictures";
