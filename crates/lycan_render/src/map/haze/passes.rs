@@ -1,10 +1,16 @@
 //! Has the passes that fill the picture of the haze and show it.
 
+use std::num::NonZeroU32;
+
 use bevy::asset::load_embedded_asset;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::ecs::system::SystemParam;
-use bevy::pbr::{LightMeta, ShadowSamplers, ViewLightsUniformOffset, ViewShadowBindings};
+use bevy::pbr::{
+    LightMeta, LightProbesBuffer, LightProbesUniform, MAX_VIEW_LIGHT_PROBES, MeshPipeline,
+    RenderViewLightProbes, ShadowSamplers, ViewLightProbesUniformOffset, ViewLightsUniformOffset,
+    ViewShadowBindings,
+};
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics;
@@ -32,12 +38,18 @@ use crate::stroke::{Stroke, kept, paint};
 
 /// Is how many places on each side a group of the shader fills.
 const GROUP: u32 = 8;
+/// Is how many pictures of the surroundings a shader gets.
+const PROBES: NonZeroU32 = NonZeroU32::new(MAX_VIEW_LIGHT_PROBES as u32).unwrap();
 
 /// Has the pipelines and what they need.
 #[derive(Debug, Resource)]
 pub(crate) struct Pass {
     /// Has the camera, the sun and its shadows, with the numbers that Bevy gives them.
     lit_layout: BindGroupLayoutDescriptor,
+    /// Has the pictures of the surroundings, also with the numbers of Bevy.
+    around_layout: BindGroupLayoutDescriptor,
+    /// Says whether a shader can have several pictures in one place, without which it gets none.
+    has_around: bool,
     fill_layout: BindGroupLayoutDescriptor,
     show_layout: BindGroupLayoutDescriptor,
     fill: CachedComputePipelineId,
@@ -50,13 +62,24 @@ pub(crate) fn prepare(
     assets: Res<AssetServer>,
     fullscreen: Res<FullscreenShader>,
     cache: Res<PipelineCache>,
+    meshes: Res<MeshPipeline>,
 ) {
     let assets = assets.as_ref();
-    let [lit_layout, fill_layout, show_layout] = create_layouts();
+    let has_around = meshes.binding_arrays_are_usable;
+    let [lit_layout, around_layout, fill_layout, show_layout] = create_layouts(has_around);
+    let defs: &[&str] = match has_around {
+        true => &["ENVIRONMENT_MAP", "MULTIPLE_LIGHT_PROBES_IN_ARRAY"],
+        false => &[],
+    };
     let fill = cache.queue_compute_pipeline(ComputePipelineDescriptor {
         label: Some("fill haze".into()),
-        layout: vec![lit_layout.clone(), fill_layout.clone()],
+        layout: vec![
+            lit_layout.clone(),
+            around_layout.clone(),
+            fill_layout.clone(),
+        ],
         shader: load_embedded_asset!(assets, "fill.wesl"),
+        shader_defs: defs.iter().map(|&def| def.into()).collect(),
         ..default()
     });
     let show = cache.queue_render_pipeline(RenderPipelineDescriptor {
@@ -76,6 +99,8 @@ pub(crate) fn prepare(
     });
     commands.insert_resource(Pass {
         lit_layout,
+        around_layout,
+        has_around,
         fill_layout,
         show_layout,
         fill,
@@ -83,8 +108,8 @@ pub(crate) fn prepare(
     });
 }
 
-/// Returns what both passes need: the light, the picture to fill, and everything to show it.
-fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
+/// Returns what both passes need: the light, the surroundings, the picture to fill, and everything to show it.
+fn create_layouts(has_around: bool) -> [BindGroupLayoutDescriptor; 4] {
     let filterable = TextureSampleType::Float { filterable: true };
     let filtering = SamplerBindingType::Filtering;
     let lit = BindGroupLayoutEntries::with_indices(
@@ -94,8 +119,17 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
             (1, uniform_buffer_sized(true, None)),
             (5, texture_2d_array(TextureSampleType::Depth)),
             (6, sampler(SamplerBindingType::Comparison)),
+            (12, uniform_buffer::<LightProbesUniform>(true)),
         ),
     );
+    let around = BindGroupLayoutEntries::with_indices(
+        ShaderStages::COMPUTE,
+        (
+            (1, texture_cube(filterable).count(PROBES)),
+            (2, sampler(filtering)),
+        ),
+    );
+    let around: &[_] = if has_around { &around } else { &[] };
     let fill = BindGroupLayoutEntries::sequential(
         ShaderStages::COMPUTE,
         (
@@ -118,6 +152,7 @@ fn create_layouts() -> [BindGroupLayoutDescriptor; 3] {
     );
     [
         BindGroupLayoutDescriptor::new("lit haze", &lit),
+        BindGroupLayoutDescriptor::new("surroundings of haze", around),
         BindGroupLayoutDescriptor::new("fill haze", &fill),
         BindGroupLayoutDescriptor::new("show haze", &show),
     ]
@@ -149,23 +184,29 @@ pub(crate) fn fill(
         &ViewUniformOffset,
         &ViewLightsUniformOffset,
         &ViewShadowBindings,
+        (
+            &ViewLightProbesUniformOffset,
+            &RenderViewLightProbes<EnvironmentMapLight>,
+        ),
         &DynamicUniformIndex<Haze>,
     )>,
     sources: Sources,
-    lights: Res<LightMeta>,
+    (lights, probes): (Res<LightMeta>, Res<LightProbesBuffer>),
     samplers: Res<ShadowSamplers>,
     mut context: RenderContext,
 ) {
-    let (map, view, light, shadows, index) = view.into_inner();
+    let (map, view, light, shadows, (probe, around), index) = view.into_inner();
     let cache = &sources.cache;
     let (Some(pass), Some([haze, sky])) = (&sources.pass, sources.pictures(map)) else {
         return;
     };
-    let (Some(pipeline), Some(views), Some(lights), Some(hazes)) = (
+    let (Some(pipeline), Some(views), Some(lights), Some(probes), Some(hazes), Some(black)) = (
         cache.get_compute_pipeline(pass.fill),
         sources.views.uniforms.binding(),
         lights.view_gpu_lights.binding(),
+        probes.binding(),
         sources.hazes.uniforms().binding(),
+        sources.images.get(&BLACK),
     ) else {
         return;
     };
@@ -178,7 +219,27 @@ pub(crate) fn fill(
             (1, lights),
             (5, &shadows.directional_light_depth_texture_view),
             (6, &samplers.directional_light_comparison_sampler),
+            (12, probes),
         )),
+    );
+    let mut pictures: Vec<_> = around
+        .binding_index_to_textures
+        .iter()
+        .map(|ids| {
+            &*sources
+                .images
+                .get(ids.specular)
+                .unwrap_or(black)
+                .texture_view
+        })
+        .collect();
+    // The shader needs all of them, also those that no probe has.
+    pictures.resize(MAX_VIEW_LIGHT_PROBES, &*black.texture_view);
+    let around = BindGroupEntries::with_indices(((1, &pictures[..]), (2, &haze.sampler)));
+    let around = device.create_bind_group(
+        "surroundings of haze",
+        &cache.get_bind_group_layout(&pass.around_layout),
+        if pass.has_around { &around } else { &[] },
     );
     let own = device.create_bind_group(
         "fill haze",
@@ -200,8 +261,9 @@ pub(crate) fn fill(
         });
     let span = recorder.pass_span(&mut filling, "fill haze");
     filling.set_pipeline(pipeline);
-    filling.set_bind_group(0, &lit, &[view.offset, light.offset]);
-    filling.set_bind_group(1, &own, &[index.index()]);
+    filling.set_bind_group(0, &lit, &[view.offset, light.offset, **probe]);
+    filling.set_bind_group(1, &around, &[]);
+    filling.set_bind_group(2, &own, &[index.index()]);
     let [columns, rows] = [SIZE.width, SIZE.height].map(|side| side.div_ceil(GROUP));
     filling.dispatch_workgroups(columns, rows, 1);
     span.end(&mut filling);

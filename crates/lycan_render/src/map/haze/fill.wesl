@@ -4,6 +4,8 @@
 //! The game looks at one place of each cell in a frame and blends about 20 frames.
 //! Here each frame looks at several places that never change, so that nothing flickers.
 
+@if(ENVIRONMENT_MAP && MULTIPLE_LIGHT_PROBES_IN_ARRAY)
+import lycan_render::map::materials::probes::surroundings;
 import bevy_pbr::render::{
     mesh_view_bindings::{lights, view},
     shadow_sampling::sample_shadow_map_hardware,
@@ -15,10 +17,10 @@ import lycan_render::map::haze::haze::{NEAR_LAYERS, NEAREST, far_ahead, near_ahe
 import lycan_render::map::haze::look::{Haze, on_sky};
 import lycan_render::map::materials::units::INCH;
 
-@group(1) @binding(0) var<uniform> haze: Haze;
-@group(1) @binding(1) var sky: texture_cube<f32>;
-@group(1) @binding(2) var smooth_sampler: sampler;
-@group(1) @binding(3) var picture: texture_storage_3d<rgba16float, write>;
+@group(2) @binding(0) var<uniform> haze: Haze;
+@group(2) @binding(1) var sky: texture_cube<f32>;
+@group(2) @binding(2) var smooth_sampler: sampler;
+@group(2) @binding(3) var picture: texture_storage_3d<rgba16float, write>;
 
 /// Is how much of the light an inch of the densest mist holds back (`g_flScattering`).
 const DENSITY: f32 = 0.0022;
@@ -83,7 +85,7 @@ fn sun_at(place: vec3<f32>, ahead: f32) -> f32 {
     return mix(sun, 1.0, far);
 }
 
-/// Returns how much of the sun gets into a cell between two distances in meters.
+/// Returns how much of a cell between two distances in meters is in the sun.
 fn sun_in(cell: vec3<u32>, size: vec2<f32>, begin: f32, end: f32) -> f32 {
     var sum = 0.0;
     for (var i = 0u; i < PLACES; i++) {
@@ -93,9 +95,15 @@ fn sun_in(cell: vec3<u32>, size: vec2<f32>, begin: f32, end: f32) -> f32 {
         let ahead = mix(begin, end, (f32(i) + 0.5) / f32(PLACES));
         sum += sqrt(sun_at(view.world_position + sight * ahead, ahead));
     }
-    // The game averages the square root of the light, which makes shafts narrower.
-    let share = sum / f32(PLACES);
-    return share * share;
+    return sum / f32(PLACES);
+}
+
+/// Returns the light that comes from around a place.
+fn around(place: vec3<f32>) -> vec3<f32> {
+    @if(ENVIRONMENT_MAP && MULTIPLE_LIGHT_PROBES_IN_ARRAY)
+    return surroundings(place) * haze.mist;
+    @else
+    return vec3<f32>(0.0);
 }
 
 /// Returns the color of the haze that hides what is far away, and how much it hides (`Calculate`).
@@ -136,8 +144,11 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
             let faded = saturate((ahead - NEAREST) / FADE);
             let amount = mist(place) * DENSITY * stretch * (ahead - before) * faded;
             if amount > 0.0 {
-                let sun = sun_in(vec3<u32>(id.xy, i), across, begin * INCH, ahead * INCH);
-                light += exp(-thickness) * haze.sun * phase * sun * amount;
+                let sunny = sun_in(vec3<u32>(id.xy, i), across, begin * INCH, ahead * INCH);
+                let dim = around(place);
+                // The game averages the square root of the light, which makes shafts narrower.
+                let root = mix(sqrt(dim), sqrt(haze.sun * phase + dim), sunny);
+                light += exp(-thickness) * root * root * amount;
                 thickness += amount;
             }
             before = ahead;

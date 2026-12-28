@@ -12,6 +12,7 @@ struct Haze {
     falloff: f32,
     has_sky: u32,
     blur: vec2<f32>,
+    mist: vec3<f32>,
 }
 
 /// Returns a direction as the pictures of the sky have it.

@@ -291,6 +291,32 @@ fn below_roof(strength: f32, middle: Vec3, toward_sun: f32, size: f32) -> Stage 
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn mist_shows_the_light_around_it() {
+    let misty = Air {
+        mist: Mist {
+            strength: 1.0,
+            tint: Vec3::ONE,
+            sun: 0.0,
+        },
+        ..default()
+    };
+    let shoot = |is_covered| {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        // A black shape reflects nothing, so all the green is from mist in front of it.
+        let land = Land::mirror(is_covered).lit(Light::default(), BLACK);
+        world.insert_resource(land.in_air(&[("clear", misty)]));
+        let eye = Transform::from_xyz(0.0, 12.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let [lit, dark] = [false, true].map(shoot);
+    assert!(lit.green > dark.green + 0.05, "{dark:?} became {lit:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn shafts_of_light_hold_still() {
     // The edge of the roof is above the camera, so only the right half of the view is sunny.
     let mut stage = below_roof(1.0, Vec3::NEG_X * 1000.0, 100.0, 2000.0);

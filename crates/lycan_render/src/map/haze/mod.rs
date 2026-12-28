@@ -48,6 +48,8 @@ pub(crate) struct Haze {
     has_sky: u32,
     /// Is how blurred the sky is in this haze where it begins and ends.
     blur: Vec2,
+    /// Is the color of the mist.
+    mist: Vec3,
 }
 
 /// Creates the picture for the haze.
@@ -108,6 +110,7 @@ impl Haze {
             tint: distance.tint,
             falloff: distance.falloff,
             blur: blur.unwrap_or_default().into(),
+            mist: mist.tint,
             ..default()
         }
     }

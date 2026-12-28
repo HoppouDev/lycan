@@ -21,7 +21,7 @@ mod voxels;
 use bevy::asset::embedded_asset;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
 use bevy::core_pipeline::{Core3d, Core3dSystems};
-use bevy::pbr::main_transmissive_pass_3d;
+use bevy::pbr::{MeshPipelineSystems, main_transmissive_pass_3d};
 use bevy::prelude::*;
 use bevy::render::extract_component::{ExtractComponentPlugin, UniformComponentPlugin};
 use bevy::render::extract_resource::ExtractResourcePlugin;
@@ -66,7 +66,12 @@ impl Plugin for RenderPlugin {
             .init_resource::<map::shadows::Kept>()
             .add_systems(
                 RenderStartup,
-                (voxels::prepare, average::prepare, haze::prepare_passes),
+                (
+                    voxels::prepare,
+                    average::prepare,
+                    // Only Bevy's own pipeline tells whether shaders can have several pictures.
+                    haze::prepare_passes.after(MeshPipelineSystems),
+                ),
             )
             .add_systems(
                 Render,

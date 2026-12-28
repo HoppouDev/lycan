@@ -1,4 +1,4 @@
-//! Finds what surfaces reflect of the pictures that the game baked (`env_map.slangh`).
+//! Finds what surfaces and mist get from the pictures that the game baked (`env_map.slangh`).
 //!
 //! `probes.rs` gives each probe the low corner of its box as `falloff` and the high one as `parallax_correction_bounds`.
 //! The whole part of `intensity` is its rank, and the rest is how far it fades out.
@@ -53,28 +53,55 @@ fn picture(probe: i32, place: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>, r
     ).rgb;
 }
 
+/// Returns how much of the light at a place comes from a probe, after those with a lower rank.
+///
+/// What all of them leave is black, because one without a picture is behind everything.
+fn share(probe: i32, place: vec3<f32>) -> f32 {
+    // The camera has the black picture.
+    if light_probes.reflection_probes[probe].cubemap_index == light_probes.view_cubemap_index {
+        return 0.0;
+    }
+    let own = covered(probe, place);
+    if own <= 0.0 {
+        return 0.0;
+    }
+    let rank = floor(light_probes.reflection_probes[probe].intensity);
+    var before = 0.0;
+    for (var i = 0; i < light_probes.reflection_probe_count; i++) {
+        if floor(light_probes.reflection_probes[i].intensity) < rank {
+            before += covered(i, place);
+        }
+    }
+    return saturate(1.0 - before) * min(before + own, 1.0);
+}
+
+/// Returns the light that mist gets from all around it (`IndirectLightingFromIBL`).
+fn surroundings(place: vec3<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    for (var i = 0; i < light_probes.reflection_probe_count; i++) {
+        let part = share(i, place);
+        if part > 0.0 {
+            let number = light_probes.reflection_probes[i].cubemap_index;
+            let last = f32(textureNumLevels(specular_environment_maps[number]) - 1u);
+            let direction = seen(i, vec4<f32>(place, 1.0));
+            light += part * textureSampleLevel(
+                specular_environment_maps[number],
+                environment_map_sampler,
+                direction,
+                last,
+            ).rgb;
+        }
+    }
+    return light;
+}
+
 /// Returns the light that a surface reflects, which is none where no probe has a picture.
 fn reflection(place: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>, roughness: f32) -> vec3<f32> {
     var light = vec3<f32>(0.0);
     for (var i = 0; i < light_probes.reflection_probe_count; i++) {
-        // The camera has the black picture.
-        if light_probes.reflection_probes[i].cubemap_index == light_probes.view_cubemap_index {
-            continue;
-        }
-        let own = covered(i, place);
-        if own <= 0.0 {
-            continue;
-        }
-        let rank = floor(light_probes.reflection_probes[i].intensity);
-        var before = 0.0;
-        for (var j = 0; j < light_probes.reflection_probe_count; j++) {
-            if floor(light_probes.reflection_probes[j].intensity) < rank {
-                before += covered(j, place);
-            }
-        }
-        if before < 1.0 {
-            // What the probe leaves is black, because one without a picture is behind everything.
-            light += picture(i, place, normal, to_eye, roughness) * (1.0 - before) * min(before + own, 1.0);
+        let part = share(i, place);
+        if part > 0.0 {
+            light += picture(i, place, normal, to_eye, roughness) * part;
         }
     }
     return light;
