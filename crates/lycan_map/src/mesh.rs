@@ -19,6 +19,12 @@ pub struct Corners {
     pub uvs: Vec<Vec2>,
     /// Are linear colors that are multiplied with the texture, or nothing.
     pub colors: Vec<Vec4>,
+    /// Are the numbers of four bones that can move each corner, or nothing.
+    ///
+    /// Only characters have them, whose meshes are never cut or taken apart.
+    pub bones: Vec<[u16; 4]>,
+    /// Are how much each of these bones moves it, or nothing.
+    pub weights: Vec<[f32; 4]>,
 }
 
 impl Corners {
@@ -29,6 +35,8 @@ impl Corners {
         self.tangents.extend(from.tangents.get(corner));
         self.uvs.push(from.uvs[corner]);
         self.colors.extend(from.colors.get(corner));
+        self.bones.extend(from.bones.get(corner));
+        self.weights.extend(from.weights.get(corner));
         self.positions.len() as u32 - 1
     }
 

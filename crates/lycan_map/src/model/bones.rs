@@ -1,0 +1,264 @@
+//! Reads the bones of models, which move the corners of their meshes.
+
+use glam::{Affine3A, Mat4, Quat, Vec3};
+use heatel::kv3::Value;
+
+use super::{Part, list, meshes};
+use crate::error::Error;
+use crate::json;
+use crate::kv3;
+use crate::resource::Resource;
+
+/// Is a bone, or a named place on one, such as where a hand holds things.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bone {
+    /// Is its name, by which clothes find the bones of a body.
+    pub name: String,
+    /// Is the number of the bone that it hangs on.
+    pub parent: Option<usize>,
+    /// Is where it is, seen from that bone.
+    pub place: Vec3,
+    /// Is how it is turned, seen from that bone.
+    pub turn: Quat,
+}
+
+/// Says how a mesh follows a bone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bind {
+    /// Is the number of the bone.
+    pub bone: usize,
+    /// Turns places on the mesh into what the bone sees.
+    pub from_mesh: Affine3A,
+}
+
+/// Is a model that bones can move.
+#[derive(Debug)]
+pub(crate) struct Rigged {
+    /// Has all bones, each after the one that it hangs on.
+    pub(crate) bones: Vec<Bone>,
+    /// Has the named places on them.
+    pub(crate) attachments: Vec<Bone>,
+    /// Has the parts of each mesh, and its bones in the order in which its corners count them.
+    pub(crate) meshes: Vec<(Vec<Bind>, Vec<Part>)>,
+}
+
+/// Reads the most detailed form of a model with its bones.
+pub(crate) fn read(file: &Resource) -> Result<Rigged, Error> {
+    let data = kv3::read(file.block("DATA")?)?;
+    let bones = skeleton(&data).ok_or(Error::Unknown("skeleton"))?;
+    let corners = |buffer: &super::Buffer| {
+        let mut corners = buffer.vertices()?;
+        buffer.add_bones(&mut corners)?;
+        Ok(corners)
+    };
+    let mut attachments = Vec::new();
+    let mut all = Vec::new();
+    for (mesh, parts) in meshes(file, &data, corners)? {
+        let binds = binds(&mesh, &bones).ok_or(Error::Unknown("skeleton"))?;
+        let mut used = parts.iter().flat_map(|part| &part.mesh.corners().bones);
+        if used.any(|bones| bones.iter().any(|bone| usize::from(*bone) >= binds.len())) {
+            return Err(Error::Missing("bone"));
+        }
+        attachments.extend(places(&mesh, &bones).ok_or(Error::Unknown("attachment"))?);
+        all.push((binds, parts));
+    }
+    Ok(Rigged {
+        bones,
+        attachments,
+        meshes: all,
+    })
+}
+
+/// Returns all bones of a model.
+fn skeleton(data: &Value) -> Option<Vec<Bone>> {
+    let skeleton = data.get("m_modelSkeleton")?;
+    let names = [
+        "m_boneName",
+        "m_nParent",
+        "m_bonePosParent",
+        "m_boneRotParent",
+    ];
+    let [names, parents, places, turns] = names.map(|name| list(skeleton, name));
+    let bones = names.iter().zip(parents).zip(places.iter().zip(turns));
+    let bones = bones
+        .enumerate()
+        .map(|(i, ((name, parent), (place, turn)))| {
+            let parent = match parent.as_i64()? {
+                -1 => None,
+                // No bone can hang on itself in this order.
+                parent => Some(usize::try_from(parent).ok().filter(|parent| *parent < i)?),
+            };
+            Some(Bone {
+                name: name.as_str()?.to_owned(),
+                parent,
+                place: numbers(place)?.into(),
+                turn: json::turn(numbers(turn)?),
+            })
+        });
+    bones.collect()
+}
+
+/// Returns how a mesh follows its bones.
+fn binds(mesh: &Value, bones: &[Bone]) -> Option<Vec<Bind>> {
+    let binds = list(mesh.get("m_skeleton")?, "m_bones").iter().map(|bone| {
+        let [x, y, z]: [[f32; 4]; 3] = bytemuck::cast(numbers::<12>(bone.get("m_invBindPose")?)?);
+        let rows = Mat4::from_cols_array_2d(&[x, y, z, [0.0, 0.0, 0.0, 1.0]]);
+        Some(Bind {
+            bone: find(bones, bone.get("m_boneName")?)?,
+            from_mesh: Affine3A::from_mat4(rows.transpose()),
+        })
+    });
+    binds.collect()
+}
+
+/// Returns the named places on the bones of a mesh.
+fn places(mesh: &Value, bones: &[Bone]) -> Option<Vec<Bone>> {
+    let places = list(mesh, "m_attachments").iter().map(|place| {
+        let place = place.get("value")?;
+        // No place in the game follows several bones.
+        let first = |name| list(place, name).first();
+        Some(Bone {
+            name: place.get("m_name")?.as_str()?.to_owned(),
+            parent: Some(find(bones, first("m_influenceNames")?)?),
+            place: numbers(first("m_vInfluenceOffsets")?)?.into(),
+            turn: json::turn(numbers(first("m_vInfluenceRotations")?)?),
+        })
+    });
+    places.collect()
+}
+
+/// Returns the number of the bone with a name.
+fn find(bones: &[Bone], name: &Value) -> Option<usize> {
+    let name = name.as_str()?;
+    bones.iter().position(|bone| bone.name == name)
+}
+
+/// Returns the numbers of a list, if there are as many and all are real ones.
+fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
+    let numbers = value.as_array()?.iter().map(|number| {
+        let number = number.as_f64()? as f32;
+        number.is_finite().then_some(number)
+    });
+    numbers.collect::<Option<Vec<_>>>()?.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f32::consts::FRAC_PI_2;
+
+    use serde_json::{Value as Json, json};
+
+    use super::*;
+    use crate::kv3::tests::write;
+    use crate::model::buffer::tests::square;
+    use crate::resource::tests::{Packing, file};
+
+    /// Writes a square with an arm to its right, which a mesh and a model count in another order.
+    fn model(parents: [i32; 2], names: [&str; 2], packing: Packing) -> Resource {
+        let turn = Quat::from_rotation_z(FRAC_PI_2).to_array();
+        let data = json!({ "m_modelSkeleton": {
+            "m_boneName": ["root", "arm"], "m_nParent": parents,
+            "m_bonePosParent": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            "m_boneRotParent": [[0.0, 0.0, 0.0, 1.0], turn],
+        } });
+        let bone = |name: &str, rows: [f32; 12]| -> Json {
+            json!({ "m_boneName": name, "m_invBindPose": rows })
+        };
+        let mesh = json!({
+            "m_sceneObjects": [{ "m_drawCalls": [{
+                "m_vertexBuffers": [{ "m_hBuffer": 0 }], "m_indexBuffer": { "m_hBuffer": 0 },
+                "m_nIndexCount": 6, "m_material": "a.vmat",
+            }] }],
+            "m_skeleton": { "m_bones": [
+                bone(names[0], [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]),
+                bone(names[1], [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+            ] },
+            "m_attachments": [{ "key": "hold", "value": {
+                "m_name": "hold", "m_influenceNames": ["arm", "", ""],
+                "m_vInfluenceOffsets": [[0.0, 0.0, 2.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+                "m_vInfluenceRotations": [[0.0, 0.0, 0.0, 1.0]],
+            } }],
+        });
+        let blocks = [
+            ("DATA", write(&data, packing)),
+            ("MDAT", write(&mesh, packing)),
+            ("MBUF", square(packing, [0, 1, 3, 0, 3, 2])),
+        ];
+        let blocks = blocks.each_ref().map(|(name, block)| (*name, &**block));
+        Resource::new(file(&blocks, b"")).unwrap()
+    }
+
+    /// Returns where the bones hold the corners of the only mesh.
+    fn held(model: &Rigged) -> Vec<Vec3> {
+        let mut places: Vec<Affine3A> = Vec::new();
+        for bone in &model.bones {
+            let place = Affine3A::from_rotation_translation(bone.turn, bone.place);
+            let parent = bone
+                .parent
+                .map_or(Affine3A::IDENTITY, |parent| places[parent]);
+            places.push(parent * place);
+        }
+        let (binds, parts) = &model.meshes[0];
+        let corners = parts[0].mesh.corners();
+        let holds = corners.bones.iter().zip(&corners.weights);
+        let corners = corners
+            .positions
+            .iter()
+            .zip(holds)
+            .map(|(corner, (bones, weights))| {
+                let moved = bones.iter().zip(weights).map(|(bone, weight)| {
+                    let bind = binds[usize::from(*bone)];
+                    (places[bind.bone] * bind.from_mesh).transform_point3(*corner) * *weight
+                });
+                moved.sum()
+            });
+        corners.collect()
+    }
+
+    #[test]
+    fn bones_move_the_corners_that_they_hold() {
+        for packing in [Packing::Plain, Packing::Packed] {
+            let mut model = read(&model([-1, 0], ["arm", "root"], packing)).unwrap();
+            let corners = &model.meshes[0].1[0].mesh.corners().positions;
+            for (held, corner) in held(&model).iter().zip(corners) {
+                assert!(held.abs_diff_eq(*corner, 1e-5), "{held} is not {corner}");
+            }
+            model.bones[1].turn *= Quat::from_rotation_z(FRAC_PI_2);
+            // The last corner follows the arm by a fifth, and the root by the rest.
+            let expected = [[0.0, 0.0], [1.0, 0.0], [0.0, 0.0], [0.0, 0.6]];
+            for (held, expected) in held(&model).iter().zip(expected) {
+                let expected = Vec3::new(expected[0], expected[1], 0.0);
+                assert!(held.abs_diff_eq(expected, 1e-5), "{held} is not {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_named_place_hangs_on_its_bone() {
+        let model = read(&model([-1, 0], ["arm", "root"], Packing::Packed)).unwrap();
+        let hold = Bone {
+            name: "hold".to_owned(),
+            parent: Some(1),
+            place: Vec3::new(0.0, 0.0, 2.0),
+            turn: Quat::IDENTITY,
+        };
+        assert_eq!(model.attachments, [hold]);
+    }
+
+    #[test]
+    fn rejects_bones_that_hang_on_nothing_or_on_each_other() {
+        for parents in [[1, 0], [0, 0], [-1, 1], [-1, 2], [-1, -2]] {
+            let model = read(&model(parents, ["arm", "root"], Packing::Packed));
+            assert!(
+                matches!(model, Err(Error::Unknown("skeleton"))),
+                "{parents:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_meshes_with_bones_that_are_missing() {
+        let model = read(&model([-1, 0], ["arm", "leg"], Packing::Packed));
+        assert!(matches!(model, Err(Error::Unknown("skeleton"))));
+    }
+}

@@ -34,6 +34,7 @@ pub use crate::material::{
     Bank, BankLayer, Bumps, Flow, Fur, Fuzz, Glass, Kind, Material, Plant, Varied, Water, Wind,
 };
 pub use crate::mesh::{Corners, Mesh};
+pub use crate::model::bones::{Bind, Bone};
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};

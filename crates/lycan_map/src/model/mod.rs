@@ -1,5 +1,7 @@
 //! Reads the meshes of models.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "characters are not read yet"))]
+pub(crate) mod bones;
 mod buffer;
 
 use heatel::kv3::Value;
@@ -20,34 +22,42 @@ pub(crate) struct Part {
     pub(crate) material: String,
 }
 
-/// Reads the most detailed form of a model.
+/// Reads the most detailed form of a model without its bones, because nothing on a map moves.
 pub(crate) fn read(file: &Resource) -> Result<Vec<Part>, Error> {
-    // Models with a single form have no masks.
     let data = kv3::read(file.block("DATA")?)?;
-    let masks = list(&data, "m_refLODGroupMasks");
+    let meshes = meshes(file, &data, |buffer| buffer.vertices())?;
+    Ok(meshes.into_iter().flat_map(|(_, parts)| parts).collect())
+}
+
+/// Returns the parts of each mesh in the most detailed form, with what the file says about it.
+fn meshes(
+    file: &Resource,
+    data: &Value,
+    corners: impl Fn(&Buffer) -> Result<Corners, Error>,
+) -> Result<Vec<(Value, Vec<Part>)>, Error> {
+    // Models with a single form have no masks.
+    let masks = list(data, "m_refLODGroupMasks");
     let is_shown = |i: usize| {
         let mask = masks.get(i).and_then(Value::as_u64);
         mask.is_none_or(|mask| mask & MOST_DETAILED != 0)
     };
-    let mut parts = Vec::new();
     let meshes = file.blocks("MDAT").zip(file.blocks("MBUF")).enumerate();
-    for (_, (data, buffers)) in meshes.filter(|(i, _)| is_shown(*i)) {
+    let meshes = meshes.filter(|(i, _)| is_shown(*i));
+    let meshes = meshes.map(|(_, (data, buffers))| {
         let data = kv3::read(data)?;
         let [vertices, indices] = Buffer::read_all(buffers)?;
-        let vertices: Vec<Corners> = vertices
-            .iter()
-            .map(Buffer::vertices)
-            .collect::<Result<_, _>>()?;
+        let vertices: Vec<Corners> = vertices.iter().map(&corners).collect::<Result<_, _>>()?;
         let indices: Vec<Vec<u32>> = indices
             .iter()
             .map(Buffer::indices)
             .collect::<Result<_, _>>()?;
         let objects = list(&data, "m_sceneObjects").iter();
-        for call in objects.flat_map(|object| list(object, "m_drawCalls")) {
-            parts.push(part(call, &vertices, &indices)?);
-        }
-    }
-    Ok(parts)
+        let calls = objects.flat_map(|object| list(object, "m_drawCalls"));
+        let parts = calls.map(|call| part(call, &vertices, &indices));
+        let parts = parts.collect::<Result<_, _>>()?;
+        Ok((data, parts))
+    });
+    meshes.collect()
 }
 
 /// Returns the values of a list in an object, or none for anything else.
@@ -126,6 +136,7 @@ mod tests {
             let mesh = &parts[0].mesh;
             assert_eq!((parts[0].material.as_str(), mesh.len()), ("a.vmat", 2));
             let corners = mesh.corners();
+            assert!(corners.bones.is_empty() && corners.weights.is_empty());
             for corner in mesh.triangles().as_flattened() {
                 let corner = *corner as usize;
                 assert_eq!(corners.positions[corner].truncate(), corners.uvs[corner]);

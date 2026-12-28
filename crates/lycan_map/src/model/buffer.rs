@@ -1,5 +1,6 @@
 //! Reads the vertices and indices of models from their buffers.
 
+use std::borrow::Cow;
 use std::mem::offset_of;
 
 use bytemuck::{AnyBitPattern, CheckedBitPattern, NoUninit, Pod, Zeroable, checked};
@@ -80,6 +81,7 @@ enum Format {
     R32G32Float = 16,
     R10G10B10A2Uint = 24,
     R8G8B8A8Unorm = 28,
+    R8G8B8A8Uint = 30,
     R16G16Float = 34,
 }
 
@@ -152,16 +154,17 @@ impl<'a> Buffer<'a> {
         }
     }
 
-    /// Returns the corners of triangles.
+    /// Returns the bytes of all vertices.
+    fn unpacked(&self) -> Result<Cow<'a, [u8]>, Error> {
+        match self.is_packed() {
+            false => Ok(Cow::Borrowed(self.data)),
+            true => unpack(self.data, self.count, self.size).map(Cow::Owned),
+        }
+    }
+
+    /// Returns the corners of triangles, without their bones.
     pub(super) fn vertices(&self) -> Result<Corners, Error> {
-        let unpacked;
-        let data = match self.is_packed() {
-            false => self.data,
-            true => {
-                unpacked = unpack(self.data, self.count, self.size)?;
-                &unpacked
-            }
-        };
+        let data = &*self.unpacked()?;
         let positions = match self.attribute(b"POSITION") {
             Some((Some(Format::R32G32B32Float), at)) => self.each(data, at, Vec3::from_array)?,
             Some(_) => return Err(Error::Unknown("position")),
@@ -202,7 +205,29 @@ impl<'a> Buffer<'a> {
             tangents,
             uvs,
             colors,
+            ..Corners::default()
         })
+    }
+
+    /// Adds which bones move each corner, and how much.
+    pub(super) fn add_bones(&self, corners: &mut Corners) -> Result<(), Error> {
+        let data = &*self.unpacked()?;
+        corners.bones = match self.attribute(b"BLENDINDICES") {
+            Some((Some(Format::R8G8B8A8Uint), at)) => {
+                self.each(data, at, |bones: [u8; 4]| bones.map(u16::from))?
+            }
+            Some(_) => return Err(Error::Unknown("bones")),
+            None => return Err(Error::Missing("bones")),
+        };
+        corners.weights = match self.attribute(b"BLENDWEIGHT") {
+            Some((Some(Format::R8G8B8A8Unorm), at)) => {
+                self.each(data, at, |weights: [u8; 4]| weights.map(share))?
+            }
+            Some(_) => return Err(Error::Unknown("weights")),
+            // Such a mesh has a single bone.
+            None => vec![[1.0, 0.0, 0.0, 0.0]; self.count],
+        };
+        Ok(())
     }
 
     /// Returns the format of an attribute, if it is a known one, and where it is in each vertex.
@@ -313,14 +338,22 @@ pub(super) mod tests {
         let corners = [[0.0_f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
         // This normal is in the middle of the square, so it looks up.
         let normal = 512_u32 | 512 << 10 | 512 << 20 | 3 << 30;
-        let vertices = corners.map(|[x, y]| -> [[u8; 4]; 5] {
+        let vertices = corners.map(|[x, y]| -> [[u8; 4]; 7] {
             let [u, v] = [x, y].map(|side| f16::from_f32(side).to_le_bytes());
+            // The first bone holds the right side, and a fifth of the corner next to it.
+            let (bones, weights) = match (x, y) {
+                (1.0, _) => ([0; 4], [255, 0, 0, 0]),
+                (_, 1.0) => ([0, 1, 0, 0], [51, 204, 0, 0]),
+                _ => ([1, 0, 0, 0], [255, 0, 0, 0]),
+            };
             [
                 x.to_le_bytes(),
                 y.to_le_bytes(),
                 [0; 4],
                 normal.to_le_bytes(),
                 [u[0], u[1], v[0], v[1]],
+                bones,
+                weights,
             ]
         });
         let (vertex_data, index_data) = match packing {
@@ -337,6 +370,8 @@ pub(super) mod tests {
             attribute("POSITION", Format::R32G32B32Float, 0),
             attribute("NORMAL", Format::R10G10B10A2Uint, 12),
             attribute("TEXCOORD", Format::R16G16Float, 16),
+            attribute("BLENDINDICES", Format::R8G8B8A8Uint, 20),
+            attribute("BLENDWEIGHT", Format::R8G8B8A8Unorm, 24),
         ];
         // The attributes follow both entries, and then all data.
         let entries = size_of::<Head>();
@@ -362,7 +397,7 @@ pub(super) mod tests {
         };
         let first = Entry {
             attribute_count: attributes.len() as u32,
-            ..entry(entries, 4, 20, vertices_at, vertex_data.len())
+            ..entry(entries, 4, 28, vertices_at, vertex_data.len())
         };
         let second = entry(second, 6, 2, indices_at, index_data.len());
         [
@@ -374,5 +409,16 @@ pub(super) mod tests {
             &index_data,
         ]
         .concat()
+    }
+
+    #[test]
+    fn a_mesh_without_weights_follows_one_bone() {
+        let bytes = square(Packing::Packed, [0, 1, 3, 0, 3, 2]);
+        let [mut vertices, _] = Buffer::read_all(&bytes).unwrap();
+        let attributes = &mut vertices[0].attributes;
+        attributes.retain(|attribute| !attribute.has_name(b"BLENDWEIGHT"));
+        let mut corners = vertices[0].vertices().unwrap();
+        vertices[0].add_bones(&mut corners).unwrap();
+        assert_eq!(corners.weights, [[1.0, 0.0, 0.0, 0.0]; 4]);
     }
 }

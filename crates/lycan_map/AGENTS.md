@@ -14,7 +14,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `folders.rs` | Finds the workshop item with a map in Steam's folders |
 | `resource/`, `kv3.rs`, `json.rs` | Read the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
 | `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
-| `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them and their textures |
+| `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them, the bones that move them and their textures |
 | `material/` | Reads how surfaces look, with a file for each shader of the game that needs values |
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
 | `probe.rs` | Reads the pictures that surfaces reflect, and which of them are in front |
@@ -40,5 +40,6 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.
+  So `model::read` leaves out bones, and only `model::bones` reads them.
   `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.
 - The rule in `weather/clock.rs` has to stay exactly like in the game, with all its overflows, or the weather is another one.

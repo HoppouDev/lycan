@@ -270,6 +270,7 @@ mod tests {
             tangents: vec![Vec4::X],
             uvs: vec![Vec2::ONE],
             colors: vec![Vec4::ONE],
+            ..Corners::default()
         };
         let mut mesh = Mesh::new(corners, Vec::new());
         let mut paint = Paint {
