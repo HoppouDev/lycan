@@ -4,7 +4,6 @@ use glam::Vec3;
 use mat::{Memory, Process, Ptr64, Result};
 
 use crate::game::text;
-use crate::types::component::Component;
 use crate::types::game_object::GameObject;
 use crate::types::game_transform::GameTransform;
 use crate::types::network_object::NetworkObject;
@@ -23,11 +22,10 @@ pub(super) struct Body {
 /// Reads the body of a player, or nothing when a part of it moved in memory meanwhile.
 pub(super) fn body(
     sbox: &Process,
-    component: Component,
+    object: Ptr64<GameObject>,
     controller: Ptr64<PlayerController>,
 ) -> Result<Option<Body>> {
     let controller: PlayerController = sbox.read(controller)?;
-    let object = component.game_object;
     let owner = controller.component.game_object;
     if owner != object {
         return Ok(None);

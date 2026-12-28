@@ -6,34 +6,33 @@ use super::body::{body, world};
 use super::components::Index;
 use super::{Sample, read_each};
 use crate::game::find;
-use crate::types::component::Component;
+use crate::objects::Objects;
 
 /// Leads to the local player, and is null while no game is played.
 pub(super) const LOCAL: &str =
     "package.pom.mouse_fishing!Sandbox.Movement.MousePlayer.localInstance";
 
 /// Reads every player in Mouse Fishing.
-pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
+pub(super) fn everyone(sbox: &Process, objects: &Objects) -> Result<Vec<Sample>> {
+    let map = &objects.map;
     let local = find(sbox, map, &format!("[{LOCAL}]"))?;
     if local == Addr::default() {
         return Ok(Vec::new());
     }
-    // Updates move the fields of this class often, so the local player tells where they are.
-    let offset = |field| -> Result<u64> {
-        let at = find(sbox, map, &format!("{LOCAL}.{field}"))?;
-        Ok(at - local)
-    };
-    let controller = offset("PlayerController")?;
-    let model = offset("ModelRotationRoot")?;
     let view = yaw(sbox, map)?;
     let class = sbox.read_ptr(local)?;
     let index = Index::read(sbox, map, &scene())?;
     read_each(index.all(sbox, class)?, |at| {
-        let component: Component = sbox.read(at)?;
-        let Some(body) = body(sbox, component, sbox.read(at + controller)?)? else {
+        let mouse = objects.read(sbox, at)?;
+        let Some(body) = body(
+            sbox,
+            mouse.get("GameObject")?,
+            mouse.get("PlayerController")?,
+        )?
+        else {
             return Ok(None);
         };
-        let Some(model) = world(sbox, sbox.read(at + model)?)? else {
+        let Some(model) = world(sbox, mouse.get("ModelRotationRoot")?)? else {
             return Ok(None);
         };
         let is_local = at == local;

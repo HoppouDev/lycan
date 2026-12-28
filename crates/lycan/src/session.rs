@@ -2,10 +2,11 @@
 
 use std::time::Duration;
 
-use mat::{Map, Memory, Process};
+use mat::{Memory, Process};
 
 use crate::error::Result;
 use crate::game::GAME;
+use crate::objects::Objects;
 use crate::players::{self, Sample};
 use crate::server::{self, Server};
 
@@ -36,7 +37,7 @@ pub enum State {
 #[derive(Debug)]
 pub struct Session {
     sbox: Process,
-    map: Map,
+    objects: Objects,
     checks_left: u32,
 }
 
@@ -50,7 +51,7 @@ impl Session {
         Ok(Session {
             sbox: Process::find(GAME)?,
             // Nobody is found with an empty map, and that gets a real one.
-            map: Map::default(),
+            objects: Objects::default(),
             checks_left: CHECKS,
         })
     }
@@ -64,7 +65,7 @@ impl Session {
         if !self.sbox.is_running() {
             return Ok(State::Closed);
         }
-        let mut samples = match players::read(&self.sbox, &self.map) {
+        let mut samples = match players::read(&self.sbox, &self.objects) {
             Err(e @ mat::Error::Denied { .. }) => return Err(e.into()),
             Err(e) if e.is_fatal() => return Ok(State::Closed),
             found => found.unwrap_or_default(),
@@ -72,13 +73,13 @@ impl Session {
         if samples.is_empty() {
             // Rejoining leaves old copies of a game loaded, and each new map picks one at random.
             if let Ok(map) = self.sbox.map() {
-                self.map = map;
+                self.objects = Objects::new(map);
             }
             return Ok(State::Searching);
         }
         if self.checks_left > 0 {
             self.checks_left -= 1;
-            return match players::check_layout(&self.sbox, &self.map) {
+            return match players::check_layout(&self.sbox, &self.objects.map) {
                 Ok(()) => {
                     self.checks_left = 0;
                     // The check took a while, so the first samples are old.
@@ -98,6 +99,6 @@ impl Session {
     ///
     /// Fails when the game can't be read or an update changed its layout.
     pub fn server(&self, samples: &[Sample]) -> Result<Option<Server>> {
-        server::read(&self.sbox, &self.map, samples)
+        server::read(&self.sbox, &self.objects.map, samples)
     }
 }

@@ -11,6 +11,7 @@ pub mod session;
 
 mod error;
 mod game;
+mod objects;
 mod types;
 
 pub use self::error::Error;

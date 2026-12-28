@@ -13,7 +13,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `players/layout.rs` | Checks that the classes of the game are still as we know them |
 | `server.rs` | Reads the server and who is connected |
 | `game.rs` | Finds things by their names in the game's code |
-| `types/` | Mirrors the game's classes as they lie in memory, with a file for each |
+| `types/` | Mirrors the engine's classes as they lie in memory, with a file for each |
+| `objects.rs` | Reads objects of a gamemode by the names of their fields |
 | `error.rs` | Tells why the game can't be read |
 | `ids.rs` | Gives players and maps their ids, and turns players into captures |
 | `recorder/tape.rs` | Writes captures to the files of a recording |
@@ -25,6 +26,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 ## Rules
 
 - A game update can move the fields of a class, so every mirrored class that is read needs `Mirror` and a `check` before its first use.
+- Updates of a gamemode move its fields much more often, so read its classes by name with `Objects` instead of mirroring them.
 - Look up classes in `decompiled`, but take the offsets from the running game, because .NET orders fields itself.
 - The game goes on while it is read, so every read can fail or return garbage.
   Limit lengths, and try again instead of giving up.

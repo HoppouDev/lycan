@@ -23,7 +23,7 @@ pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
         if Addr::from(player.component.class) != class {
             return Ok(None);
         }
-        let body = body(sbox, player.component, player.controller)?;
+        let body = body(sbox, player.component.game_object, player.controller)?;
         Ok(body.map(|body| Sample {
             name: body.name,
             scene: body.scene,

@@ -9,9 +9,10 @@ mod mouse;
 mod sandbox;
 
 use glam::Vec3;
-use mat::{Addr, Map, Process, Ptr64, Result};
+use mat::{Addr, Process, Ptr64, Result};
 
 pub(crate) use self::layout::check_layout;
+use crate::objects::Objects;
 use crate::types::network_object::NetworkObject;
 
 /// Holds where a player is and which way they face at one moment.
@@ -38,11 +39,11 @@ pub struct Sample {
 /// # Errors
 ///
 /// Fails while no known game is played, or for good once s&box is gone.
-pub(crate) fn read(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
-    match sandbox::everyone(sbox, map) {
+pub(crate) fn read(sbox: &Process, objects: &Objects) -> Result<Vec<Sample>> {
+    match sandbox::everyone(sbox, &objects.map) {
         Err(e) if e.is_fatal() => Err(e),
         Ok(samples) if !samples.is_empty() => Ok(samples),
-        _ => mouse::everyone(sbox, map),
+        _ => mouse::everyone(sbox, objects),
     }
 }
 

@@ -1,0 +1,136 @@
+//! Reads objects of the game by the names of their fields.
+//!
+//! Updates often move the fields of a gamemode's classes, so these have no struct in `types`.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use mat::bytemuck::{AnyBitPattern, pod_read_unaligned};
+use mat::{Addr, Error, Map, Memory, Process, Result, Row, inspect};
+
+/// Is how many bytes of an object are searched for fields, which is more than any class here has.
+const LONGEST: usize = 0x1000;
+/// Clears the bits with which the garbage collector marks objects for a moment.
+const UNMARKED: u64 = !7;
+
+/// Has a map of the game, and remembers the classes that were looked up with it.
+#[derive(Debug, Default)]
+pub(crate) struct Objects {
+    pub(crate) map: Map,
+    /// Has each class by what its objects start with, which stays in place unlike the objects.
+    classes: RefCell<HashMap<u64, Rc<Class>>>,
+}
+
+/// Knows where the objects of a class have their fields.
+#[derive(Debug)]
+struct Class {
+    fields: HashMap<String, usize>,
+    /// Is where the last field ends.
+    size: usize,
+}
+
+/// Holds an object as it was at one moment.
+#[derive(Debug)]
+pub(crate) struct Object {
+    class: Rc<Class>,
+    bytes: Vec<u8>,
+}
+
+impl Objects {
+    pub(crate) fn new(map: Map) -> Self {
+        Objects {
+            map,
+            classes: RefCell::default(),
+        }
+    }
+
+    /// Reads the whole object at `at`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the object is null or was moved, or for good once s&box is gone.
+    pub(crate) fn read(&self, sbox: &Process, at: impl Into<Addr>) -> Result<Object> {
+        let at = at.into();
+        let start = sbox.read::<u64>(at)? & UNMARKED;
+        let known = self.classes.borrow().get(&start).map(Rc::clone);
+        let class = match known {
+            Some(class) => class,
+            None => {
+                let class = Rc::new(Class::of(sbox, &self.map, at)?);
+                self.classes.borrow_mut().insert(start, Rc::clone(&class));
+                class
+            }
+        };
+        let bytes = sbox.read_bytes(at, class.size)?;
+        // The game can put something else there between the two reads.
+        let found = bytes.first_chunk().map(|start| u64::from_le_bytes(*start));
+        match found.map(|start| start & UNMARKED) == Some(start) {
+            true => Ok(Object { class, bytes }),
+            false => Err(Error::NoObject(format!("the object at {at} was moved"))),
+        }
+    }
+}
+
+impl Class {
+    /// Looks up the class of the object at `at`.
+    fn of(sbox: &Process, map: &Map, at: Addr) -> Result<Self> {
+        let rows = inspect(sbox, map, &[at], LONGEST)?;
+        let size = |row: &Row| row.cells.first().map_or(0, |cell| cell.bytes.len());
+        let ends = rows.iter().map(|row| row.offset as usize + size(row));
+        let size = ends.max().unwrap_or_default();
+        let fields = rows.into_iter();
+        let fields = fields.filter_map(|row| Some((row.name?, row.offset as usize)));
+        let fields: HashMap<_, _> = fields.collect();
+        // Whatever is no object has no names, and remembering it would hide the real class.
+        match fields.is_empty() {
+            true => Err(Error::NoObject(format!("there is no object at {at}"))),
+            false => Ok(Class { fields, size }),
+        }
+    }
+}
+
+impl Object {
+    /// Returns the field that has this name in the game's code.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the class has no such field, or ends before `T` does.
+    pub(crate) fn get<T: AnyBitPattern>(&self, field: &str) -> Result<T> {
+        let start = self.class.fields.get(field);
+        let bytes = start.and_then(|start| self.bytes.get(*start..start + size_of::<T>()));
+        bytes
+            .map(pod_read_unaligned)
+            .ok_or_else(|| Error::NoObject(format!("no field {field}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fields_are_found_by_name_and_others_are_an_error() {
+        let fields = [("Stage", 8), ("Place.X", 12)];
+        let numbers = [
+            0,
+            0,
+            4,
+            1.5f32.to_bits(),
+            2.5f32.to_bits(),
+            3.5f32.to_bits(),
+        ];
+        let object = Object {
+            class: Rc::new(Class {
+                fields: fields.map(|(name, at)| (name.to_owned(), at)).into(),
+                size: size_of_val(&numbers),
+            }),
+            bytes: numbers.iter().flat_map(|n: &u32| n.to_le_bytes()).collect(),
+        };
+        assert_eq!(object.get::<i32>("Stage").unwrap(), 4);
+        assert_eq!(object.get::<[f32; 3]>("Place.X").unwrap(), [1.5, 2.5, 3.5]);
+        let error = object.get::<i32>("Bait").unwrap_err();
+        assert_eq!(error.to_string(), "no field Bait");
+        assert!(object.get::<[f32; 4]>("Place.X").is_err());
+    }
+}
