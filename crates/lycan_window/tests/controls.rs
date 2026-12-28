@@ -9,17 +9,20 @@
     reason = "a test ends when its window doesn't open"
 )]
 
+mod desk;
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::platform::software_renderer::MinimalSoftwareWindow;
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
     ComponentHandle, LogicalPosition, PhysicalSize, PlatformError, Rgb8Pixel, SharedString,
 };
 
-use controls::{Controls, Settings, Shape};
+use self::controls::{Controls, Settings, Shape};
+use self::desk::Desk;
 
 /// Has windows with controls to press.
 mod controls {
@@ -74,22 +77,6 @@ const STEP: Duration = Duration::from_millis(10);
 /// Is the side of the window, which has room for both shapes.
 const SIDE: u32 = 300;
 
-/// Runs Slint with a clock that only the test moves.
-struct Desk {
-    window: Rc<MinimalSoftwareWindow>,
-    clock: Rc<Cell<Duration>>,
-}
-
-impl Platform for Desk {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(Rc::<MinimalSoftwareWindow>::clone(&self.window))
-    }
-
-    fn duration_since_start(&self) -> Duration {
-        self.clock.get()
-    }
-}
-
 /// Is someone who presses controls and looks at them.
 struct Person<T> {
     controls: T,
@@ -109,13 +96,7 @@ impl Person<Controls> {
 
 impl<T: ComponentHandle> Person<T> {
     fn open(controls: impl FnOnce() -> Result<T, PlatformError>) -> Self {
-        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        let clock = Rc::new(Cell::new(Duration::ZERO));
-        let desk = Desk {
-            window: Rc::clone(&window),
-            clock: Rc::clone(&clock),
-        };
-        slint::platform::set_platform(Box::new(desk)).unwrap();
+        let Desk { window, clock } = Desk::open();
         let controls = controls().unwrap();
         window.set_size(PhysicalSize::new(SIDE, SIDE));
         controls.show().unwrap();

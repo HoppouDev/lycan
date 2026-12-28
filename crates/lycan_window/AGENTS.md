@@ -6,6 +6,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 What the controls do is in [lycan_viewer](../lycan_viewer/AGENTS.md).
 
 It is a crate of its own because Slint writes Rust that needs `unsafe`, which the other crates forbid.
+Miri can't check it, because its tests call libraries in C.
 
 ## Files
 

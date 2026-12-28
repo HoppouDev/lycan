@@ -1,0 +1,127 @@
+//! Checks the light, the shadows and the colors of the map.
+
+use std::f32::consts::FRAC_PI_2;
+
+use bevy::prelude::*;
+use lycan_render::Land;
+
+use super::{
+    color_at, difference, is_drawing, light, open_with_someone_at, put_camera, run_until,
+    take_last_picture,
+};
+use crate::view::View;
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn trees_throw_shadows_at_once_when_the_camera_jumps_below_them() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is between the ground and the sun.
+    let crown = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), true);
+    let land = Land::of(&[ground, crown]).lit(light(), [0.1; 3]);
+    stage.world().insert_resource(land);
+    let mut shoot = |height| {
+        let eye = Transform::from_xyz(0.0, height, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(stage.world(), eye);
+        let picture = take_last_picture(&mut stage);
+        // Taking a picture turns the camera on, and only one that rests can jump.
+        run_until(&mut stage, |world| !is_drawing(world));
+        color_at(&picture, picture.size() / 2)
+    };
+    // The first one is above the area where one can walk, where all trees are cut.
+    let [above, below] = [12.0, 9.0].map(&mut shoot);
+    assert!(difference(above, below) > 0.1, "{below:?} is not shady");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn high_trees_throw_shadows_wherever_the_camera_looks() {
+    let sun = vec3(0.661_44, 0.75, 0.0);
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    let shoot = |shapes: &[_], tilt: f32| {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        world.insert_resource(Land::of(shapes).lit(light(), [0.1; 3]));
+        let turn = Quat::from_rotation_z(tilt) * Quat::from_rotation_x(-FRAC_PI_2);
+        put_camera(
+            world,
+            Transform::from_xyz(0.0, 9.0, 0.0).with_rotation(turn),
+        );
+        let picture = take_last_picture(&mut stage);
+        let world = stage.world();
+        let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+        let (camera, transform) = view.single(world).unwrap();
+        let top = camera.world_to_viewport(transform, Vec3::Y * 2.0);
+        color_at(&picture, top.unwrap().as_uvec2())
+    };
+    let sunny = shoot(&[ground], 0.0);
+    let crown = (sun * 150.0, Vec3::splat(12.0), false);
+    for tilt in [-0.4, 0.0, 0.4] {
+        let shady = shoot(&[ground, crown], tilt);
+        let change = difference(sunny, shady);
+        assert!(change > 0.1, "there is no shadow with a tilt of {tilt}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_map_has_the_colors_of_the_game() {
+    // These are the light of the pond in the game and its dirt, and what its shaders make of them.
+    let light = lycan_map::Light {
+        // North is the other way than in the view, and z is up.
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        sun_color: [1.5, 1.49, 1.42],
+        sky_color: [0.741_62, 0.656_79, 0.855_81],
+        exposure: 1.319_508,
+        brightness: 1.185,
+        saturation: 1.04,
+    };
+    let dirt = [0.217_09, 0.109_49, 0.033_42];
+    let [sunny, shady] = [[183, 123, 53], [131, 72, 19]];
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is beside the camera, and between the ground and the sun.
+    let cloud = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), false);
+
+    let lands = [
+        (Land::of(&[ground]).lit(light, dirt), sunny),
+        (Land::of(&[ground, cloud]).lit(light, dirt), shady),
+        // In the strongest wind, a plant only has its second color.
+        (Land::of(&[ground]).lit(light, [1.0; 3]).windy(dirt), sunny),
+    ];
+    for (land, expected) in lands {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        world.insert_resource(land);
+        let eye = Transform::from_xyz(0.0, 6.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        let color = color_at(&picture, picture.size() / 2).to_u8_array_no_alpha();
+        let is_same = color
+            .iter()
+            .zip(expected)
+            .all(|(one, other)| one.abs_diff(other) <= 2);
+        assert!(is_same, "{color:?} is not {expected:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn water_colors_what_is_below_it() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let mut shoot = |land: Land| {
+        let world = stage.world();
+        world.insert_resource(land);
+        let eye = Transform::from_xyz(0.0, 15.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        // The shape is in the middle, and nothing is below the water beside it.
+        let middle = picture.size() / 2;
+        [middle, uvec2(middle.x, middle.y / 4)].map(|pixel| color_at(&picture, pixel))
+    };
+    let green = |color: Srgba| color.green - color.red.max(color.blue);
+    let bed = Land::of(&[(Vec3::ZERO, Vec3::splat(4.0), false)]);
+    let ([dry, _], [wet, beside]) = (shoot(bed), shoot(Land::pond()));
+    assert!(green(dry) < 0.05, "the shape is {dry:?} without water");
+    assert!(green(wet) > 0.1, "the shape is {wet:?} below water");
+    assert!(green(beside) < 0.05, "the water itself is {beside:?}");
+}

@@ -4,26 +4,17 @@
 //!
 //! [WCAG]: https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html
 
-use std::rc::Rc;
+mod desk;
 
 use lycan_window::{MainWindow, Theme};
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, WindowAdapter};
-use slint::{Color, ComponentHandle, PlatformError};
+use slint::{Color, ComponentHandle};
+
+use self::desk::Desk;
 
 /// Is the least contrast of text.
 const TEXT: f32 = 4.5;
 /// Is the least contrast of shapes that mean something.
 const SHAPE: f32 = 3.0;
-
-/// Opens windows that nobody sees.
-struct Desk;
-
-impl Platform for Desk {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-    }
-}
 
 /// Returns a color that lies over another one.
 fn over(front: Color, back: Color) -> Color {
@@ -55,7 +46,7 @@ fn contrast(a: Color, b: Color) -> f32 {
 
 #[test]
 fn everything_stands_out_from_what_is_behind_it() {
-    slint::platform::set_platform(Box::new(Desk)).unwrap();
+    Desk::open();
     let window = MainWindow::new().unwrap();
     let theme = window.global::<Theme>();
     let scheme = theme.get_scheme();

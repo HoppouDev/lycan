@@ -1,0 +1,170 @@
+//! Checks that voxels look like the time that was calculated.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use lycan_render::{Look, Rays, colors};
+
+use super::{color_at, is_at_rest, is_drawing, open_walk, put_camera, run_until, take_picture};
+use crate::camera::Move;
+use crate::playback::Playback;
+use crate::settings::Settings;
+use crate::view::{Dimensions, View};
+use crate::workshop::Built;
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
+    let place = vec3(3.0, 1.0, -2.0);
+    // Someone runs past, whose short time gets the first color, and nobody is in the way at the end.
+    let people: Vec<_> = (0..=200)
+        .map(|i| [(0, place), (1, vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0))])
+        .collect();
+    let mut stage = open_walk(&people, &[(20_000, 0, &[][..])]);
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+
+    // The camera goes to everything first, and must not do that after it was put somewhere.
+    run_until(&mut stage, is_at_rest);
+    stage.world().resource_mut::<Playback>().moment = Duration::from_secs(20);
+    let eye = Transform::from_translation(place + vec3(1.0, 1.0, 3.0)).looking_at(place, Vec3::Y);
+    let world = stage.world();
+    put_camera(world, eye);
+    stage.update();
+    run_until(&mut stage, is_at_rest);
+    let picture = take_picture(&mut stage);
+
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform, &Rays), With<View>>();
+    let (camera, transform, rays) = view.single(world).unwrap();
+    let voxels = world.resource::<Built>().voxels.read().unwrap();
+    let back = colors::color(colors::NIGHT).to_srgba();
+    let is_drawn = |pixel: UVec2| {
+        let color = color_at(&picture, pixel);
+        (color.to_vec3() - back.to_vec3()).length() > 0.05
+    };
+    let is_hit = |pixel: UVec2| {
+        let ray = camera.viewport_to_world(transform, pixel.as_vec2() + 0.5);
+        let ray = ray.unwrap();
+        voxels.hit(ray.origin, *ray.direction, rays.least).is_some()
+    };
+    let size = picture.size();
+    let pixels = (0..size.y)
+        .step_by(4)
+        .flat_map(|y| (0..size.x).step_by(4).map(move |x| uvec2(x, y)));
+    let pixels: Vec<UVec2> = pixels.collect();
+    let hits = pixels.iter().filter(|pixel| is_hit(**pixel)).count();
+    let wrong = pixels
+        .iter()
+        .filter(|pixel| is_hit(**pixel) != is_drawn(**pixel))
+        .count();
+    assert!(hits > 200, "only {hits} pixels show the surface");
+    // Only pixels at the edge may differ, because the processor doesn't blend between voxels.
+    assert!(wrong * 5 < hits, "{wrong} of {hits} pixels are wrong");
+
+    // The place with the most time has the last color of Viridis, which is yellow.
+    let middle = camera.world_to_viewport(transform, place).unwrap();
+    let middle = middle.as_uvec2();
+    let color = color_at(&picture, middle);
+    assert!(
+        color.red > 2.0 * color.blue && color.green > 2.0 * color.blue,
+        "{color:?} is not yellow"
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
+    // A crowd and someone who runs past get the last and the first color, and so nobody else does.
+    let (alone, below) = (vec3(4.0, 1.0, 0.0), vec3(-4.0, 1.0, 0.0));
+    let up = |meters: f32| below + Vec3::Y * meters;
+    let people: Vec<_> = (0..=200)
+        .map(|i| {
+            let runner = vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0);
+            let crowd = (5..60).map(|player| (player, vec3(0.0, 1.0, 9.0)));
+            let others = [
+                (0, alone),
+                (1, below),
+                (2, up(5.0)),
+                (3, up(10.0)),
+                (4, runner),
+            ];
+            others.into_iter().chain(crowd).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut stage = open_walk(&people, &[(20_000, 0, &[][..])]);
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    run_until(&mut stage, |world| !is_drawing(world));
+    stage.world().resource_mut::<Playback>().moment = Duration::from_secs(20);
+    let moves = [
+        Move::Above,
+        Move::Turn(45.0),
+        Move::Tilt(30.0),
+        Move::Zoom(0.9),
+    ];
+    for ask in moves {
+        stage.world().write_message(ask);
+        stage.update();
+    }
+    run_until(&mut stage, is_at_rest);
+    let picture = take_picture(&mut stage);
+
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(world).unwrap();
+    assert!(Dimensions::of(camera).is_flat());
+    assert!(transform.forward().dot(Vec3::NEG_Y) > 0.9999);
+    assert!(transform.up().dot(Vec3::NEG_Z) > 0.9999);
+    let on_view = |place| camera.world_to_viewport(transform, place).unwrap();
+    // Without perspective, the height of a place doesn't matter.
+    assert!(on_view(below).distance(on_view(up(10.0))) < 0.1);
+    let [more, less] = [below, alone].map(|place| {
+        let color = color_at(&picture, on_view(place).as_uvec2());
+        color.red + color.green
+    });
+    assert!(more > less + 0.05, "{more} is not brighter than {less}");
+
+    // Going back to 3D brings the perspective back.
+    stage.world().write_message(Move::Above);
+    stage.update();
+    run_until(&mut stage, |world| !is_drawing(world));
+    let (camera, transform) = view.single(stage.world()).unwrap();
+    assert!(!Dimensions::of(camera).is_flat());
+    assert!(transform.forward().dot(Vec3::NEG_Y) < 0.9);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn someone_in_front_of_the_fog_hides_it() {
+    let place = Vec3::Y;
+    let front = [(2, vec3(0.0, 0.2, 3.0))];
+    // Someone stands behind for long, someone runs past, and a third one comes to the front later.
+    let people: Vec<_> = (0..=200)
+        .map(|i| [(0, place), (1, vec3(i as f32 * 0.4 - 40.0, 1.0, -12.0))])
+        .collect();
+    let mut stage = open_walk(
+        &people,
+        &[
+            (20_000, 0, &front[..]),
+            (20_050, 0, &front[..]),
+            (30_000, 0, &[][..]),
+        ],
+    );
+    stage.world().resource_mut::<Settings>().look = Look::Fog;
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    run_until(&mut stage, |world| !is_drawing(world));
+    // Time is at the feet of whoever stands behind, and the body of the other person is before it.
+    let eye = Transform::from_translation(vec3(0.0, 1.0, 9.0)).looking_to(Vec3::NEG_Z, Vec3::Y);
+    let world = stage.world();
+    put_camera(world, eye);
+    let [with, without] = [20_020, 30_000].map(|moment| {
+        let moment = Duration::from_millis(moment);
+        stage.world().resource_mut::<Playback>().moment = moment;
+        stage.update();
+        run_until(&mut stage, is_at_rest);
+        let picture = take_picture(&mut stage);
+        color_at(&picture, picture.size() / 2)
+    });
+    let yellow = |color: Srgba| color.red.min(color.green) - color.blue;
+    assert!(yellow(without) > 0.2, "{without:?} is no fog");
+    assert!(yellow(with) < 0.1, "{with:?} is not the figure");
+}

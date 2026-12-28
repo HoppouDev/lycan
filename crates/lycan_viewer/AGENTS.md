@@ -79,6 +79,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | `clock.rs` | Lets water and wind move |
 | `scene.rs` | Draws views for the benchmark in `benches/` |
 | `text.rs` | Writes times and names |
+| `tests/` | Checks on the graphics card what several of them do together, with a file for each topic |
 
 ## Rules
 

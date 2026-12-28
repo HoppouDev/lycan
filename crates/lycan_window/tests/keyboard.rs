@@ -5,14 +5,17 @@
     reason = "a test ends when its window doesn't open"
 )]
 
+mod desk;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
 use lycan_window::{Action, Do, Event, Friend, MainWindow, Note, Person, Show};
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Key, Platform, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, ModelRc, PhysicalSize, PlatformError, SharedString, VecModel};
+use slint::platform::{Key, WindowEvent};
+use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, VecModel};
+
+use self::desk::Desk;
 
 /// Is long enough for cards to slide away.
 const SLIDE: Duration = Duration::from_millis(400);
@@ -28,22 +31,6 @@ const PERSON: [Action; 5] = [
     Action::Clear,
 ];
 
-/// Runs Slint with a clock that only the test moves.
-struct Desk {
-    window: Rc<MinimalSoftwareWindow>,
-    clock: Rc<Cell<Duration>>,
-}
-
-impl Platform for Desk {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(Rc::<MinimalSoftwareWindow>::clone(&self.window))
-    }
-
-    fn duration_since_start(&self) -> Duration {
-        self.clock.get()
-    }
-}
-
 /// Is someone who only has a keyboard.
 struct Typist {
     main: MainWindow,
@@ -55,14 +42,7 @@ struct Typist {
 
 impl Typist {
     fn new(width: u32) -> Self {
-        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-        let clock = Rc::new(Cell::new(Duration::ZERO));
-        let desk = Desk {
-            window: Rc::clone(&window),
-            clock: Rc::clone(&clock),
-        };
-        // Every test has its own thread, and shares the window between its steps.
-        slint::platform::set_platform(Box::new(desk)).unwrap();
+        let Desk { window, clock } = Desk::open();
         let main = MainWindow::new().unwrap();
         window.set_size(PhysicalSize::new(width, 900));
         let typed = Rc::new(RefCell::new(Vec::new()));
