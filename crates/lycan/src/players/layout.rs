@@ -2,7 +2,7 @@
 
 use mat::{Addr, Map, Memory, Process, Ptr64};
 
-use super::components::{addresses, entry_of};
+use super::components::Index;
 use super::mouse::{self, LOCAL};
 use super::sandbox::{PLAYER, SCENE};
 use crate::error::{Error, Result};
@@ -33,9 +33,10 @@ pub(crate) fn check_layout(sbox: &Process, map: &Map) -> Result<()> {
         true => mouse::scene(),
         false => SCENE.to_owned(),
     };
-    let index = find(sbox, map, &format!("[{scene}.objectIndex]"))?;
-    check::<Dictionary>(sbox, map, index)?;
-    let entry = entry_of(sbox, map, &scene, class)?.ok_or(Error::Nobody)?;
+    let at = find(sbox, map, &format!("[{scene}.objectIndex]"))?;
+    check::<Dictionary>(sbox, map, at)?;
+    let index = Index::read(sbox, map, &scene)?;
+    let entry = index.entry(class).ok_or(Error::Nobody)?;
     check::<RuntimeType>(sbox, map, entry.key.into())?;
     check::<HashSetEx>(sbox, map, entry.value.into())?;
     let set: HashSetEx = sbox.read(entry.value)?;
@@ -46,7 +47,7 @@ pub(crate) fn check_layout(sbox: &Process, map: &Map) -> Result<()> {
         let controller = find(sbox, map, &controller)?;
         return check_parts(sbox, map, sbox.read(mouse)?, Ptr64::new(controller.get()));
     }
-    let players = addresses(sbox, map, &scene, class)?;
+    let players = index.all(sbox, class)?;
     let &at = players.first().ok_or(Error::Nobody)?;
     check::<Player>(sbox, map, at)?;
     let player: Player = sbox.read(at)?;

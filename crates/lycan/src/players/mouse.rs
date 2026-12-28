@@ -3,7 +3,7 @@
 use mat::{Addr, Map, Memory, Process, Result};
 
 use super::body::{body, world};
-use super::components::addresses;
+use super::components::Index;
 use super::{Sample, read_each};
 use crate::game::find;
 use crate::types::component::Component;
@@ -27,7 +27,8 @@ pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
     let model = offset("ModelRotationRoot")?;
     let view = yaw(sbox, map)?;
     let class = sbox.read_ptr(local)?;
-    read_each(addresses(sbox, map, &scene(), class)?, |at| {
+    let index = Index::read(sbox, map, &scene())?;
+    read_each(index.all(sbox, class)?, |at| {
         let component: Component = sbox.read(at)?;
         let Some(body) = body(sbox, component, sbox.read(at + controller)?)? else {
             return Ok(None);

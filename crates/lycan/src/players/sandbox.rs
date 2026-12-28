@@ -3,7 +3,7 @@
 use mat::{Addr, Map, Memory, Process, Result};
 
 use super::body::body;
-use super::components::addresses;
+use super::components::Index;
 use super::{Sample, read_each};
 use crate::game::find;
 use crate::types::player::Player;
@@ -17,7 +17,8 @@ pub(super) const SCENE: &str = "Sandbox.Engine!Sandbox.Engine.GlobalContext.Game
 pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<Vec<Sample>> {
     let class = find(sbox, map, PLAYER)?;
     let local = find(sbox, map, &format!("[{PLAYER}.LocalPlayer]"))?;
-    read_each(addresses(sbox, map, SCENE, class)?, |at| {
+    let index = Index::read(sbox, map, SCENE)?;
+    read_each(index.all(sbox, class)?, |at| {
         let player: Player = sbox.read(at)?;
         if Addr::from(player.component.class) != class {
             return Ok(None);
