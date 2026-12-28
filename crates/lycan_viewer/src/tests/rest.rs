@@ -1,20 +1,21 @@
 //! Checks that only what changes is drawn again.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
+use lycan_map::Air;
 use lycan_recording::samples::recording;
-use lycan_render::{Land, MapView, Rest, STILL};
+use lycan_render::{CurrentWeather, Land, MapView, Rest, STILL};
 
 use super::{
-    VIEW, color_at, difference, is_drawing, light, open, open_walk, open_with_someone_at,
+    PATIENCE, VIEW, color_at, difference, is_drawing, light, open, open_walk, open_with_someone_at,
     put_camera, run_until, take_picture,
 };
 use crate::camera::Motion;
 use crate::playback::Playback;
-use crate::settings::Settings;
+use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::view::View;
@@ -146,6 +147,31 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     stage.world().resource_mut::<Motion>().has_focus = false;
     stage.update();
     assert!(!is_map_drawn(&mut stage), "it goes on without the focus");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn another_weather_wakes_a_view_that_rests() {
+    let mut stage = open_with_someone_at(Vec3::ZERO);
+    let foggy = Air {
+        sky_color: Vec3::ONE,
+        ..default()
+    };
+    let shapes = [(Vec3::ZERO, Vec3::splat(4.0), false)];
+    let land = Land::of(&shapes).in_air(&[("clear", Air::default()), ("fog", foggy)]);
+    stage.world().insert_resource(land);
+    stage.world().resource_mut::<Settings>().weather = WeatherChoice::Clear;
+    let start = Instant::now();
+    while stage.update() {
+        assert!(start.elapsed() < PATIENCE, "the view never rests");
+    }
+    stage.world().resource_mut::<Settings>().weather = WeatherChoice::Fog;
+    for _ in 0..10 {
+        stage.update();
+    }
+    let change = stage.world().resource::<CurrentWeather>().0;
+    assert_eq!((change.from, change.to), (0, 1));
+    assert!(!change.since.is_zero(), "the weather stands still");
 }
 
 #[test]

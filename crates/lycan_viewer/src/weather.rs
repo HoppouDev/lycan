@@ -102,10 +102,13 @@ pub(crate) fn follow(
     };
     let real = weather.at(opened.time(playback.moment.into()).since_epoch());
     let next = outlook.next(settings.weather, weather, real, current.0, time.delta());
+    // A change starts with the air of the weather before, so the air alone would not wake a view that rests.
+    let is_same_kind = (current.0.from, current.0.to) == (next.from, next.to);
     current.set_if_neq(CurrentWeather(next));
     let (air, dew) = (weather.air(&next), weather.dew(&next));
     let is_same_mist = !has_mist.set_if_neq(HasMist(settings.has_mist));
-    outlook.left = match is_same_mist && (outlook.air, outlook.dew) == (air, dew) {
+    let is_same_air = (outlook.air, outlook.dew) == (air, dew);
+    outlook.left = match is_same_kind && is_same_mist && is_same_air {
         true => outlook.left.saturating_sub(1),
         false => BLENDED,
     };
