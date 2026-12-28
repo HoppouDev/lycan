@@ -52,6 +52,7 @@ With such a limit, the shadows of high trees would come and go whenever the came
 
 `surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, and `water.wesl` that for water.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+Bumps need the directions of the texture, which only the meshes of materials with bumps keep.
 Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
 Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
 

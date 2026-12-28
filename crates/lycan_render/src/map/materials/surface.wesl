@@ -8,6 +8,7 @@ import bevy_pbr::render::{
     mesh_bindings::mesh,
     mesh_functions::{
         get_world_from_local, mesh_normal_local_to_world, mesh_position_local_to_world,
+        mesh_tangent_local_to_world,
     },
     view_transformations::position_world_to_clip,
 };
@@ -197,6 +198,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.uv = corner.uv;
     @if(VERTEX_NORMALS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
     out.world_normal = mesh_normal_local_to_world(corner.normal, packed.instance_index);
+    @if(VERTEX_TANGENTS && !PREPASS_PIPELINE)
+    out.world_tangent = mesh_tangent_local_to_world(world, corner.tangent, packed.instance_index);
     @if(VERTEX_COLORS)
     out.color = corner.color;
     @if(PLANT && VERTEX_COLORS && !PREPASS_PIPELINE)
@@ -289,19 +292,17 @@ fn unfolded(folded: vec2<f32>) -> vec3<f32> {
     return normalize(vec3<f32>(side, 1.0 - abs(side.x) - abs(side.y)));
 }
 
-/// Returns a direction on the surface in the world.
-///
-/// The meshes don't have the directions of their textures, but neighboring pixels tell them.
-fn bent(bump: vec3<f32>, normal: vec3<f32>, place: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
-    let right = cross(dpdy(place), normal);
-    let down = cross(normal, dpdx(place));
-    let turn = sign(dot(dpdx(place), right));
-    let u = (right * dpdx(uv.x) + down * dpdy(uv.x)) * turn;
-    let v = (right * dpdx(uv.y) + down * dpdy(uv.y)) * turn;
-    if min(dot(u, u), dot(v, v)) <= 0.0 {
-        return normal;
+/// Returns a direction on the surface in the world (`TransformNormal`).
+fn bent(bump: vec3<f32>, normal: vec3<f32>, in: VertexOutput) -> vec3<f32> {
+    @if(VERTEX_TANGENTS) {
+        let tangent = in.world_tangent.xyz;
+        let right = normalize(tangent - normal * dot(tangent, normal));
+        let down = cross(normal, right) * in.world_tangent.w;
+        // Textures have their green pointing up, but go down.
+        return normalize(bump.x * right - bump.y * down + bump.z * normal);
     }
-    return normalize(bump.x * normalize(u) + bump.y * normalize(v) + bump.z * normal);
+    @else
+    return normal;
 }
 
 /// Returns the color of a plant, which gets another one below and in the wind.
@@ -385,12 +386,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let bank = mixed(in);
         surface.color = bank.color;
         surface.roughness = bank.roughness;
-        surface.normal = bent(bank.bump, normal, in.world_position.xyz, in.uv);
+        surface.normal = bent(bank.bump, normal, in);
     }
     @if(BUMPS) {
         let bump = read(own.bumps, in.uv).rgb;
         surface.roughness = pow(bump.b, look.roughness_power);
-        surface.normal = bent(unfolded(bump.rg), normal, in.world_position.xyz, in.uv);
+        surface.normal = bent(unfolded(bump.rg), normal, in);
     }
     @if(!BANK && !PLANT && !FUR)
     surface.shade = read(own.shade, in.uv).r;

@@ -75,6 +75,7 @@ impl Attribute {
 #[derive(Clone, Copy, Debug, CheckedBitPattern, NoUninit)]
 #[expect(dead_code, reason = "only the bytes of a file create most of them")]
 enum Format {
+    R32G32B32A32Float = 2,
     R32G32B32Float = 6,
     R32G32Float = 16,
     R10G10B10A2Uint = 24,
@@ -171,6 +172,15 @@ impl<'a> Buffer<'a> {
             Some((Some(Format::R32G32B32Float), at)) => self.each(data, at, Vec3::from_array)?,
             _ => return Err(Error::Unknown("normal")),
         };
+        let tangents = match (self.attribute(b"TANGENT"), self.attribute(b"NORMAL")) {
+            (Some((Some(Format::R32G32B32A32Float), at)), _) => {
+                self.each(data, at, Vec4::from_array)?
+            }
+            (None, Some((Some(Format::R10G10B10A2Uint), at))) => {
+                self.each(data, at, unfold_tangent)?
+            }
+            _ => Vec::new(),
+        };
         let uvs = match self.attribute(b"TEXCOORD") {
             Some((Some(Format::R16G16Float), at)) => {
                 let widen = |uv: [f16; 2]| Vec2::from_array(uv.map(f16::to_f32));
@@ -189,6 +199,7 @@ impl<'a> Buffer<'a> {
         Ok(Corners {
             positions,
             normals,
+            tangents,
             uvs,
             colors,
         })
@@ -228,6 +239,27 @@ fn unfold(packed: u32) -> Vec3 {
     let fold = (-z).clamp(0.0, 1.0);
     let open = |side: f32| side - fold.copysign(side);
     Vec3::new(open(x), open(y), z).normalize_or(Vec3::Z)
+}
+
+/// Unfolds the direction of the texture, which follows the normal as an angle and a side.
+fn unfold_tangent(packed: u32) -> Vec4 {
+    let normal = unfold(packed);
+    let folded = (packed >> 20 & 1023) as f32 / 1023.0;
+    let half = (folded - 0.5).signum();
+    let x = -half * 4.0 * folded + 1.0 + half * 2.0;
+    let on_plane = Vec2::new(x, half * (1.0 - x.abs())).normalize_or(Vec2::X);
+    // These are two directions across the normal, which the game finds without a branch.
+    let sign = 1.0_f32.copysign(normal.z);
+    let a = -1.0 / (sign + normal.z);
+    let b = normal.x * normal.y * a;
+    let first = Vec3::new(
+        1.0 + sign * normal.x * normal.x * a,
+        sign * b,
+        -sign * normal.x,
+    );
+    let second = Vec3::new(b, sign + normal.y * normal.y * a, -normal.y);
+    let side = if packed >> 30 > 1 { 1.0 } else { -1.0 };
+    (first * on_plane.x + second * on_plane.y).extend(side)
 }
 
 /// Unpacks vertices, whose size the library needs as a type.
@@ -280,7 +312,7 @@ pub(super) mod tests {
     pub(in crate::model) fn square(packing: Packing, indices: [u16; 6]) -> Vec<u8> {
         let corners = [[0.0_f32, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
         // This normal is in the middle of the square, so it looks up.
-        let normal = 512_u32 | 512 << 10;
+        let normal = 512_u32 | 512 << 10 | 512 << 20 | 3 << 30;
         let vertices = corners.map(|[x, y]| -> [[u8; 4]; 5] {
             let [u, v] = [x, y].map(|side| f16::from_f32(side).to_le_bytes());
             [

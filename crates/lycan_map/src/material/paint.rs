@@ -80,6 +80,10 @@ impl Paint {
         if matches!(self.material.kind, Kind::Plain | Kind::Varied(_)) {
             mesh.remove_colors();
         }
+        // Only bumps need to know where the texture goes.
+        if self.material.bumps.is_none() && !matches!(self.material.kind, Kind::Bank(_)) {
+            mesh.remove_tangents();
+        }
         mesh.repeat_texture(self.repeat);
     }
 }
@@ -260,6 +264,7 @@ mod tests {
         let corners = Corners {
             positions: vec![Vec3::ZERO],
             normals: vec![Vec3::Z],
+            tangents: vec![Vec4::X],
             uvs: vec![Vec2::ONE],
             colors: vec![Vec4::ONE],
         };

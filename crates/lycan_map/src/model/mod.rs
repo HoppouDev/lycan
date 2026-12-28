@@ -91,7 +91,7 @@ fn part(call: &Value, vertices: &[Corners], indices: &[Vec<u32>]) -> Result<Part
 
 #[cfg(test)]
 mod tests {
-    use glam::Vec3;
+    use glam::{Vec3, Vec4};
     use serde_json::json;
 
     use super::*;
@@ -130,6 +130,7 @@ mod tests {
                 let corner = *corner as usize;
                 assert_eq!(corners.positions[corner].truncate(), corners.uvs[corner]);
                 assert!(corners.normals[corner].abs_diff_eq(Vec3::Z, 0.01));
+                assert!(corners.tangents[corner].abs_diff_eq(Vec4::new(1.0, 0.0, 0.0, 1.0), 0.01));
             }
         }
     }

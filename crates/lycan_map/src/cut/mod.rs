@@ -204,6 +204,7 @@ mod tests {
         let corners = Corners {
             positions: vec![Vec3::ZERO, Vec3::X, Vec3::Z],
             normals: vec![Vec3::Y; 3],
+            tangents: Vec::new(),
             uvs: vec![Vec2::ZERO; 3],
             colors: Vec::new(),
         };

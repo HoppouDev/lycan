@@ -11,6 +11,10 @@ pub struct Corners {
     pub positions: Vec<Vec3>,
     /// Are the directions away from the surface at each corner.
     pub normals: Vec<Vec3>,
+    /// Are the directions in which the texture goes to the right, or nothing.
+    ///
+    /// The last number is 1 if the texture goes down along `normal × tangent`, and else -1.
+    pub tangents: Vec<Vec4>,
     /// Are the places in the texture.
     pub uvs: Vec<Vec2>,
     /// Are linear colors that are multiplied with the texture, or nothing.
@@ -22,6 +26,7 @@ impl Corners {
     pub(crate) fn push(&mut self, from: &Corners, corner: usize) -> u32 {
         self.positions.push(from.positions[corner]);
         self.normals.push(from.normals[corner]);
+        self.tangents.extend(from.tangents.get(corner));
         self.uvs.push(from.uvs[corner]);
         self.colors.extend(from.colors.get(corner));
         self.positions.len() as u32 - 1
@@ -33,6 +38,12 @@ impl Corners {
             .push(self.positions[from].lerp(self.positions[to], share));
         let normal = self.normals[from].lerp(self.normals[to], share);
         self.normals.push(normal.normalize_or(self.normals[from]));
+        if !self.tangents.is_empty() {
+            let [from, to] = [from, to].map(|corner| self.tangents[corner]);
+            let tangent = from.truncate().lerp(to.truncate(), share);
+            let tangent = tangent.normalize_or(from.truncate());
+            self.tangents.push(tangent.extend(from.w));
+        }
         self.uvs.push(self.uvs[from].lerp(self.uvs[to], share));
         if !self.colors.is_empty() {
             self.colors
@@ -70,6 +81,7 @@ impl Mesh {
     pub(crate) fn new(corners: Corners, indices: Vec<u32>) -> Self {
         let count = corners.positions.len();
         assert_eq!([corners.normals.len(), corners.uvs.len()], [count; 2]);
+        assert!([0, count].contains(&corners.tangents.len()));
         assert!([0, count].contains(&corners.colors.len()));
         assert!(indices.len().is_multiple_of(3));
         assert!(indices.iter().all(|index| (*index as usize) < count));
@@ -116,6 +128,7 @@ impl Mesh {
         let first = self.corners.positions.len() as u32;
         self.corners.positions.extend(&other.corners.positions);
         self.corners.normals.extend(&other.corners.normals);
+        self.corners.tangents.extend(&other.corners.tangents);
         self.corners.uvs.extend(&other.corners.uvs);
         self.corners.colors.extend(&other.corners.colors);
         self.indices
@@ -138,6 +151,8 @@ impl Mesh {
             .positions
             .push(others.positions.iter().sum::<Vec3>() * share);
         corners.normals.push(normal);
+        // An average can be nothing, so the first one has to do.
+        corners.tangents.extend(others.tangents.first());
         corners.uvs.push(others.uvs.iter().sum::<Vec2>() * share);
         if !corners.colors.is_empty() {
             corners
@@ -164,7 +179,12 @@ impl Mesh {
         for normal in &mut mesh.corners.normals {
             *normal = (normals * *normal).normalize_or(Vec3::Z);
         }
-        if place.matrix3.determinant() < 0.0 {
+        let side = place.matrix3.determinant().signum();
+        for tangent in &mut mesh.corners.tangents {
+            let turned = place.transform_vector3(tangent.truncate());
+            *tangent = turned.normalize_or(Vec3::X).extend(tangent.w * side);
+        }
+        if side < 0.0 {
             for corners in mesh.indices.as_chunks_mut::<3>().0 {
                 corners.swap(1, 2);
             }
@@ -184,6 +204,11 @@ impl Mesh {
         for uv in &mut self.corners.uvs {
             *uv *= times;
         }
+    }
+
+    /// Removes the directions of the texture from all corners.
+    pub(crate) fn remove_tangents(&mut self) {
+        self.corners.tangents.clear();
     }
 
     /// Removes the colors of all corners.
@@ -216,6 +241,21 @@ pub(crate) mod tests {
             [a, c, d, a, d, b]
         });
         Mesh::new(corners, triangles.collect())
+    }
+
+    #[test]
+    fn a_mirror_turns_the_texture_around() {
+        let mut mesh = tube(4, 1.0, 1.0);
+        let count = mesh.corners.positions.len();
+        mesh.corners.tangents = vec![Vec4::new(0.0, 1.0, 0.0, 1.0); count];
+        let mirrored = mesh.turned(Affine3A::from_scale(Vec3::new(1.0, -2.0, 1.0)));
+        let expected = Vec4::new(0.0, -1.0, 0.0, -1.0);
+        assert_eq!(mirrored.corners.tangents, vec![expected; count]);
+        mesh.corners.push_between([0, 1], 0.5);
+        assert_eq!(
+            mesh.corners.tangents.last(),
+            Some(&Vec4::new(0.0, 1.0, 0.0, 1.0))
+        );
     }
 
     /// Returns the sum of the sizes of all triangles.

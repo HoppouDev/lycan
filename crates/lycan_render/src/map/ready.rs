@@ -194,7 +194,7 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
         true => Indices::U16(indices.iter().map(|index| *index as u16).collect()),
         false => Indices::U32(indices),
     };
-    let mesh = Mesh::new(
+    let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::default(),
     )
@@ -202,6 +202,10 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_indices(indices);
+    if !corners.tangents.is_empty() {
+        let tangents = corners.tangents.iter().map(|tangent| tangent.to_array());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents.collect::<Vec<_>>());
+    }
     if corners.colors.is_empty() {
         return mesh;
     }
