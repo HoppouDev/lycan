@@ -563,6 +563,34 @@ fn cut_trees_come_and_go_while_the_camera_rests() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn trees_throw_shadows_at_once_when_the_camera_jumps_below_them() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is between the ground and the sun.
+    let crown = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), true);
+    let light = lycan_map::Light {
+        sun: Some([0.661_44, 0.0, 0.75].into()),
+        sun_color: [1.0; 3],
+        sky_color: [0.2; 3],
+        ..default()
+    };
+    let land = Land::of(&[ground, crown]).lit(light, [0.1; 3]);
+    stage.world().insert_resource(land);
+    let mut shoot = |height| {
+        let eye = Transform::from_xyz(0.0, height, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(stage.world(), eye);
+        let picture = take_last_picture(&mut stage);
+        // Taking a picture turns the camera on, and only one that rests can jump.
+        run_until(&mut stage, |world| !is_drawing(world));
+        color_at(&picture, picture.size() / 2)
+    };
+    // The first one is above the area where one can walk, where all trees are cut.
+    let [above, below] = [12.0, 9.0].map(&mut shoot);
+    assert!(difference(above, below) > 0.1, "{below:?} is not shady");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn the_map_has_the_colors_of_the_game() {
     // These are the light of the pond in the game and its dirt, and what its shaders make of them.
     let light = lycan_map::Light {

@@ -137,13 +137,11 @@ fn receive(mut reading: ResMut<Reading>, mut land: ResMut<Land>) {
 
 /// Shows as much of the map as the settings ask for.
 fn choose(settings: Res<Settings>, mut scenery: ResMut<Scenery>) {
-    if settings.is_changed() {
-        *scenery = match (settings.has_map, settings.cuts_trees) {
-            (false, _) => Scenery::Hidden,
-            (true, true) => Scenery::Cut,
-            (true, false) => Scenery::Whole,
-        };
-    }
+    scenery.set_if_neq(match (settings.has_map, settings.cuts_trees) {
+        (false, _) => Scenery::Hidden,
+        (true, true) => Scenery::Cut,
+        (true, false) => Scenery::Whole,
+    });
 }
 
 /// Lets water flow and wind blow while the window has the focus.

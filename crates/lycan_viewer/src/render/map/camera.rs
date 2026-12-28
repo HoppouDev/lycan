@@ -145,7 +145,7 @@ pub(super) fn aim(
     mut views: Query<(
         &Camera,
         &Projection,
-        &Transform,
+        Ref<Transform>,
         &RenderTarget,
         Option<&mut Halved>,
         &mut Backdrop,
@@ -199,8 +199,10 @@ pub(super) fn aim(
         if backdrop.sky != sky {
             backdrop.sky = sky;
         }
+        // A camera that jumps is only turned on after this.
+        let is_moved = camera.is_active || place.is_changed();
         // All views share this, because no two of them look from different places at once.
-        if camera.is_active || scenery.is_changed() {
+        if is_moved || scenery.is_changed() {
             let is_shown = is_inside || *scenery != Scenery::Cut;
             show(&mut visibilities, land.outside, is_shown);
         }
