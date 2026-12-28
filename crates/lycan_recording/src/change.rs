@@ -18,6 +18,7 @@ const WORLD: i32 = -2;
 ///
 /// The value has up to three numbers, and those that are not described here are 0.
 /// A number that can be negative is an `i32`.
+/// A text is its line in `texts.txt`, and an empty one stands for nothing.
 /// Old recordings have these numbers, so none may change or get another meaning.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, CheckedBitPattern)]
@@ -26,7 +27,7 @@ pub enum Channel {
     Ping = 1,
     /// Has the lower and the upper half of when a player joined, as a unix time in milliseconds.
     Joined = 2,
-    /// Has the line of the server's name in `texts.txt`.
+    /// Has the server's name as a text.
     ServerName = 3,
     /// Has how many people fit on the server.
     PlayerLimit = 4,
@@ -44,7 +45,7 @@ pub enum Channel {
     Swim = 9,
     /// Has 1 for scrambling up a wall.
     Scramble = 10,
-    /// Has 1 for standing on an animal or 2 for climbing it, and then the line of its name in `texts.txt`.
+    /// Has 1 for standing on an animal or 2 for climbing it, and then its name as a text.
     Ride = 11,
     /// Has 1 for pushing something.
     Push = 12,
@@ -54,6 +55,30 @@ pub enum Channel {
     Dandelion = 14,
     /// Has 1 for lying around as a ragdoll.
     Ragdoll = 15,
+    /// Has how far somebody got with fishing.
+    ///
+    /// This is 0 for not at all, 1 for aiming, 2 for casting, 3 for waiting for a bite, and 4 for the minigame.
+    Stage = 16,
+    /// Has 1 for a bite, until the player starts with the minigame.
+    Bite = 17,
+    /// Has the place of the bobber along x, y and z in whole game units.
+    ///
+    /// It stays where a cast ended until the next one moves it.
+    Bobber = 18,
+    /// Has the kind of the fish in the minigame as a text.
+    Fish = 19,
+    /// Has a fish that was caught, for as long as the player holds it.
+    ///
+    /// First comes its kind as a text, then its length in hundredths of a centimeter, and then 1 if it is shiny.
+    Catch = 20,
+    /// Has the fish that somebody shows to others, in the same way as [`Channel::Catch`].
+    ShownFish = 21,
+    /// Has the bait as a text.
+    Bait = 22,
+    /// Has the skin of the rod as a text.
+    RodSkin = 23,
+    /// Has the skin of the bobber as a text.
+    BobberSkin = 24,
 }
 
 /// Holds what is different from now on.

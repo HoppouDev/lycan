@@ -2,6 +2,7 @@
 //!
 //! Each group of channels has a file, and one that can't be read leaves the others alone.
 
+mod fishing;
 mod moves;
 mod server;
 mod stored;
@@ -10,7 +11,7 @@ use lycan_recording::change::Channel;
 use mat::{Addr, Process, Ptr64};
 
 use crate::error::{Error, Result};
-use crate::game::find;
+use crate::game::{entries, find, text};
 use crate::objects::{Object, Objects};
 use crate::players::{Index, Sample};
 use crate::server::owners;
@@ -25,7 +26,7 @@ const FAILURES: u32 = 20;
 const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 3] = [
+const GROUPS: [Group; 5] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -40,6 +41,16 @@ const GROUPS: [Group; 3] = [
         name: "swings and dandelions",
         every: 1,
         read: moves::carried,
+    },
+    Group {
+        name: "fishing",
+        every: 1,
+        read: fishing::read,
+    },
+    Group {
+        name: "bait and skins",
+        every: SECOND,
+        read: fishing::gear,
     },
 ];
 
@@ -67,15 +78,36 @@ impl Look<'_> {
         Ok(self.objects.read(self.sbox, at)?)
     }
 
+    /// Reads the object that a path in the code of the game leads to.
+    fn at(&self, path: &str) -> Result<Object> {
+        self.read(find(self.sbox, &self.objects.map, path)?)
+    }
+
     /// Reads the object that a field leads to.
     fn follow(&self, object: &Object, field: &str) -> Result<Object> {
         self.read(object.get::<Ptr64>(field)?)
     }
 
-    /// Returns where the live components of a class are.
-    fn components(&self, class: &str) -> Result<Vec<Addr>> {
+    /// Returns the text that a field leads to, which is empty when there is none.
+    fn text(&self, object: &Object, field: &str) -> Result<String> {
+        let at: Ptr64 = object.get(field)?;
+        match at.is_null() {
+            true => Ok(String::new()),
+            false => Ok(text(self.sbox, at.into())?),
+        }
+    }
+
+    /// Returns where the items of the `List` are that a field leads to.
+    fn list(&self, object: &Object, field: &str) -> Result<Vec<Ptr64>> {
+        let list = self.follow(object, field)?;
+        Ok(entries(self.sbox, list.get("_items")?, list.get("_size")?)?)
+    }
+
+    /// Reads all live components of a class.
+    fn components(&self, class: &str) -> Result<Vec<Object>> {
         let class = find(self.sbox, &self.objects.map, class)?;
-        Ok(self.index.all(self.sbox, class)?)
+        let found = self.index.all(self.sbox, class)?.into_iter();
+        found.map(|at| self.read(at)).collect()
     }
 
     /// Returns the player that a connection controls.
@@ -237,6 +269,15 @@ mod tests {
             Channel::Swing,
             Channel::Dandelion,
             Channel::Ragdoll,
+            Channel::Stage,
+            Channel::Bite,
+            Channel::Bobber,
+            Channel::Fish,
+            Channel::Catch,
+            Channel::ShownFish,
+            Channel::Bait,
+            Channel::RodSkin,
+            Channel::BobberSkin,
         ];
         for channel in always {
             assert!(found.contains(&channel), "{channel:?} is missing");

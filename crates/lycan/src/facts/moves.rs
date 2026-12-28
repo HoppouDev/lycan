@@ -60,7 +60,7 @@ pub(super) fn read(look: &Look, facts: &mut Facts) -> Result<()> {
 pub(super) fn carried(look: &Look, facts: &mut Facts) -> Result<()> {
     let mut swinging = Vec::new();
     for seat in look.components(SWING)? {
-        let seat = look.follow(&look.read(seat)?, "ConnectedEntity")?;
+        let seat = look.follow(&seat, "ConnectedEntity")?;
         let user: Guid = seat.get("User._a")?;
         if user != Guid::default() {
             swinging.extend(look.owned_by(user)?);
@@ -68,7 +68,7 @@ pub(super) fn carried(look: &Look, facts: &mut Facts) -> Result<()> {
     }
     let mut flying = Vec::new();
     for dandelion in look.components(DANDELION)? {
-        let player: Ptr64 = look.read(dandelion)?.get("_targetMousePlayer")?;
+        let player: Ptr64 = dandelion.get("_targetMousePlayer")?;
         flying.push(Addr::from(player));
     }
     look.each(|player, mouse| {
@@ -92,7 +92,7 @@ fn ride(look: &Look, moves: &Object) -> Result<[Word; 2]> {
     let mut animals = Vec::new();
     for (kind, class) in [("duck", DUCK), ("snail", SNAIL)] {
         for animal in look.components(class)? {
-            animals.push((kind, look.read(animal)?.get("GameObject")?));
+            animals.push((kind, animal.get("GameObject")?));
         }
     }
     let mut at = first;
