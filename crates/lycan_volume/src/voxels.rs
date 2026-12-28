@@ -15,6 +15,9 @@ use crate::smooth::{BORDERED, Smoother, Weights, step};
 use crate::stays::{Choice, Stays};
 use crate::tree::{CUBE, NEIGHBORS, SIDE, Tree, neighbors, place};
 
+/// Is how many voxels apart [`Voxels::hit`] looks, which misses nothing that is as wide as one.
+const HIT_STEP: f32 = 0.7;
+
 /// Is the least time that voxels can tell apart, in seconds for a cubic meter.
 const LEAST: f32 = 1.0 / 128.0;
 /// Is how often that can double, which reaches 24 days.
@@ -46,9 +49,6 @@ pub fn level(density: f32) -> f32 {
 pub fn density(level: f32) -> f32 {
     LEAST * (level * DOUBLINGS).exp2()
 }
-
-/// Is how many voxels apart [`Voxels::hit`] looks, which misses nothing that is as wide as one.
-const HIT_STEP: f32 = 0.7;
 
 /// Has the voxels of a recording at one level of detail.
 #[derive(Debug)]

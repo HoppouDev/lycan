@@ -21,6 +21,9 @@ const CALM: Duration = Duration::from_secs(5);
 /// Is the number of a row that is a title and not a player.
 const TITLE: i32 = -1;
 
+/// Has what the list can be sorted by, in the order of its menu.
+pub(crate) const SORTS: [Sort; 3] = [Sort::Name, Sort::Distance, Sort::Total];
+
 /// Asks for everyone whose name contains a text.
 #[derive(Debug, Message)]
 pub(crate) struct Search(pub(crate) String);
@@ -35,9 +38,6 @@ pub(crate) enum Sort {
     /// Has whoever was here the longest first.
     Total,
 }
-
-/// Has what the list can be sorted by, in the order of its menu.
-pub(crate) const SORTS: [Sort; 3] = [Sort::Name, Sort::Distance, Sort::Total];
 
 /// Has the people in the order of the list.
 #[derive(Debug, Default, Resource)]
@@ -224,15 +224,10 @@ pub(super) fn show(
     let totals: HashMap<PlayerId, Duration> = opened.present.iter().copied().collect();
     let row = |player: &PlayerId| {
         let person = now.people.get(player);
+        let away = person.and_then(|person| person.away);
         let note = match (list.sort, person) {
-            (Sort::Total, _) => {
-                let total = totals.get(player).copied().unwrap_or_default();
-                long(total)
-            }
-            (_, Some(person)) => person
-                .away
-                .map(|away| format!("{:.0} m", away.meters))
-                .unwrap_or_default(),
+            (Sort::Total, _) => long(totals.get(player).copied().unwrap_or_default()),
+            (_, Some(_)) => away.map_or_else(String::new, |away| format!("{:.0} m", away.meters)),
             (_, None) => when(&opened, *player, now.moment),
         };
         Row {
@@ -255,6 +250,16 @@ pub(super) fn show(
     fill(&show.get_rows(), rows, &mut redraw);
     show.set_people_count(opened.present.len() as i32);
     show.set_order(list.sort as i32);
+    show_counts(&show, &list, &opened);
+    if std::mem::replace(&mut *last, chosen.last()) != chosen.last()
+        && let Some(row) = chosen.last().and_then(|player| list.row(player))
+    {
+        window.invoke_show_row(row as i32);
+    }
+}
+
+/// Tells how many people are here, and how many the search found.
+fn show_counts(show: &Show, list: &List, opened: &Opened) {
     let away = list.order.len() - list.here;
     let here = match opened.server() {
         // Some of them may still load, and then they are nowhere on the map.
@@ -267,11 +272,6 @@ pub(super) fn show(
         (true, away) => format!("{here}, {away} not here").into(),
         (false, _) => format!("{} found", list.order.len()).into(),
     });
-    if std::mem::replace(&mut *last, chosen.last()) != chosen.last()
-        && let Some(row) = chosen.last().and_then(|player| list.row(player))
-    {
-        window.invoke_show_row(row as i32);
-    }
 }
 
 /// Lists everyone who came and left, and keeps what happens now in the middle.

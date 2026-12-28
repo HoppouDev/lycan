@@ -10,15 +10,15 @@ use crate::kv3;
 use crate::mesh::{Corners, Mesh};
 use crate::resource::Resource;
 
+/// Is the bit in the mask of a mesh that is part of the most detailed form.
+const MOST_DETAILED: u64 = 1;
+
 /// Is everything in a model that has the same material.
 #[derive(Debug)]
 pub(crate) struct Part {
     pub(crate) mesh: Mesh,
     pub(crate) material: String,
 }
-
-/// Is the bit in the mask of a mesh that is part of the most detailed form.
-const MOST_DETAILED: u64 = 1;
 
 /// Reads the most detailed form of a model.
 pub(crate) fn read(file: &Resource) -> Result<Vec<Part>, Error> {

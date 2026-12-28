@@ -105,16 +105,20 @@ fn about(opened: &Opened, now: &Now, settings: &Settings, player: PlayerId) -> P
         // Slint turns right from the top, and the angles of the game turn left from the right.
         direction: away.map_or(0.0, |away| 90.0 - away.direction),
         is_moving: matches!(activity, Some(Activity::Moving(_))),
-        activity: match activity {
-            Some(Activity::Moving(speed)) => format!("Moving at {speed:.1} m/s").into(),
-            Some(Activity::Still { time, .. }) if time.as_secs() == 0 => "Standing still".into(),
-            Some(Activity::Still { time, at_least }) => {
-                let least = if at_least { "at least " } else { "" };
-                format!("Still for {least}{}", long(time)).into()
-            }
-            None => SharedString::default(),
-        },
+        activity: activity.map_or_else(SharedString::default, doing),
         ..about
+    }
+}
+
+/// Tells what someone does.
+fn doing(activity: Activity) -> SharedString {
+    match activity {
+        Activity::Moving(speed) => format!("Moving at {speed:.1} m/s").into(),
+        Activity::Still { time, .. } if time.as_secs() == 0 => "Standing still".into(),
+        Activity::Still { time, at_least } => {
+            let least = if at_least { "at least " } else { "" };
+            format!("Still for {least}{}", long(time)).into()
+        }
     }
 }
 

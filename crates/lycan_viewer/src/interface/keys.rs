@@ -9,40 +9,6 @@ use slint::{ModelRc, SharedString};
 
 use crate::interface::parts::model;
 
-/// Asks for something that can be done, with the number that goes with it.
-#[derive(Clone, Copy, Debug, Message, PartialEq)]
-pub(crate) struct Wish(pub(crate) Action, pub(crate) i32);
-
-/// Has the keys that are held while another one is pressed.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Held {
-    pub(crate) control: bool,
-    pub(crate) shift: bool,
-}
-
-/// Says whether keys without `Ctrl` do anything, which some people need for themselves.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SingleKeys {
-    On,
-    Off,
-}
-
-/// Is a line of the help.
-#[derive(Debug)]
-struct Entry {
-    keys: &'static [(&'static str, Action, i32)],
-    help: &'static str,
-}
-
-/// Is a part of the help.
-#[derive(Debug)]
-struct Group {
-    title: &'static str,
-    entries: &'static [Entry],
-    /// Tells what the mouse does, and keys that only change others.
-    mouse: &'static [(&'static str, &'static str)],
-}
-
 /// Has every key.
 const GROUPS: [Group; 5] = [
     Group {
@@ -261,7 +227,6 @@ const GROUPS: [Group; 5] = [
         mouse: &[],
     },
 ];
-
 /// Are the keys that the help shows in another way, or not at all.
 ///
 /// `=` is typed with the same key as `+`, and four arrows have no room in a line.
@@ -277,7 +242,6 @@ const SHOWN: [(&str, Option<&str>); 10] = [
     ("Ctrl+Shift+\u{2191}", None),
     ("Ctrl+Shift+\u{2193}", None),
 ];
-
 /// Are the keys that don't write anything, with their names in the list.
 const NAMES: [(Key, &str); 14] = [
     (Key::Space, "Space"),
@@ -295,6 +259,40 @@ const NAMES: [(Key, &str); 14] = [
     (Key::F1, "F1"),
     (Key::Tab, "Tab"),
 ];
+
+/// Asks for something that can be done, with the number that goes with it.
+#[derive(Clone, Copy, Debug, Message, PartialEq)]
+pub(crate) struct Wish(pub(crate) Action, pub(crate) i32);
+
+/// Has the keys that are held while another one is pressed.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Held {
+    pub(crate) control: bool,
+    pub(crate) shift: bool,
+}
+
+/// Says whether keys without `Ctrl` do anything, which some people need for themselves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SingleKeys {
+    On,
+    Off,
+}
+
+/// Is a line of the help.
+#[derive(Debug)]
+struct Entry {
+    keys: &'static [(&'static str, Action, i32)],
+    help: &'static str,
+}
+
+/// Is a part of the help.
+#[derive(Debug)]
+struct Group {
+    title: &'static str,
+    entries: &'static [Entry],
+    /// Tells what the mouse does, and keys that only change others.
+    mouse: &'static [(&'static str, &'static str)],
+}
 
 /// Returns every key with what it does.
 fn keys() -> impl Iterator<Item = &'static (&'static str, Action, i32)> {
