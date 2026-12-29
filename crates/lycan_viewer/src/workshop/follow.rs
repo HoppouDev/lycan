@@ -46,8 +46,8 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
         loop {
             match session.players() {
                 Ok(State::Playing(samples)) if self.can_add(&samples) => {
-                    self.add(&session, &samples)?;
-                    sleep(INTERVAL);
+                    self.add(&mut session, &samples)?;
+                    session.wait(&samples, INTERVAL);
                 }
                 Ok(State::Closed) => return ControlFlow::Continue(()),
                 Ok(State::Playing(_) | State::Searching) => {
@@ -89,7 +89,7 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
     }
 
     /// Adds everyone as they are now.
-    fn add(&mut self, session: &Session, samples: &[Sample]) -> ControlFlow<()> {
+    fn add(&mut self, session: &mut Session, samples: &[Sample]) -> ControlFlow<()> {
         let map = &samples[0].scene;
         let Some(film) = self.film.as_mut().filter(|film| film.is_of(map)) else {
             self.say(format!("Reading earlier recordings of {map}"))?;

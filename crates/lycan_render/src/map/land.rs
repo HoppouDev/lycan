@@ -48,6 +48,8 @@ pub struct Land {
     pub(super) light: Light,
     pub(super) sky: Option<Handle<Image>>,
     pub(super) weather: Option<Weather>,
+    /// Is missing without a map.
+    heights: Option<Heights>,
 }
 
 impl Land {
@@ -94,6 +96,12 @@ impl Land {
     /// Returns whether there is a map, which may also be hidden.
     pub fn is_there(&self) -> bool {
         self.root.is_some()
+    }
+
+    /// Returns the height of the water at a place in meters, unless there is none or something else is above it.
+    pub fn water(&self, place: Vec3) -> Option<f32> {
+        let ground = vec2(place.x, -place.z) / METERS;
+        Some(self.heights.as_ref()?.water(ground)? * METERS)
     }
 
     /// Returns whether a place is where one can walk.
@@ -228,6 +236,7 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
         light: ready.light,
         sky: ready.sky.map(|sky| images[sky].clone()),
         weather: ready.weather,
+        heights: Some(ready.heights),
     };
 }
 

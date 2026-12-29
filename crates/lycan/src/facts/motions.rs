@@ -55,8 +55,10 @@ const SPEED: &str = "move_speed";
 
 /// Is how exact most numbers are, because finer ones tremble all the time.
 const FINE: f32 = 0.02;
-/// Is how exact speeds and angles are.
+/// Is how exact angles are.
 const COARSE: f32 = 1.0;
+/// Is how exact speeds are, whose smaller changes can't be seen.
+const ROUGH: f32 = 5.0;
 
 /// Is for how long an action has to be gone until the same one is a new one.
 ///
@@ -296,7 +298,7 @@ impl Motions {
         if self.choices.contains_key(name) {
             return Ok(self.choice(name, entry.integer()).map(Setting::Text));
         }
-        let step = if name == SPEED { COARSE } else { FINE };
+        let step = if name == SPEED { ROUGH } else { FINE };
         Ok(Some(Setting::Number(rounded(entry.number(), step))))
     }
 }

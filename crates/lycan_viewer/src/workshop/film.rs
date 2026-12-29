@@ -12,13 +12,14 @@ use lycan::ids::Ids;
 use lycan::players::Sample;
 use lycan::server::Server;
 use lycan::session::Session;
+use lycan_recording::motion::Motion;
 use lycan_recording::steps::GAP;
-use lycan_recording::{Captures, PlayerId};
+use lycan_recording::{Captures, PlayerId, UnixTime};
 
 use super::News;
 use super::older::read_older;
 use super::summary::Summary;
-use crate::recording::{Guest, Place};
+use crate::recording::{Guest, Motions, Place};
 
 /// Is for how long all captures are kept, until a summary has them.
 const RECENT: Duration = Duration::from_secs(10);
@@ -42,6 +43,7 @@ pub(super) struct Film {
     map: String,
     ids: Ids<Sink>,
     recent: Arc<Mutex<Captures>>,
+    motions: Arc<Mutex<Motions>>,
     reports: Sender<Report>,
     /// Counts the names that were reported.
     named: usize,
@@ -63,13 +65,16 @@ impl Film {
         let _ = ids.player(you);
         let older = read_older(map, &mut ids);
         let recent = Arc::new(Mutex::new(Captures::default()));
-        let summary = Summary::new(tell, map.to_owned(), older, Arc::clone(&recent));
+        let motions = Arc::new(Mutex::new(Motions::default()));
+        let shared = (Arc::clone(&recent), Arc::clone(&motions));
+        let summary = Summary::new(tell, map.to_owned(), older, shared.0, shared.1);
         let (reports, reported) = mpsc::channel();
         thread::spawn(move || summary.write(&reported));
         Film {
             map: map.to_owned(),
             ids,
             recent,
+            motions,
             reports,
             named: 0,
             asked: None,
@@ -99,11 +104,13 @@ impl Film {
     }
 
     /// Adds everyone as they are now.
-    pub(super) fn add(&mut self, session: &Session, samples: &[Sample]) -> ControlFlow<()> {
+    pub(super) fn add(&mut self, session: &mut Session, samples: &[Sample]) -> ControlFlow<()> {
         let now = unix_time();
         let mut captures = Captures::default();
         // There are far more ids than people who could ever join.
         let _ = self.ids.capture(now, samples, &mut captures);
+        // Nothing may show the capture before its motions are there.
+        self.add_motions(now, session.motions(samples), samples);
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         recent.append(&captures);
         recent.forget_before(now.before(RECENT));
@@ -126,6 +133,21 @@ impl Film {
             self.report(Report::Outfits(outfits.collect()))?;
         }
         ControlFlow::Continue(())
+    }
+
+    /// Adds what the animations of the people in the samples follow.
+    fn add_motions(&mut self, now: UnixTime, found: Vec<(usize, Motion)>, samples: &[Sample]) {
+        let ids = self.ids.players(samples).unwrap_or_default();
+        let mut own: Vec<Vec<Motion>> = vec![Vec::new(); ids.len()];
+        for (player, motion) in found {
+            if let Some(own) = own.get_mut(player) {
+                own.push(motion);
+            }
+        }
+        let mut motions = self.motions.lock().unwrap_or_else(PoisonError::into_inner);
+        for (player, own) in ids.into_iter().zip(own) {
+            motions.add(player, now, own);
+        }
     }
 }
 

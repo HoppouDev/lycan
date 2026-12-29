@@ -1,11 +1,10 @@
 //! Knows what everyone wore when.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use bevy::platform::collections::HashMap;
 use lycan_recording::change::{Changes, Channel};
-use lycan_recording::{Error, PlayerId, UnixTime};
+use lycan_recording::{PlayerId, UnixTime};
 
 /// Has what everyone wore, in the texts of [`Channel::Outfit`].
 #[derive(Clone, Debug, Default)]
@@ -15,9 +14,8 @@ pub(crate) struct Outfits {
 }
 
 impl Outfits {
-    /// Reads the outfits of the recording in a folder, of which older recordings have none.
-    pub(super) fn open(folder: &Path) -> Result<Self, Error> {
-        let changes = Changes::open(folder)?;
+    /// Reads the outfits in the changes of a recording, of which older recordings have none.
+    pub(super) fn read(changes: &Changes) -> Self {
         let mut outfits = Outfits::default();
         for index in 0..changes.len() {
             let (capture, changed) = changes.get(index);
@@ -31,7 +29,7 @@ impl Outfits {
                 }
             }
         }
-        Ok(outfits)
+        outfits
     }
 
     /// Adds what someone wears from a time on, which must not be earlier than the last one.
@@ -67,7 +65,7 @@ mod tests {
     fn people_wear_what_they_last_changed_to() {
         let folder = std::env::temp_dir().join(format!("lycan-outfits-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let unknown = Outfits::open(&folder).unwrap();
+        let unknown = Outfits::read(&Changes::open(&folder).unwrap());
 
         let change = |channel, line| Change::new(Some(1.into()), channel, [line, 0, 0]);
         let ping = change(Channel::Ping, 2);
@@ -82,7 +80,7 @@ mod tests {
         }
         fs::write(folder.join(CHANGES), written.as_bytes()).unwrap();
         fs::write(folder.join(TEXTS), "top=sleeve\npond\ntop=dress\n").unwrap();
-        let outfits = Outfits::open(&folder).unwrap();
+        let outfits = Outfits::read(&Changes::open(&folder).unwrap());
         fs::remove_dir_all(&folder).unwrap();
 
         for (time, outfit) in [

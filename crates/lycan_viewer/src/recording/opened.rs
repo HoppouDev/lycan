@@ -1,18 +1,20 @@
 //! Has the recording that is shown, or the running game.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bevy::prelude::*;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use lycan::clock::unix_time;
+use lycan_recording::change::Changes;
 use lycan_recording::{MapId, Moment, PlayerId, Recording, UnixTime};
 use thiserror::Error;
 
 use super::captures::AllCaptures;
 use super::diary::Diary;
 use super::live::{DELAY, Live, Place};
+use super::motions::Motions;
 use super::outfits::Outfits;
 use super::sums::{main_map, online, present};
 use crate::text::{date, readable};
@@ -58,6 +60,8 @@ pub(crate) struct Opened {
     /// Knows who was there when.
     pub(crate) diary: Diary,
     outfits: Outfits,
+    /// Grows on its own in the running game.
+    motions: Arc<Mutex<Motions>>,
     /// Has how many people were online in the middle of each part of the time.
     pub(crate) online: Vec<f32>,
     /// Is missing for a recording from the disk.
@@ -82,12 +86,13 @@ impl Opened {
         map: MapId,
     ) -> Result<Self, Error> {
         let last = recording.last().ok_or(Error::Nobody)?.time();
-        // Nobody has to miss a whole recording because of clothes.
-        let outfits = Outfits::open(&folder)
-            .inspect_err(|e| warn!("Can't read outfits in {}: {e}", folder.display()))
+        // Nobody has to miss a whole recording because of clothes and animations.
+        let changes = Changes::open(&folder)
+            .inspect_err(|e| warn!("Can't read the changes in {}: {e}", folder.display()))
             .unwrap_or_default();
         Ok(Opened {
-            outfits,
+            outfits: Outfits::read(&changes),
+            motions: Arc::new(Mutex::new(Motions::read(&changes))),
             ..Opened::sum_up(folder, recording, map, last)
         })
     }
@@ -103,6 +108,7 @@ impl Opened {
         // In the running game, time goes on when nobody is there.
         let end = last.max(live.time);
         Ok(Opened {
+            motions: Arc::clone(&live.motions),
             live: Some(live),
             outfits,
             ..Opened::sum_up(PathBuf::new(), recording, map, end)
@@ -117,6 +123,7 @@ impl Opened {
             present: present(&recording, map),
             diary: Diary::read(&recording, map),
             outfits: Outfits::default(),
+            motions: Arc::default(),
             online: online(&recording, map, end),
             names: recording.names().iter().map(|name| shown(name)).collect(),
             last: last.map_or(end, |last| last.time().moment(begin)),
@@ -157,6 +164,15 @@ impl Opened {
     /// Returns what a player wears at a moment, as [`Outfits`] has it.
     pub(crate) fn outfit(&self, player: PlayerId, moment: Duration) -> Arc<str> {
         self.outfits.at(player, self.begin + moment)
+    }
+
+    /// Returns what the animations of everyone follow, which the running game waits for.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the next change moves characters with it")
+    )]
+    pub(crate) fn motions(&self) -> MutexGuard<'_, Motions> {
+        self.motions.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Returns the time of a moment.

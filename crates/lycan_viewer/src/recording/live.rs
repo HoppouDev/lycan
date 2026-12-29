@@ -6,6 +6,8 @@ use std::time::Duration;
 use bevy::platform::collections::HashMap;
 use lycan_recording::{Captures, PlayerId, UnixTime};
 
+use super::motions::Motions;
+
 /// Is how far the view stays behind the game.
 ///
 /// It has to be longer than [`INTERVAL`](lycan::session::INTERVAL), between which people move in a line, so that people move smoothly.
@@ -18,6 +20,8 @@ pub(crate) struct Live {
     pub(crate) time: UnixTime,
     /// Has the last captures, also those that came after this was summed up.
     pub(crate) recent: Arc<Mutex<Captures>>,
+    /// Has what animations follow, up to the last capture.
+    pub(crate) motions: Arc<Mutex<Motions>>,
     /// Has the captures of earlier recordings of the map, for its voxels.
     pub(crate) older: Arc<Captures>,
     /// Is missing when nobody else can join.
@@ -54,6 +58,7 @@ pub(crate) mod samples {
         Live {
             time: UnixTime::default(),
             recent: Arc::new(Mutex::new(captures(recent))),
+            motions: Arc::default(),
             older: Arc::default(),
             server: None,
         }

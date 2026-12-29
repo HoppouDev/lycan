@@ -11,7 +11,7 @@ use lycan_recording::{Captures, MapId, Recording, UnixTime};
 
 use super::film::Report;
 use super::{News, REST};
-use crate::recording::{Live, Opened, Outfits, Place};
+use crate::recording::{Live, Motions, Opened, Outfits, Place};
 
 /// Is the least time between two summaries, because each goes through everything that happened.
 const REFRESH: Duration = Duration::from_millis(500);
@@ -28,6 +28,7 @@ pub(super) struct Summary<T> {
     names: Vec<String>,
     older: Arc<Captures>,
     recent: Arc<Mutex<Captures>>,
+    motions: Arc<Mutex<Motions>>,
     server: Option<Place>,
     outfits: Outfits,
     /// Is up to when it knows what happened.
@@ -41,8 +42,16 @@ pub(super) struct Summary<T> {
 }
 
 impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
-    /// Starts without anything that happened. `recent` always has the last captures.
-    pub(super) fn new(tell: T, map: String, older: Captures, recent: Arc<Mutex<Captures>>) -> Self {
+    /// Starts without anything that happened.
+    ///
+    /// `recent` always has the last captures, and `motions` what animations follow.
+    pub(super) fn new(
+        tell: T,
+        map: String,
+        older: Captures,
+        recent: Arc<Mutex<Captures>>,
+        motions: Arc<Mutex<Motions>>,
+    ) -> Self {
         Summary {
             tell,
             map,
@@ -50,6 +59,7 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
             names: Vec::new(),
             older: Arc::new(older),
             recent,
+            motions,
             server: None,
             outfits: Outfits::default(),
             time: UnixTime::default(),
@@ -114,6 +124,7 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
         let live = Live {
             time: self.time,
             recent: Arc::clone(&self.recent),
+            motions: Arc::clone(&self.motions),
             older: Arc::clone(&self.older),
             server: self.server.clone(),
         };
@@ -153,7 +164,8 @@ mod tests {
             Err(_) => ControlFlow::Break(()),
         };
         let map = "pond".to_owned();
-        let mut summary = Summary::new(tell, map, Captures::default(), Arc::default());
+        let older = Captures::default();
+        let mut summary = Summary::new(tell, map, older, Arc::default(), Arc::default());
         for (time, outfit) in [(1000, "top=sleeve"), (3000, "top=dress")] {
             let capture = captures(&[(time, 0, &[(0, Vec3::ZERO)])]);
             summary.add(Report::Capture(capture));

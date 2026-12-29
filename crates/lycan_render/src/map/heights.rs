@@ -131,6 +131,15 @@ impl Heights {
         }
     }
 
+    /// Returns the height of the water at a place, if nothing else is above it.
+    pub(super) fn water(&self, place: Vec2) -> Option<f32> {
+        let at = self.on_grid(place.extend(0.0)).xy().floor().as_ivec2();
+        let cells = 0..CELLS as i32;
+        let is_there = cells.contains(&at.x) && cells.contains(&at.y);
+        let cell = is_there.then(|| self.cells[at.y as usize * CELLS + at.x as usize])?;
+        cell.is_water.then_some(cell.height)
+    }
+
     /// Returns a picture whose first number is the height, and whose second one is 1 for water.
     pub(super) fn picture(&self) -> Image {
         let numbers = self
@@ -173,6 +182,22 @@ mod tests {
         assert_eq!(at(&heights, 5, 5), (20.0, true));
         assert_eq!(at(&heights, 30, 5), (30.5, false));
         assert_eq!(at(&heights, 90, 90), (NOWHERE, false));
+    }
+
+    #[test]
+    fn water_is_only_found_where_nothing_covers_it() {
+        let mut heights = Heights::new(Vec3::ZERO, Vec3::splat(1000.0));
+        let square = |height: f32, end: f32| {
+            let corners = [vec2(400.0, 400.0), vec2(end, 400.0), vec2(400.0, end)];
+            corners.map(|corner| heights.on_grid(corner.extend(height)))
+        };
+        let (water, bridge) = (square(20.0, 700.0), square(50.0, 450.0));
+        heights.fill(water, true);
+        heights.fill(bridge, false);
+        assert_eq!(heights.water(vec2(500.0, 500.0)), Some(20.0));
+        assert_eq!(heights.water(vec2(410.0, 410.0)), None);
+        assert_eq!(heights.water(vec2(900.0, 900.0)), None);
+        assert_eq!(heights.water(Vec2::splat(1e9)), None);
     }
 
     #[test]

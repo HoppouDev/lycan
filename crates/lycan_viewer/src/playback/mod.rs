@@ -1,6 +1,11 @@
 //! Moves through a recording, and tells where everyone is.
 
 mod everyone;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the next change moves characters with it")
+)]
+pub(crate) mod guess;
 #[cfg(test)]
 mod samples;
 mod trails;
