@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bevy::anti_alias::fxaa::Fxaa;
+use bevy::anti_alias::smaa::Smaa;
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
@@ -102,8 +102,8 @@ pub(crate) fn rest(
             &GlobalTransform,
             &Look,
             &mut Halved,
-            &mut Fxaa,
             &Backdrop,
+            (Entity, Has<Smaa>),
         ),
         With<View>,
     >,
@@ -112,10 +112,19 @@ pub(crate) fn rest(
     mut stir: ResMut<Stir>,
     (mut motion, mut due): (ResMut<Motion>, Local<Duration>),
     mut last: Local<Seen>,
-    mut redraw: MessageWriter<RequestRedraw>,
+    (mut commands, mut redraw): (Commands, MessageWriter<RequestRedraw>),
 ) {
-    let (mut camera, rays, mut rest, mut jitter, transform, look, mut halved, mut edges, backdrop) =
-        camera.into_inner();
+    let (
+        mut camera,
+        rays,
+        mut rest,
+        mut jitter,
+        transform,
+        look,
+        mut halved,
+        backdrop,
+        (view, has_smaa),
+    ) = camera.into_inner();
     let has_map = backdrop.version() > 0;
     let people = motion.next;
     motion.has_beat = has_map;
@@ -165,8 +174,10 @@ pub(crate) fn rest(
     }
     // Averaging smooths edges better, but only once nothing moves.
     let is_single = rest.frame == 0;
-    if edges.enabled != is_single {
-        edges.enabled = is_single;
+    match is_single {
+        true if !has_smaa => drop(commands.entity(view).insert(Smaa::default())),
+        false if has_smaa => drop(commands.entity(view).remove::<Smaa>()),
+        _ => {}
     }
     if is_active {
         jitter.offset = shake(rest.frame, camera.clip_from_view());

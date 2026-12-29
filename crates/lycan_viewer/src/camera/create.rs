@@ -1,6 +1,6 @@
 //! Creates the camera and its light.
 
-use bevy::anti_alias::fxaa::Fxaa;
+use bevy::anti_alias::smaa::Smaa;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, RenderTarget, SubCameraView};
 use bevy::camera_controller::pan_orbit_camera::prelude::*;
@@ -78,7 +78,7 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         Look::default(),
         Rest::new(Look::default().frames()),
         Halved::default(),
-        Fxaa::default(),
+        Smaa::default(),
     ));
     let view = view.id();
     world.resource_scope(|world, mut images: Mut<Assets<Image>>| {

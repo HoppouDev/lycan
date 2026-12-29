@@ -1,7 +1,9 @@
 //! Averages the frames of a view that rests, which smooths figures and trails.
 //!
 //! A view with a map never rests, and the picture of the map is already an average by itself.
+//! Single frames get smooth edges from Bevy's SMAA, which needs other colors than Bevy gives it.
 
+use bevy::anti_alias::smaa::Smaa;
 use bevy::asset::load_embedded_asset;
 use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::FullscreenShader;
@@ -31,13 +33,15 @@ pub(super) struct Sum {
     view: TextureView,
 }
 
-/// Has the pipelines that add frames and show their average.
+/// Has the pipelines that add frames, show their average, and bend the colors of single ones.
 #[derive(Debug, Resource)]
 pub(super) struct Pass {
     layout: BindGroupLayoutDescriptor,
     enlarge: CachedRenderPipelineId,
     add: CachedRenderPipelineId,
     show: CachedRenderPipelineId,
+    bend: CachedRenderPipelineId,
+    unbend: CachedRenderPipelineId,
 }
 
 /// Creates the pipelines.
@@ -87,6 +91,8 @@ pub(super) fn prepare(
             }),
         ),
         show: pipeline("show", TextureFormat::Rgba16Float, None),
+        bend: pipeline("bend", TextureFormat::Rgba16Float, None),
+        unbend: pipeline("unbend", TextureFormat::Rgba16Float, None),
         layout,
     });
 }
@@ -169,7 +175,59 @@ pub(super) fn draw(
     }
 }
 
+/// Bends the colors for SMAA, which otherwise misses edges in the dark.
+pub(super) fn bend(
+    view: ViewQuery<&ViewTarget, With<Smaa>>,
+    pass: Option<Res<Pass>>,
+    cache: Res<PipelineCache>,
+    mut context: RenderContext,
+) {
+    if let Some(pass) = pass {
+        pass.recolor(view.into_inner(), &cache, &mut context, pass.bend);
+    }
+}
+
+/// Gives the picture its own colors back after SMAA.
+pub(super) fn unbend(
+    view: ViewQuery<&ViewTarget, With<Smaa>>,
+    pass: Option<Res<Pass>>,
+    cache: Res<PipelineCache>,
+    mut context: RenderContext,
+) {
+    if let Some(pass) = pass {
+        pass.recolor(view.into_inner(), &cache, &mut context, pass.unbend);
+    }
+}
+
 impl Pass {
+    /// Replaces all colors of a view, once both directions are ready.
+    fn recolor(
+        &self,
+        target: &ViewTarget,
+        cache: &PipelineCache,
+        context: &mut RenderContext,
+        pipeline: CachedRenderPipelineId,
+    ) {
+        let both = [self.bend, self.unbend].map(|pipeline| cache.get_render_pipeline(pipeline));
+        let ([Some(_), Some(_)], Some(pipeline)) = (both, cache.get_render_pipeline(pipeline))
+        else {
+            return;
+        };
+        let size = target.main_texture().size();
+        let written = target.post_process_write();
+        let group = self.bind(context.render_device(), cache, written.source);
+        let stroke = Stroke {
+            name: "smaa colors",
+            pipelines: &[pipeline],
+            before: None,
+            onto: kept(written.destination),
+            depth: None,
+            size: uvec2(size.width, size.height),
+            share: 1.0,
+        };
+        paint(context, (&group, &[]), stroke);
+    }
+
     fn bind(&self, device: &RenderDevice, cache: &PipelineCache, from: &TextureView) -> BindGroup {
         device.create_bind_group(
             "average",

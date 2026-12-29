@@ -17,6 +17,10 @@ Each frame is then blended into the last ones where nothing moved away, except f
 Nothing may average the finished view again, because that would take the rain away.
 Otherwise the last picture of the map stays until the view changes.
 
+A view whose frames are not averaged, which is every one with a map, gets smooth edges from Bevy's `Smaa`.
+That compares colors as if they were spread as eyes see them, so `average.rs` bends them before it and undoes that afterwards.
+Without this, edges in the dark stay jagged.
+
 ## Voxels
 
 Rays jump over everything that is empty or below the least level, by what `jumps.rs` in [lycan_volume](../lycan_volume/AGENTS.md) packs for the shader.

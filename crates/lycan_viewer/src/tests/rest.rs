@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
-use lycan_map::Air;
+use lycan_map::{Air, Light};
 use lycan_recording::samples::recording;
 use lycan_render::{CurrentWeather, Land, MapView, STILL};
 
@@ -144,6 +144,43 @@ fn a_map_is_drawn_30_times_in_a_second_whatever_moves() {
             "it is drawn {drawn} times in 2 s while {what} moves"
         );
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn edges_in_the_dark_are_smooth_while_the_camera_moves() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let dim = Light {
+        sun: None,
+        sky_color: [0.05; 3],
+        ..light()
+    };
+    let wall = [(Vec3::ZERO, vec3(8.0, 40.0, 1.0), false)];
+    stage
+        .world()
+        .insert_resource(Land::of(&wall).lit(dim, [0.1; 3]));
+    // The camera leans, so the edges of the wall are neither upright nor level.
+    let up = vec3(0.1, 1.0, 0.0);
+    let mut eye = Transform::from_xyz(0.0, 0.0, 15.0).looking_to(Vec3::NEG_Z, up);
+    put_camera(stage.world(), eye);
+    draw(&mut stage, 60);
+    // The first frame at a new place is no average of others.
+    eye.translation.z = 14.9;
+    put_camera(stage.world(), eye);
+    let picture = take_picture(&mut stage);
+
+    let size = picture.size();
+    let night = color_at(&picture, uvec2(0, size.y / 2));
+    let is_smooth = |y: &u32| {
+        let mut row = (0..size.x / 2).map(|x| color_at(&picture, uvec2(x, *y)));
+        let edge = row.find(|color| difference(*color, night) > 0.01);
+        let (edge, wall) = (edge.unwrap(), row.nth(1).unwrap());
+        let contrast = difference(wall, night);
+        assert!((0.1..0.2).contains(&contrast), "the edge has {contrast}");
+        difference(edge, wall) > contrast * 0.2
+    };
+    let share = (0..size.y).filter(is_smooth).count() as f32 / size.y as f32;
+    assert!(share > 0.4, "only {share} of the edge is smooth");
 }
 
 #[test]

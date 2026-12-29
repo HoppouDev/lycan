@@ -18,8 +18,10 @@ mod rest;
 mod stroke;
 mod voxels;
 
+use bevy::anti_alias::smaa::smaa;
 use bevy::asset::embedded_asset;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
+use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::{Core3d, Core3dSystems};
 use bevy::pbr::{MeshPipelineSystems, main_transmissive_pass_3d};
 use bevy::prelude::*;
@@ -101,6 +103,13 @@ impl Plugin for RenderPlugin {
                         .after(main_opaque_pass_3d)
                         .before(main_transmissive_pass_3d),
                     average::draw.in_set(Core3dSystems::EarlyPostProcess),
+                    average::bend
+                        .in_set(Core3dSystems::PostProcess)
+                        .after(tonemapping)
+                        .before(smaa),
+                    average::unbend
+                        .in_set(Core3dSystems::PostProcess)
+                        .after(smaa),
                 ),
             );
     }
