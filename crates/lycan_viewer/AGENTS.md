@@ -38,7 +38,7 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 ### Rest
 
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
-With a map, the view is drawn 30 times in a second, whatever moves.
+With a map, the view is drawn 30 times in a second, and with every refresh of the screen while the camera moves.
 `camera::rest` keeps this `BEAT`, and the window waits for it in `Desk::plan`.
 Without one, the camera is off when nobody moves, and nothing in 3D is drawn at all, also while time goes on.
 People then only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.

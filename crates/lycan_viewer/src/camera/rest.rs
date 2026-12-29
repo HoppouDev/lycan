@@ -19,7 +19,7 @@ const PACE: f32 = 0.1;
 /// Is less than the time between two frames, also on fast screens.
 const SOON: Duration = Duration::from_millis(5);
 
-/// Is the time between two pictures of a view with a map, which are 30 in a second.
+/// Is the time between two pictures of a map while the camera rests, which are 30 in a second.
 pub(crate) const BEAT: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 /// Tells that something in the view changed, so that averaging has to start over.
@@ -106,6 +106,8 @@ impl Seen {
 }
 
 /// Draws a view with a map on a steady beat, and any other until it can't get any smoother.
+///
+/// While the camera moves, both are drawn with every refresh of the screen.
 pub(crate) fn rest(
     camera: Single<
         (
@@ -141,23 +143,25 @@ pub(crate) fn rest(
     ) = camera.into_inner();
     let has_map = backdrop.version() > 0;
     let people = motion.next;
-    motion.has_beat = has_map;
+    let seen = Seen::new(&camera, transform, rays, *look, backdrop);
+    let is_moving = *last != seen && !motion.is_calm;
+    motion.has_beat = has_map && !is_moving;
     if has_map {
         let now = time.elapsed();
-        let size = camera.physical_target_size().unwrap_or_default();
-        let is_due = *due <= now + SOON || last.size != size;
-        if is_due {
+        let is_due = *due <= now + SOON || last.size != seen.size;
+        if is_moving {
+            *due = now + BEAT;
+        } else if is_due {
             // Being late once must not slow it down, but nothing catches up after a pause.
             *due = (*due + motion.beat()).max(now);
         }
         motion.next = Some(due.saturating_sub(now));
         redraw.write(RequestRedraw);
-        if !is_due {
+        if !is_due && !is_moving {
             camera.is_active = false;
             return;
         }
     }
-    let seen = Seen::new(&camera, transform, rays, *look, backdrop);
     let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0);
     let is_new = std::mem::replace(&mut *last, seen) != seen;
     if !is_new {
