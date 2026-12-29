@@ -115,11 +115,13 @@ fn render(criterion: &mut Criterion) {
             });
             println!("{}", scene.costs());
         }
-        scene.look(look, Place::Near);
-        group.bench_function("people move, Near", |bencher| {
-            bencher.iter_custom(|frames| scene.move_people(frames as u32));
-        });
-        println!("{}", scene.costs());
+        for place in [Place::Eyes, Place::Near] {
+            scene.look(look, place);
+            group.bench_function(format!("people walk, {place:?}"), |bencher| {
+                bencher.iter_custom(|frames| scene.move_people(frames as u32));
+            });
+            println!("{}", scene.costs());
+        }
         group.bench_function("until it rests, Near", |bencher| {
             bencher.iter_custom(|times| (0..times).map(|_| scene.rest()).sum());
         });
