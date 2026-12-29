@@ -137,7 +137,8 @@ fn direction(look: &Look, player: Guid) -> Option<i32> {
     let player = look.owned_by(player).ok()??;
     let mouse = look.samples[player].mouse.as_ref()?;
     let animation = look.follow(mouse, "PlayerAnimationController").ok()?;
-    let [direction] = stored::read(look, &animation, ["fish_input_type"]).ok()?;
+    let model = look.follow(&animation, "PlayerModel").ok()?;
+    let [direction] = stored::read(look, &model, ["fish_input_type"]).ok()?;
     direction
 }
 

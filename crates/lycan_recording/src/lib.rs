@@ -12,6 +12,7 @@ mod error;
 pub mod folder;
 pub mod format;
 mod id;
+pub mod motion;
 mod place;
 mod recording;
 #[cfg(any(test, feature = "samples"))]

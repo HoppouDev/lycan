@@ -11,6 +11,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `format.rs` | Describes every file and byte |
 | `capture.rs` | Is the only place that puts captures together |
 | `change.rs` | Describes and loads what else changed, with a channel for each kind of thing |
+| `motion.rs` | Turns what animations follow into changes and back |
 | `time.rs`, `id.rs` | Have the types for times, moments, players and maps |
 | `place.rs` | Turns places of the game into those of the view |
 | `recording.rs`, `folder.rs` | Load a recording into memory, and find recordings on the disk |

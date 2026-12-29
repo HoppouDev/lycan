@@ -41,6 +41,7 @@ pub(super) fn everyone(sbox: &Process, objects: &Objects) -> Result<(Vec<Sample>
             is_local: at == local,
             position: body.position,
             yaw: model.rotation.yaw(),
+            tilt: model.rotation.tilt(),
             mouse: Some(mouse),
         }))
     })?;

@@ -126,19 +126,36 @@ pub enum Channel {
     Raid = 38,
     /// Has 1 for taking part in a raid, and then how much somebody did for it.
     RaidScore = 39,
+    /// Has a value that the animations of a player follow, with its name in the game as a text first.
+    ///
+    /// Then comes 0 for a number, 1 for a text, and 2 for a direction, and then the value itself.
+    /// A number has the bits of an `f32`, and a direction has the pitch in its lower and the yaw in its upper half.
+    /// Each name counts on its own, and [`Motion`](crate::motion::Motion) reads them.
+    Motion = 40,
+    /// Is a signal to the animations of a player, such as the one for a jump.
+    ///
+    /// First comes how many milliseconds before the capture this was, then its name, and then its value as a text.
+    Signal = 41,
+    /// Has how far the whole body of a player is tilted, first down and then to its right, in tenths of a degree.
+    Tilt = 42,
 }
 
 impl Channel {
     /// Returns whether a change tells that something happened, rather than how it is from now on.
     pub fn is_event(self) -> bool {
-        use Channel::{Chat, Gesture, Note, PhotoTaken, RankUp};
-        matches!(self, Note | RankUp | PhotoTaken | Gesture | Chat)
+        use Channel::{Chat, Gesture, Note, PhotoTaken, RankUp, Signal};
+        matches!(self, Note | RankUp | PhotoTaken | Gesture | Chat | Signal)
+    }
+
+    /// Returns whether the first number says what the others are about, so that each one of them counts on its own.
+    pub fn is_named(self) -> bool {
+        self == Channel::Motion
     }
 }
 
 /// Holds what is different from now on, or what happened when its channel is an [event](Channel::is_event).
 ///
-/// Something different stays so until the next change of the same channel, or until the player is missing from a capture.
+/// Something different stays so until the next change of the same channel and [name](Channel::is_named), or until the player is missing from a capture.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Pod, Zeroable)]
 pub struct Change {

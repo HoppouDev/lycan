@@ -15,6 +15,12 @@ impl Rotation {
     pub(crate) fn yaw(self) -> f32 {
         Quat::from(self).to_euler(EulerRot::ZYX).0.to_degrees()
     }
+
+    /// Returns how far this is turned down and then rolled to the right, in degrees.
+    pub(crate) fn tilt(self) -> [f32; 2] {
+        let (_, pitch, roll) = Quat::from(self).to_euler(EulerRot::ZYX);
+        [pitch, roll].map(f32::to_degrees)
+    }
 }
 
 impl From<Rotation> for Quat {

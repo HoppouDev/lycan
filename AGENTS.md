@@ -18,7 +18,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 | [lycan_window](crates/lycan_window/AGENTS.md) | Has the window and its controls, written in Slint |
 
 `lycan_viewer` uses all others, and `lycan`, `lycan_volume` and `lycan_render` use `lycan_recording`.
-`lycan_render` also uses `lycan_map` and `lycan_volume`.
+`lycan_render` also uses `lycan_map` and `lycan_volume`, and the tests of `lycan` use `lycan_map`.
 No crate may depend on `lycan_viewer`.
 
 These folders are no source code of this project:

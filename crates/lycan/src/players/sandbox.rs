@@ -31,6 +31,7 @@ pub(super) fn everyone(sbox: &Process, map: &Map) -> Result<(Vec<Sample>, Index)
             is_local: at == local,
             position: body.position,
             yaw: body.controller.eye_transform.rotation.yaw(),
+            tilt: [0.0; 2],
             mouse: None,
         }))
     })?;

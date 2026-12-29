@@ -39,7 +39,8 @@ impl Talk {
     pub(super) fn read(&mut self, look: &Look, facts: &mut Facts) -> Result<()> {
         look.each(|player, mouse| {
             let animation = look.follow(mouse, "PlayerAnimationController")?;
-            let [action] = stored::read(look, &animation, ["action"])?;
+            let model = look.follow(&animation, "PlayerModel")?;
+            let [action] = stored::read(look, &model, ["action"])?;
             let list = messages(look, mouse)?;
             let count = |field| list.as_ref().map_or(Ok(0), |list| list.get(field));
             let now = Said {

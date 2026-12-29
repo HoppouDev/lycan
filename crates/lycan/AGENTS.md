@@ -37,6 +37,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - The player at this computer always gets id 0, so a recording can only start with them.
 - Captures are in the order of time, so date them with `clock::unix_time` and not with `SystemTime`.
 - The game keeps only the last call of each kind, so `Session::listen` has to run every `LISTEN_INTERVAL`, also between captures.
+- Signals to animations are gone after a few milliseconds, so whoever needs them waits with `Session::wait`, which looks at each one of these.
 - A capture is written in one piece, so that a recorder can be stopped at any time.
 - A busy disk can hold up a write for half a second, so the thread that reads must never use the disk.
 - A recorder locks its captures, and nothing may delete a recording while they are locked.
@@ -54,4 +55,10 @@ This one reads every group of facts, and needs a player in Mouse Fishing on a se
 
 ```sh
 cargo test -p lycan facts_are_read_from_the_running_game -- --ignored
+```
+
+This one poses everyone with the animations of `lycan_map` and compares all bones with the game for half a minute, so it also needs the files of the game:
+
+```sh
+cargo test --release -p lycan everyone_is_posed_like_in_the_running_game -- --ignored
 ```

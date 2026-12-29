@@ -4163,6 +4163,7 @@ name = "lycan"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "lycan_map",
  "lycan_recording",
  "mat",
  "thiserror 2.0.24",

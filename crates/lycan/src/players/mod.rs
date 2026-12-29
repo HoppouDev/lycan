@@ -32,6 +32,8 @@ pub struct Sample {
     ///
     /// In Mouse Fishing, it is where the body faces, because others don't share where they look.
     pub yaw: f32,
+    /// Is how far the body is turned down and then rolled to the right, in degrees.
+    pub(crate) tilt: [f32; 2],
     /// Leads to the connection of the player, and is null when nobody else can join.
     pub(crate) network: Ptr64<NetworkObject>,
     /// Leads to everything else about the player, which only Mouse Fishing has.
@@ -79,6 +81,7 @@ pub(crate) mod tests {
             is_local: false,
             position: Vec3::new(1.0, 2.0, 3.0),
             yaw: -90.0,
+            tilt: [0.0; 2],
             network: Ptr64::new(0),
             mouse: None,
         }

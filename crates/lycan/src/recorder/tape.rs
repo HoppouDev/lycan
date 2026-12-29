@@ -60,7 +60,7 @@ impl<W: Write> Tape<W> {
         // A single write keeps the capture whole when the program is stopped.
         self.captures.write_all(self.buffer.as_bytes())?;
         let (capture, entries) = self.buffer.get(0);
-        let changes = self.log.add(capture, entries, &facts.list)?;
+        let changes = self.log.add(capture, entries, facts)?;
         self.size += (self.buffer.as_bytes().len() + changes) as u64;
 
         let mut things = Vec::new();

@@ -5,6 +5,7 @@
 mod calls;
 mod fishing;
 mod looks;
+mod motions;
 mod moves;
 mod server;
 mod social;
@@ -14,10 +15,12 @@ mod things;
 mod world;
 
 use lycan_recording::change::Channel;
+use lycan_recording::motion::Motion;
 use mat::{Addr, Memory, Process, Ptr64};
 
 use self::calls::Calls;
 pub(crate) use self::looks::outfits;
+use self::motions::Motions;
 use self::talk::Talk;
 pub(crate) use self::things::Thing;
 use crate::error::{Error, Result};
@@ -218,6 +221,8 @@ impl Look<'_> {
 #[derive(Debug, Default)]
 pub(crate) struct Facts {
     pub(crate) list: Vec<Fact>,
+    /// Has what animations follow, with the place of the player in the samples.
+    pub(crate) motions: Vec<(usize, Motion)>,
     /// Has where animals and shells are, which is only read in some looks.
     pub(crate) things: Vec<Thing>,
     /// Has a message for each group that broke.
@@ -297,8 +302,9 @@ pub(crate) struct Watch {
     failures: [Failures; GROUPS.len()],
     calls: Calls,
     talk: Talk,
-    /// Belongs to the two that remember something.
-    memory_failures: [Failures; 2],
+    motions: Motions,
+    /// Belongs to those that remember something.
+    memory_failures: [Failures; 3],
 }
 
 impl Watch {
@@ -309,9 +315,25 @@ impl Watch {
         }
     }
 
-    /// Forgets the calls, because those from a time without players have no capture.
+    /// Notices the signals to animations since the last time.
+    pub(crate) fn listen_to_motions(&mut self, look: &Look) {
+        self.motions.listen(look);
+    }
+
+    /// Reads only what animations follow, and leaves out what can't be read right now.
+    pub(crate) fn motions(&mut self, look: &Look) -> Vec<(usize, Motion)> {
+        let mut motions = Vec::new();
+        if look.is_mouse() {
+            // Whatever is missing now most likely comes with the next look.
+            let _ = self.motions.read(look, &mut motions);
+        }
+        motions
+    }
+
+    /// Forgets calls and signals, because those from a time without players have no capture.
     pub(crate) fn pause(&mut self) {
         self.calls = Calls::default();
+        self.motions = Motions::default();
     }
 
     /// Reads the groups whose turn it is.
@@ -328,9 +350,11 @@ impl Watch {
         if look.is_mouse() {
             let calls = self.calls.read(look, &mut facts);
             let talk = self.talk.read(look, &mut facts);
+            let motions = self.motions.read(look, &mut facts.motions);
             let results = [
                 ("notes, rank-ups and photos", calls),
                 ("chat and gestures", talk),
+                ("animations", motions),
             ];
             for ((name, result), failures) in results.into_iter().zip(&mut self.memory_failures) {
                 if let Some(e) = failures.count(result) {

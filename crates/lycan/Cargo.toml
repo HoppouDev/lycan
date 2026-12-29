@@ -11,5 +11,8 @@ lycan_recording.workspace = true
 mat.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+lycan_map.workspace = true
+
 [lints]
 workspace = true

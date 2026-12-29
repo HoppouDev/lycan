@@ -115,7 +115,7 @@ fn follow(
             return Ok(ControlFlow::Break(()));
         }
         while let Some(left) = next.checked_duration_since(Instant::now()) {
-            sleep(left.min(LISTEN_INTERVAL));
+            session.wait(&samples, left.min(LISTEN_INTERVAL));
             session.listen(&samples);
         }
     }

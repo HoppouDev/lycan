@@ -1,7 +1,9 @@
 //! Follows the players of a running game, through rejoining and map changes, until it closes.
 
-use std::time::Duration;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
+use lycan_recording::motion::Motion;
 use mat::{Memory, Process};
 
 use crate::error::Result;
@@ -19,6 +21,8 @@ pub const INTERVAL: Duration = Duration::from_millis(50);
 ///
 /// Fast players hit notes 45 ms apart, and the game only keeps the last one.
 pub(crate) const LISTEN_INTERVAL: Duration = Duration::from_millis(10);
+/// Is the time between two looks at the signals to animations, which rarely last longer.
+const GLANCE_INTERVAL: Duration = Duration::from_millis(1);
 /// Is how long to wait before searching again, because a search is slow and a menu can stay open for hours.
 pub const SEARCH_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -127,6 +131,24 @@ impl Session {
         })
     }
 
+    /// Reads what the animations of the players that were read last follow, each with their place in the samples.
+    ///
+    /// Signals are only noticed during [`Session::wait`], and whoever can't be read right now is missing.
+    pub fn motions(&mut self, samples: &[Sample]) -> Vec<(usize, Motion)> {
+        let (watch, look) = self.look(samples);
+        watch.motions(&look)
+    }
+
+    /// Waits for some time, and notices the signals to animations meanwhile.
+    pub fn wait(&mut self, samples: &[Sample], time: Duration) {
+        let end = Instant::now() + time;
+        while let Some(left) = end.checked_duration_since(Instant::now()) {
+            sleep(left.min(GLANCE_INTERVAL));
+            let (watch, look) = self.look(samples);
+            watch.listen_to_motions(&look);
+        }
+    }
+
     /// Reads what else there is to know about the players that were read last, and about the world.
     pub(crate) fn facts(&mut self, samples: &[Sample]) -> Facts {
         let (watch, look) = self.look(samples);
@@ -140,7 +162,7 @@ impl Session {
     }
 
     /// Returns what facts are read with, and what they are read from.
-    fn look<'a>(&'a mut self, samples: &'a [Sample]) -> (&'a mut Watch, Look<'a>) {
+    pub(crate) fn look<'a>(&'a mut self, samples: &'a [Sample]) -> (&'a mut Watch, Look<'a>) {
         let look = Look {
             sbox: &self.sbox,
             objects: &self.objects,

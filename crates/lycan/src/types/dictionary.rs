@@ -25,6 +25,9 @@ pub(crate) struct Dictionary {
     /// Counts the entries that were ever used, also those free again.
     pub(crate) count: i32,
     pub(crate) free_list: i32,
+    pub(crate) free_count: i32,
+    /// Grows whenever something gets a value.
+    pub(crate) version: i32,
 }
 
 impl Mirror for Dictionary {
@@ -32,6 +35,7 @@ impl Mirror for Dictionary {
         ("_entries", offset_of!(Self, entries)),
         ("_count", offset_of!(Self, count)),
         ("_freeList", offset_of!(Self, free_list)),
+        ("_version", offset_of!(Self, version)),
     ];
 }
 

@@ -7,7 +7,7 @@ use lycan_recording::change::{Change, Channel};
 use lycan_recording::format::{Capture, Entry};
 use lycan_recording::{Captures, MapId, PlayerId};
 
-use crate::facts::{Fact, Word};
+use crate::facts::{Facts, Word};
 use crate::ids::{self, Names};
 
 /// Writes only what is different from before, and the texts that this refers to.
@@ -16,7 +16,9 @@ pub(super) struct Log<W> {
     changes: W,
     texts: Names<W>,
     /// Has what was written last, with nobody as the player for the world.
-    known: HashMap<(Option<PlayerId>, Channel), [u32; 3]>,
+    ///
+    /// The number is that of the name, for a channel whose names count on their own.
+    known: HashMap<(Option<PlayerId>, Channel, u32), [u32; 3]>,
     /// Is the map on which this was.
     map: Option<MapId>,
     /// Keeps its memory from one capture to the next.
@@ -39,7 +41,7 @@ impl<W: Write> Log<W> {
         &mut self,
         capture: &Capture,
         entries: &[Entry],
-        facts: &[Fact],
+        facts: &Facts,
     ) -> Result<usize, ids::Error> {
         let players: Vec<PlayerId> = entries.iter().filter_map(Entry::player).collect();
         if self.map != Some(capture.map()) {
@@ -48,10 +50,10 @@ impl<W: Write> Log<W> {
         }
         // Everything about somebody who returns is new again.
         self.known
-            .retain(|(player, _), _| player.is_none_or(|player| players.contains(&player)));
+            .retain(|(player, ..), _| player.is_none_or(|player| players.contains(&player)));
 
-        let mut changes = Vec::new();
-        for fact in facts {
+        let mut found = Vec::new();
+        for fact in &facts.list {
             let player = fact.player.map(|index| players[index]);
             let mut value = [0; 3];
             for (number, word) in value.iter_mut().zip(&fact.value) {
@@ -61,17 +63,25 @@ impl<W: Write> Log<W> {
                     Word::Player(index) => players[*index].index() as u32,
                 };
             }
-            let is_new = fact.channel.is_event()
-                || self.known.insert((player, fact.channel), value) != Some(value);
-            if is_new {
-                changes.push(Change::new(player, fact.channel, value));
-            }
+            found.push((player, fact.channel, value));
         }
-        if changes.is_empty() {
+        for (player, motion) in &facts.motions {
+            let (channel, value) =
+                motion.write(|text| self.texts.id(text).map(|line| line as u32))?;
+            found.push((Some(players[*player]), channel, value));
+        }
+        found.retain(|(player, channel, value)| {
+            let name = if channel.is_named() { value[0] } else { 0 };
+            let place = (*player, *channel, name);
+            channel.is_event() || self.known.insert(place, *value) != Some(*value)
+        });
+        if found.is_empty() {
             return Ok(0);
         }
         self.buffer.clear();
-        let slots = changes.into_iter().map(Entry::from);
+        let slots = found.into_iter();
+        let slots =
+            slots.map(|(player, channel, value)| Change::new(player, channel, value).into());
         self.buffer.push(capture.time(), capture.map(), slots);
         // A single write keeps the changes whole when the program is stopped.
         self.changes.write_all(self.buffer.as_bytes())?;
@@ -82,8 +92,10 @@ impl<W: Write> Log<W> {
 #[cfg(test)]
 mod tests {
     use lycan_recording::UnixTime;
+    use lycan_recording::motion::{Motion, Setting};
 
     use super::*;
+    use crate::facts::Fact;
     use crate::ids::Ids;
     use crate::players::tests::sample;
 
@@ -113,13 +125,17 @@ mod tests {
                 value: [word, Word::Number(0), Word::Number(0)],
             };
             let server = Word::Text(server.to_owned());
-            let mut facts = vec![fact(None, Channel::ServerName, server)];
+            let mut list = vec![fact(None, Channel::ServerName, server)];
             let pings = pings.iter().enumerate();
-            facts.extend(
+            list.extend(
                 pings.map(|(player, (_, ping))| {
                     fact(Some(player), Channel::Ping, Word::Number(*ping))
                 }),
             );
+            let facts = Facts {
+                list,
+                ..Facts::default()
+            };
             let (capture, entries) = now.get(0);
             let size = self.log.add(capture, entries, &facts).unwrap();
             let bytes = std::mem::take(&mut self.log.changes);
@@ -164,9 +180,39 @@ mod tests {
             channel: Channel::Note,
             value,
         };
-        let notes = [note];
+        let notes = Facts {
+            list: vec![note],
+            ..Facts::default()
+        };
         let sizes = [(); 2].map(|()| log.add(capture, entries, &notes).unwrap());
         assert_eq!(sizes, [40; 2]);
+    }
+
+    #[test]
+    fn each_name_of_a_motion_counts_on_its_own() {
+        let mut log = Log::new(Vec::new(), Vec::new());
+        let mut now = Captures::default();
+        let mut ids = Ids::default();
+        ids.capture(UnixTime::default(), &[sample("me", "pond")], &mut now)
+            .unwrap();
+        let (capture, entries) = now.get(0);
+        let mut slots = |speed: f32, wet: f32| {
+            let motions = [("move_speed", speed), ("wet", wet)].map(|(name, number)| {
+                let value = Setting::Number(number);
+                let name = name.into();
+                (0, Motion::Value { name, value })
+            });
+            let facts = Facts {
+                motions: motions.into(),
+                ..Facts::default()
+            };
+            log.add(capture, entries, &facts).unwrap() / size_of::<Change>()
+        };
+        // The capture itself takes a slot, too.
+        assert_eq!(slots(0.0, 0.0), 3);
+        assert_eq!(slots(0.0, 0.0), 0);
+        assert_eq!(slots(200.0, 0.0), 2);
+        assert_eq!(slots(200.0, 1.0), 2);
     }
 
     #[test]
