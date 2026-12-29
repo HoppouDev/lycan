@@ -1,0 +1,293 @@
+//! Lets characters move like in the game, by playing its animations up to the shown moment.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use lycan_map::{Actor, Animations, Pose, Value};
+use lycan_recording::motion::{Motion, Setting};
+use lycan_recording::{PlayerId, UnixTime};
+use lycan_render::{Cast, Land, Rig};
+
+use super::Figure;
+use crate::playback::guess::{APART, Guess};
+use crate::playback::{Playback, place};
+use crate::recording::{Motions, Opened};
+
+/// Is how long before a moment it starts after a jump there, when most of what goes on has begun.
+const BEFORE: Duration = Duration::from_secs(8);
+/// Is the most time that goes by in one step.
+const STEP: Duration = Duration::from_millis(100);
+/// Is the time of the step in which something new begins, which is about a frame of the game.
+const FIRST: Duration = Duration::from_millis(15);
+
+/// Is what the character of a figure does.
+#[derive(Component, Debug, Default)]
+pub(crate) struct Act {
+    actor: Actor,
+    /// Is the time since 1970 up to which it was played, unless it has to start over.
+    at: Option<Duration>,
+    /// Is how they seem to move, if nothing else is known.
+    guess: Option<Guess>,
+    pose: Pose,
+    /// Says whether something happened since the last step.
+    has_news: bool,
+    /// Says whether the bones are not in this pose yet.
+    is_new: bool,
+}
+
+/// Has everything that says how people move.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    animations: &'a Animations,
+    opened: &'a Opened,
+    motions: &'a Motions,
+    land: &'a Land,
+}
+
+impl Act {
+    /// Plays everything that someone did up to a moment.
+    fn go_to(&mut self, moment: Duration, player: PlayerId, script: Script) {
+        let now = script.opened.begin.since_epoch() + moment;
+        let start = now.saturating_sub(BEFORE);
+        let is_known = script.motions.knows(player);
+        let last = self.at.filter(|at| (start..=now).contains(at));
+        let last = last.filter(|_| is_known != self.guess.is_some());
+        if last == Some(now) {
+            return;
+        }
+        let from = last.unwrap_or_else(|| {
+            self.actor = Actor::new(script.animations);
+            self.guess = (!is_known).then(Guess::default);
+            for motion in script.motions.at(player, time(start)) {
+                self.apply(motion, script.animations);
+            }
+            start
+        });
+        self.at = Some(from);
+        let moves = script.motions.between(player, time(from), time(now));
+        for (at, motion) in moves {
+            self.play(at.since_epoch(), player, script);
+            self.apply(motion.clone(), script.animations);
+        }
+        self.play(now, player, script);
+        self.pose = self.actor.pose(script.animations);
+        self.is_new = true;
+    }
+
+    /// Goes on up to a time since 1970, while nothing new is known.
+    fn play(&mut self, to: Duration, player: PlayerId, script: Script) {
+        let mut at = self.at.unwrap_or(to);
+        while at < to {
+            // An animation only starts at the end of the step that lets it begin.
+            let most = if std::mem::take(&mut self.has_news) {
+                FIRST
+            } else {
+                STEP
+            };
+            let next = to.min(at + most);
+            self.guess(next, player, script);
+            self.actor
+                .step(script.animations, (next - at).as_secs_f32());
+            at = next;
+        }
+        self.at = Some(at);
+    }
+
+    /// Guesses how someone goes on from where they are, if nothing else is known.
+    fn guess(&mut self, at: Duration, player: PlayerId, script: Script) {
+        let Some(guess) = &mut self.guess else {
+            return;
+        };
+        let moment = at.saturating_sub(script.opened.begin.since_epoch());
+        let find = |moment| place(script.opened, moment, player);
+        let Some(now) = find(moment) else {
+            return;
+        };
+        let around = [moment.saturating_sub(APART), moment + APART];
+        let [before, after] = around.map(|moment| find(moment).unwrap_or(now));
+        *guess = guess.next([before, now, after], script.land.water(now));
+        for (name, number) in guess.values() {
+            self.actor
+                .set(script.animations, name, Value::Number(number));
+        }
+        for name in guess.signals() {
+            self.actor
+                .signal(script.animations, name, Value::Flag(true));
+        }
+    }
+
+    /// Gives something that the game said to the animations.
+    fn apply(&mut self, motion: Motion, animations: &Animations) {
+        self.has_news = true;
+        match motion {
+            Motion::Value { name, value } => {
+                let value = match value {
+                    Setting::Number(number) => Value::Number(number),
+                    Setting::Text(text) => Value::Name(text),
+                    Setting::Way { pitch, yaw } => {
+                        let [pitch, yaw] = [pitch, yaw].map(|angle| f32::from(angle).to_radians());
+                        Value::Way(Quat::from_euler(EulerRot::ZYX, yaw, pitch, 0.0) * Vec3::X)
+                    }
+                };
+                self.actor.set(animations, &name, value);
+            }
+            Motion::Signal { name, value, .. } => {
+                let value = value.map_or(Value::Flag(true), Value::Name);
+                self.actor.signal(animations, &name, value);
+            }
+            // The whole figure tilts instead.
+            Motion::Tilt { .. } => {}
+        }
+    }
+}
+
+/// Returns a time since 1970 in whole milliseconds, as recordings have it.
+fn time(since_epoch: Duration) -> UnixTime {
+    UnixTime::default() + since_epoch
+}
+
+/// Puts the bones of everyone where they are at the shown moment.
+pub(crate) fn act(
+    playback: Res<Playback>,
+    opened: Option<Res<Opened>>,
+    (cast, land): (Res<Cast>, Res<Land>),
+    mut figures: Query<(&Figure, Ref<Rig>, &mut Act)>,
+    mut bones: Query<&mut Transform>,
+) {
+    let (Some(opened), Some(animations)) = (opened, cast.animations()) else {
+        return;
+    };
+    let motions = opened.motions();
+    let script = Script {
+        animations,
+        opened: &opened,
+        motions: &motions,
+        land: &land,
+    };
+    figures.par_iter_mut().for_each(|(figure, rig, mut act)| {
+        if rig.is_added() {
+            // These may be other animations than before.
+            *act = Act::default();
+        }
+        act.go_to(playback.moment, figure.0, script);
+    });
+    for (_, rig, mut act) in &mut figures {
+        if !std::mem::take(&mut act.is_new) {
+            continue;
+        }
+        for (bone, placed) in rig.bones.iter().zip(&act.pose) {
+            if let Ok(mut bone) = bones.get_mut(*bone) {
+                *bone = Transform::from_translation(placed.place).with_rotation(placed.turn);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use lycan_map::Bone;
+    use lycan_recording::MapId;
+    use lycan_recording::samples::recording;
+
+    use super::*;
+    use crate::recording::motions::tests::{signal, value};
+
+    /// Is when the recording starts, in milliseconds.
+    const BEGIN: u64 = 1_000_000;
+
+    fn animations() -> Animations {
+        Animations::sample(&[Bone {
+            name: "hand".to_owned(),
+            parent: None,
+            place: Vec3::X,
+            turn: Quat::IDENTITY,
+        }])
+    }
+
+    /// Returns a minute of someone who runs after 30 seconds.
+    fn open() -> Opened {
+        let place = |i: u64| [(0, Vec3::X * i.saturating_sub(300) as f32 * 0.5)];
+        let places: Vec<_> = (0..600).map(place).collect();
+        let captures = (0..).zip(&places);
+        let captures: Vec<_> = captures
+            .map(|(i, place)| (BEGIN + i * 100, 0, &place[..]))
+            .collect();
+        let recording = Arc::new(recording(&captures));
+        Opened::new(PathBuf::new(), recording, MapId::default()).unwrap()
+    }
+
+    /// Goes to each moment in milliseconds, and returns by how many degrees the hand is turned there.
+    fn turns(act: &mut Act, motions: &Motions, moments: impl IntoIterator<Item = u64>) -> Vec<f32> {
+        let (animations, opened, land) = (animations(), open(), Land::default());
+        let script = Script {
+            animations: &animations,
+            opened: &opened,
+            motions,
+            land: &land,
+        };
+        let turn = |moment| {
+            act.go_to(Duration::from_millis(moment), PlayerId::YOU, script);
+            let (yaw, ..) = act.pose[0].turn.to_euler(EulerRot::ZYX);
+            yaw.to_degrees()
+        };
+        moments.into_iter().map(turn).collect()
+    }
+
+    /// Returns motions of someone who waves at a moment in milliseconds.
+    fn waving(moment: u64) -> Motions {
+        let mut motions = Motions::default();
+        let time = UnixTime::from_millis(BEGIN + moment);
+        let wave = vec![value("action_loop", 1.0), signal("action", Some("WAVE"), 0)];
+        motions.add(PlayerId::YOU, time, wave);
+        motions
+    }
+
+    #[track_caller]
+    fn assert_near(found: &[f32], expected: &[f32]) {
+        let mut pairs = found.iter().zip(expected);
+        let is_near = pairs.all(|(a, b)| (a - b).abs() < 1.5);
+        assert!(is_near, "{found:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn bones_follow_an_animation_from_its_signal_on() {
+        let motions = waving(5000);
+        let moments = [4990, 5000, 5500, 5500, 6000, 9000];
+        let found = turns(&mut Act::default(), &motions, moments);
+        assert_near(&found, &[0.0, 0.0, 45.0, 45.0, 90.0, 90.0]);
+    }
+
+    #[test]
+    fn a_jump_shows_the_same_as_playing_up_to_there() {
+        let motions = waving(5000);
+        let mut act = Act::default();
+        let played = turns(&mut act, &motions, (0..=5730).step_by(33));
+        let back = turns(&mut act, &motions, [9000, 5709]);
+        assert_near(&[back[1]], &[played[173]]);
+        assert_near(&[back[1]], &[0.709 * 90.0]);
+    }
+
+    #[test]
+    fn an_action_goes_on_that_began_long_before() {
+        let found = turns(&mut Act::default(), &waving(5000), [50_000]);
+        assert_near(&found, &[90.0]);
+    }
+
+    #[test]
+    fn places_tell_who_runs_if_nothing_else_does() {
+        let mut act = Act::default();
+        let speed = |act: &mut Act, moment| {
+            turns(act, &Motions::default(), [moment]);
+            act.guess.unwrap().values()[0].1
+        };
+        assert_eq!(speed(&mut act, 20_000), 0.0);
+        let running = speed(&mut act, 40_000);
+        assert!((running - 196.9).abs() < 1.0, "{running}");
+        // Once more is known, guesses must not get in the way.
+        turns(&mut act, &waving(5000), [40_010]);
+        assert!(act.guess.is_none());
+    }
+}

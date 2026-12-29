@@ -4,10 +4,6 @@ mod captures;
 mod diary;
 mod events;
 pub(crate) mod live;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the next change moves characters with it")
-)]
 pub(crate) mod motions;
 mod offers;
 mod opened;

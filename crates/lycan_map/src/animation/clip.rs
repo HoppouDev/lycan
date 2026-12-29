@@ -39,6 +39,12 @@ struct Track {
 }
 
 impl Clip {
+    /// Creates an animation from its poses, of which there has to be one.
+    #[cfg(feature = "samples")]
+    pub(super) fn new(seconds: f32, frames: Vec<Pose>) -> Self {
+        Clip { seconds, frames }
+    }
+
     /// Reads an animation, whose bones get the order of the body.
     pub(super) fn read(file: &Resource, skeleton: &Skeleton) -> Result<Self, Error> {
         let data = kv3::read(file.block("DATA")?)?;

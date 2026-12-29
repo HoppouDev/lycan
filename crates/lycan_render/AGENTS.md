@@ -102,7 +102,7 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 
 A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters with the next update.
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
-Its `Rig` then has an entity for each bone, and turning those is all that a pose needs.
+Its `Rig` then has an entity for each bone, and turning those is all that a pose needs, for which `Cast::animations` has the animations.
 Bones stay in inches with z up, like all their values from the game, because an entity between them and the character turns and scales everything.
 Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
 A new outfit replaces the clothes with those bones, so the pose stays.

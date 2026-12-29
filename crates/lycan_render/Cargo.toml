@@ -7,7 +7,7 @@ publish = false
 
 [features]
 # Has made up maps for the tests of other crates.
-samples = []
+samples = ["lycan_map/samples"]
 
 [dependencies]
 bevy.workspace = true

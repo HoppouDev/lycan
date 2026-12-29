@@ -105,6 +105,7 @@ mod tests {
             player: PlayerId::YOU,
             place,
             yaw: 0.0,
+            tilt: Vec2::ZERO,
         };
         // The camera is at the origin and looks along -z.
         let perspective = PerspectiveProjection::default().get_clip_from_view();

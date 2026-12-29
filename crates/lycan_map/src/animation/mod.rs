@@ -4,6 +4,8 @@ mod actor;
 mod clip;
 mod graph;
 mod pose;
+#[cfg(feature = "samples")]
+mod samples;
 
 use rayon::prelude::*;
 

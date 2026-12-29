@@ -1,5 +1,6 @@
 //! Shows people as characters, or as capsules while there are none.
 
+pub(crate) mod act;
 pub(crate) mod trails;
 pub(crate) mod watch;
 
@@ -12,6 +13,7 @@ use lycan_recording::{METERS, PlayerId};
 use lycan_render::colors::color;
 use lycan_render::{Cast, Character, Land};
 
+use self::act::Act;
 use crate::camera::{Followed, Stir};
 use crate::people::{BLUE, CORAL, Chosen, Crowd, WHITE};
 use crate::playback::Someone;
@@ -25,6 +27,7 @@ pub(crate) const RADIUS: f32 = 0.3;
 
 /// Is the figure of a player.
 #[derive(Component, Debug)]
+#[require(Act)]
 pub(crate) struct Figure(pub(crate) PlayerId);
 
 /// Has the shape and the colors of capsules.
@@ -143,7 +146,9 @@ pub(crate) fn move_figures(
 /// Returns where the figure of someone stands.
 fn stand(someone: &Someone) -> Transform {
     // A figure faces +x, and so does a yaw of 0.
-    let turn = Quat::from_rotation_y(someone.yaw);
+    let [down, right] = someone.tilt.to_array().map(f32::to_radians);
+    let tilt = Quat::from_rotation_z(-down) * Quat::from_rotation_x(right);
+    let turn = Quat::from_rotation_y(someone.yaw) * tilt;
     Transform::from_translation(someone.place).with_rotation(turn)
 }
 
@@ -160,5 +165,30 @@ pub(crate) fn hide(
             true => Visibility::Inherited,
             false => Visibility::Hidden,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn figures_tilt_to_where_they_face() {
+        let turn = |yaw: f32, tilt| {
+            let someone = Someone {
+                player: PlayerId::YOU,
+                place: Vec3::ZERO,
+                yaw,
+                tilt,
+            };
+            stand(&someone)
+        };
+        // Someone who faces -z looks down, and then lies on their right side.
+        let down = turn(FRAC_PI_2, vec2(90.0, 0.0));
+        assert!((down * Vec3::X).distance(Vec3::NEG_Y) < 1e-6);
+        assert!((down * Vec3::Y).distance(Vec3::NEG_Z) < 1e-6);
+        let right = turn(FRAC_PI_2, vec2(0.0, 90.0));
+        assert!((right * Vec3::X).distance(Vec3::NEG_Z) < 1e-6);
+        assert!((right * Vec3::Y).distance(Vec3::X) < 1e-6);
     }
 }

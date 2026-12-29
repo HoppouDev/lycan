@@ -3,8 +3,8 @@
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_map::{
-    Air, Bind, Body, Bone, Clouds, Collider, Corners, Drive, Joint, Light, Limb, Piece, Placement,
-    Ragdoll, Rain, Skinned, Solid, Swing, Wardrobe, Weather,
+    Air, Animations, Bind, Body, Bone, Clouds, Collider, Corners, Drive, Joint, Light, Limb, Piece,
+    Placement, Ragdoll, Rain, Skinned, Solid, Swing, Wardrobe, Weather,
 };
 use lycan_recording::METERS;
 
@@ -490,6 +490,7 @@ fn cube(bone: usize, middle: Vec3) -> Skinned {
 impl Costumes {
     /// Returns a body with a red hand 1.5 m to the east of its shoulder, which is 2 m high.
     ///
+    /// It moves with [`Animations::sample`], which can turn its hand.
     /// The outfit `top=sleeve` has a blue sleeve between both, on a bone of its own.
     pub fn sample() -> Self {
         let body = vec![
@@ -529,6 +530,8 @@ impl Costumes {
             ),
             (sleeve, vec![colored([0.0, 0.0, 1.0])]),
         ]);
+        let body = &wardrobe.pieces[0].bones;
+        wardrobe.animations = Some(Animations::sample(body));
         wardrobe.attachments = vec![bone("hold", Some(2), Vec3::X)];
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),

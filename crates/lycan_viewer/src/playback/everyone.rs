@@ -17,10 +17,33 @@ pub(crate) struct Someone {
     pub(crate) place: Vec3,
     /// Is where they face in radians, turning left from +x.
     pub(crate) yaw: f32,
+    /// Is how far they are tilted down and to their right in degrees, such as on a swing.
+    pub(crate) tilt: Vec2,
 }
 
 /// Returns everyone on the shown map at a moment, between two captures if need be.
 pub(crate) fn everyone(opened: &Opened, moment: Duration) -> Vec<Someone> {
+    let motions = opened.motions();
+    let now = opened.begin.since_epoch() + moment;
+    pairs(opened, moment, |player, entries, share| {
+        between(player, entries, share, motions.tilt(player, now))
+    })
+}
+
+/// Returns where a player is at a moment, if they are on the shown map.
+pub(crate) fn place(opened: &Opened, moment: Duration, player: PlayerId) -> Option<Vec3> {
+    let find = |found: PlayerId, entries: [&Entry; 2], share: f32| {
+        (found == player).then(|| between(player, entries, share, Vec2::ZERO).place)
+    };
+    pairs(opened, moment, find).into_iter().flatten().next()
+}
+
+/// Calls `f` for everyone on the shown map, with their entries before and after a moment, and how far it is between them.
+fn pairs<T>(
+    opened: &Opened,
+    moment: Duration,
+    f: impl Fn(PlayerId, [&Entry; 2], f32) -> T,
+) -> Vec<T> {
     let recording = opened.captures();
     let time = opened.begin + moment;
     let index = recording.find(time);
@@ -45,7 +68,7 @@ pub(crate) fn everyone(opened: &Opened, moment: Duration) -> Vec<Someone> {
         // Whoever joined a moment ago has no name yet.
         opened
             .knows(player)
-            .then(|| between(player, [entry, next], share))
+            .then(|| f(player, [entry, next], share))
     };
     entries.iter().enumerate().filter_map(someone).collect()
 }
@@ -59,7 +82,7 @@ pub(super) fn same(entries: &[Entry], index: usize, player: Option<PlayerId>) ->
 }
 
 /// Returns someone on their way from one entry to the next.
-fn between(player: PlayerId, [from, to]: [&Entry; 2], share: f32) -> Someone {
+fn between(player: PlayerId, [from, to]: [&Entry; 2], share: f32, tilt: Vec2) -> Someone {
     let (start, end) = (from.place(), to.place());
     let (place, yaw) = match start.distance(end) > JUMP {
         true => (start, from.yaw()),
@@ -75,6 +98,7 @@ fn between(player: PlayerId, [from, to]: [&Entry; 2], share: f32) -> Someone {
         player,
         place,
         yaw: yaw.to_radians(),
+        tilt,
     }
 }
 
@@ -123,6 +147,8 @@ mod tests {
             (4950.0, 9.9),
         ] {
             let people = everyone(&opened, at(moment));
+            let place = place(&opened, at(moment), people[0].player);
+            assert_eq!(place, Some(people[0].place));
             assert!(
                 (people[0].place.x - x).abs() < 1e-3,
                 "{} at {moment}",
@@ -131,6 +157,7 @@ mod tests {
         }
         assert_eq!(everyone(&opened, at(1000.0)).len(), 2);
         assert_eq!(everyone(&opened, at(3000.0)).len(), 1);
+        assert_eq!(place(&opened, at(3000.0), 1.into()), None);
         // Long after the last capture, nobody knows where they are.
         assert!(everyone(&opened, at(9000.0)).is_empty());
     }

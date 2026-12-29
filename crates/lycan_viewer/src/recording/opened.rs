@@ -167,10 +167,6 @@ impl Opened {
     }
 
     /// Returns what the animations of everyone follow, which the running game waits for.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the next change moves characters with it")
-    )]
     pub(crate) fn motions(&self) -> MutexGuard<'_, Motions> {
         self.motions.lock().unwrap_or_else(PoisonError::into_inner)
     }

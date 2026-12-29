@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+# Has made up animations for the tests of other crates.
+samples = []
+
 [dependencies]
 bytemuck.workspace = true
 flate2.workspace = true

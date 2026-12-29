@@ -9,6 +9,7 @@ use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use lycan_map::Light;
+use lycan_recording::motion::Motion;
 use lycan_recording::{MapId, PlayerId, UnixTime};
 use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
 
@@ -363,13 +364,35 @@ fn people_are_characters_once_there_is_a_wardrobe() {
     stage.world().insert_resource(Land::of(&[ground]));
     assert_eq!(you(&mut stage), (String::new(), false, true));
 
-    let mut outfits = Outfits::default();
-    outfits.add(PlayerId::YOU, UnixTime::from_millis(0), "top=sleeve");
-    let recording = lycan_recording::samples::recording(&[(0, 0, &[(0, place)])]);
-    let opened = Opened::follow(recording.into(), MapId::default(), live(&[]), outfits);
-    stage.world().insert_resource(opened.unwrap());
+    let hand = |stage: &mut Stage| {
+        let world = stage.world();
+        let mut rigs = world.query::<(&Figure, &Rig)>();
+        let mut rigs = rigs.iter(world);
+        let (_, rig) = rigs.find(|(figure, _)| figure.0 == PlayerId::YOU).unwrap();
+        let hand = world.get::<Transform>(rig.bones[2]).unwrap();
+        hand.rotation.to_euler(EulerRot::ZYX).0.to_degrees()
+    };
+    assert_eq!(hand(&mut stage), 0.0);
+    // Waving began two seconds ago, and new clothes don't end it.
     stage.world().resource_mut::<Playback>().moment = Duration::ZERO;
-    assert_eq!(you(&mut stage), ("top=sleeve".to_owned(), false, true));
+    for outfit in ["", "top=sleeve"] {
+        let begin = UnixTime::from_millis(10_000);
+        let mut outfits = Outfits::default();
+        outfits.add(PlayerId::YOU, begin, outfit);
+        let recording = lycan_recording::samples::recording(&[(10_000, 0, &[(0, place)])]);
+        let opened = Opened::follow(recording.into(), MapId::default(), live(&[]), outfits);
+        let opened = opened.unwrap();
+        let wave = Motion::Signal {
+            name: "action".into(),
+            value: Some("WAVE".into()),
+            ago: Duration::from_secs(2),
+        };
+        opened.motions().add(PlayerId::YOU, begin, vec![wave]);
+        stage.world().insert_resource(opened);
+        assert_eq!(you(&mut stage), (outfit.to_owned(), false, true));
+        let turn = hand(&mut stage);
+        assert!((turn - 90.0).abs() < 0.1, "the hand is turned by {turn}");
+    }
 
     // Their own body would be all around the eyes that one looks out of.
     let is_seen = |stage: &mut Stage| {

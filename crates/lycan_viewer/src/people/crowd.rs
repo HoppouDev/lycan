@@ -83,6 +83,7 @@ mod tests {
             player: PlayerId::from(3),
             place: Vec3::ZERO,
             yaw: 0.0,
+            tilt: Vec2::ZERO,
         };
         app.init_resource::<Playback>()
             .insert_resource(Crowd {

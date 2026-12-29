@@ -1,6 +1,7 @@
 //! Puts characters into the world, with the looks, the bones and the physics values that they have in the game.
 //!
 //! Nothing here moves them, but whatever turns their bones also moves all that they wear.
+//! [`Cast::animations`] says how to turn them.
 
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
@@ -11,7 +12,7 @@ use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
-use lycan_map::{Bone, Joint, Physique, Piece, Swing, Wardrobe};
+use lycan_map::{Animations, Bone, Joint, Physique, Piece, Swing, Wardrobe};
 use lycan_recording::METERS;
 
 use super::MAP_LAYER;
@@ -158,6 +159,11 @@ impl Cast {
     /// Forgets the wardrobe, so that nobody has a body until there is another one.
     pub fn clear(&mut self) {
         (self.next, self.shared) = (None, None);
+    }
+
+    /// Returns how the bones of all characters move, whose poses have the order of [`Rig::bones`].
+    pub fn animations(&self) -> Option<&Animations> {
+        self.shared.as_ref()?.wardrobe.animations.as_ref()
     }
 
     /// Returns whether characters have bodies.

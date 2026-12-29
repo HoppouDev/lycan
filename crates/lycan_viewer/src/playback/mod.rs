@@ -1,10 +1,6 @@
 //! Moves through a recording, and tells where everyone is.
 
 mod everyone;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the next change moves characters with it")
-)]
 pub(crate) mod guess;
 #[cfg(test)]
 mod samples;
@@ -14,7 +10,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-pub(crate) use self::everyone::{Someone, everyone};
+pub(crate) use self::everyone::{Someone, everyone, place};
 pub(crate) use self::trails::{FRESH, trails};
 use crate::recording::Opened;
 use crate::settings::Settings;
