@@ -14,8 +14,8 @@ use lycan_recording::{MapId, PlayerId, UnixTime};
 use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
 
 use super::{
-    color_at, difference, draw, open_with_someone_at, put_camera, run_until, take_last_picture,
-    take_picture,
+    color_at, difference, draw, largest_difference, open_with_someone_at, put_camera, run_until,
+    take_last_picture, take_picture,
 };
 use crate::figures::Figure;
 use crate::people::Chosen;
@@ -285,6 +285,46 @@ fn walls_hide_characters_who_are_in_saved_pictures() {
     stage.world().despawn(someone);
     let empty = red(&take_last_picture(&mut stage));
     assert!(empty < 0.05, "the hand stays, {empty}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn fog_follows_people_who_walk_while_the_view_rests() {
+    let wall = (Vec3::Z * -6.0, vec3(60.0, 60.0, 0.5), false);
+    let mut stage = open_with_someone_at(Vec3::ZERO);
+    let world = stage.world();
+    world.insert_resource(Land::of(&[wall]).lit(super::light(), [0.5; 3]));
+    world.resource_mut::<Settings>().has_people = false;
+    let costumes = Box::new(Costumes::sample());
+    world.resource_mut::<Cast>().show(costumes);
+    let someone = world.spawn(Character::default()).id();
+    let mut shoot = |from: f32, to: f32| {
+        // The fog only starts anew with the camera, and remembers where everyone was then.
+        let [_, _, picture] = [(from, 8.0), (from, 9.0), (to, 9.0)].map(|(z, eye)| {
+            // Their hand is in the middle of the picture, as the fog is.
+            let place = Transform::from_xyz(-1.5, -1.7, z);
+            stage.world().entity_mut(someone).insert(place);
+            put_camera(stage.world(), Transform::from_xyz(0.0, 0.3, eye));
+            take_last_picture(&mut stage)
+        });
+        picture
+    };
+    let [behind, before, away] = [-4.0, 4.0, 100.0];
+    let left = largest_difference(&shoot(before, away), &shoot(away, away));
+    assert!(left < 0.05, "someone who left changes a pixel by {left}");
+
+    // Edges shake, so only the middle of the hand is always the same.
+    let mut hand = |from, to| {
+        let picture = shoot(from, to);
+        color_at(&picture, picture.size() / 2)
+    };
+    let [bare, foggy] = [before, behind].map(|z| hand(z, z));
+    let fog = difference(bare, foggy);
+    assert!(fog > 0.2, "the fog only changes the hand by {fog}");
+    let came = difference(hand(behind, before), bare);
+    assert!(came < 0.02, "fog is {came} off after coming closer");
+    let went = difference(hand(before, behind), foggy);
+    assert!(went < 0.02, "fog is {went} off after going away");
 }
 
 #[test]

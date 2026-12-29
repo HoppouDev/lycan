@@ -28,7 +28,8 @@ Fog first gets a ray for every fourth pixel in both directions, then for every s
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
 Characters are part of the map and move, so voxels must not depend on where it is after their first frame.
 The surface ignores the map until it is shown, and fog ends where the map was in that first frame.
-`show_fog` calculates it anew for pixels where the map is somewhere else by now.
+`show_fog` calculates it anew for pixels where something moved since.
+It takes the fog of the pixel next to it at edges, which only shake, because a few rays all over the picture take as long as many.
 
 ## Map
 

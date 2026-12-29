@@ -19,6 +19,8 @@ const SAME_OF_2: f32 = 8.0 / 255.0;
 const SAME_DISTANCE: f32 = 0.1;
 /// Is how far something on the map can move in meters before the fog in front of it is another one.
 const MOVED: f32 = 0.3;
+/// Is the same as a share of its distance, because far slopes and leaves differ from pixel to pixel.
+const MOVED_FAR: f32 = 0.01;
 
 /// Returns the fog at a pixel by the rays around it, unless they differ too much.
 ///
@@ -98,6 +100,27 @@ fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return glow_aside(in.position.xy);
 }
 
+/// Returns the pixel at or next to this one where the map was as far away in its first frame.
+///
+/// Edges only shake by less than a pixel, so without one, something moved, and this returns -1.
+fn same_place(pixel: vec2<i32>, distance: f32) -> vec2<i32> {
+    var least = max(MOVED, distance * MOVED_FAR);
+    if abs(distance - distance_of(textureLoad(layer_depth, pixel, 0))) <= least {
+        return pixel;
+    }
+    var same = vec2<i32>(-1);
+    let last = vec2<i32>(textureDimensions(layer_depth)) - 1;
+    for (var i = 0; i < 9; i++) {
+        let near = clamp(pixel + vec2<i32>(i % 3, i / 3) - 1, vec2<i32>(0), last);
+        let apart = abs(distance - distance_of(textureLoad(layer_depth, near, 0)));
+        if apart <= least {
+            least = apart;
+            same = near;
+        }
+    }
+    return same;
+}
+
 /// Shows the fog and the map, which end where a figure is.
 @fragment
 fn show_fog(in: FullscreenVertexOutput) -> Drawn {
@@ -108,13 +131,13 @@ fn show_fog(in: FullscreenVertexOutput) -> Drawn {
         return Drawn(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
     }
     // The fog ends where the map was in its first frame, but people on it go on.
-    let last = textureLoad(layer_depth, pixel, 0);
     let distance = distance_of(behind);
-    if abs(distance - distance_of(last)) > MOVED {
-        let deep = select(rays.deep, 0.0, behind > last);
+    let same = same_place(pixel, distance);
+    if same.x < 0 {
+        let deep = select(rays.deep, 0.0, behind > textureLoad(layer_depth, pixel, 0));
         return Drawn(over_map(glow(sight(in.uv), 0.5, distance + deep), pixel), behind);
     }
-    return Drawn(over_map(textureLoad(layer, pixel, 0), pixel), behind);
+    return Drawn(over_map(textureLoad(layer, same, 0), pixel), behind);
 }
 
 /// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.
