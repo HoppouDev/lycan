@@ -413,6 +413,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let paint = painted(in);
     let normal = normalize(in.world_normal) * select(-1.0, 1.0, is_front);
     var surface = rough(in.world_position, in.position.xy, normal, paint.rgb * look.color.rgb);
+    surface.is_solid = true;
     surface.roughness = look.roughness;
     surface.metalness = look.metalness;
     surface.sun_shade = look.sun_shade;

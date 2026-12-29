@@ -150,6 +150,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let north = cross(level, east);
     let normal = normalize(east * bump.x - north * bump.y + level * bump.z);
     var surface = rough(in.world_position, in.position.xy, normal, color.rgb);
+    surface.is_solid = true;
     surface.level = level;
     surface.roughness = color.a;
     surface.shade = shade;

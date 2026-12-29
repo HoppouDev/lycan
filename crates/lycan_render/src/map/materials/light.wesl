@@ -11,6 +11,7 @@ import bevy_pbr::render::{
     pbr_lighting::{EnvBRDFApprox, F_AB},
     shadows::fetch_directional_shadow,
 };
+import lycan_render::map::materials::contact::sun_past_contact;
 
 /// Is a place on a surface that light falls on.
 struct Surface {
@@ -33,6 +34,8 @@ struct Surface {
     shine_shade: f32,
     /// Is the brightest light that falls on it, and the brightest it can look.
     brightest: f32,
+    /// Is whether it is in the depth of the picture, which nothing is that light goes through.
+    is_solid: bool,
 }
 
 /// Is how much a surface that is no metal reflects from straight ahead.
@@ -42,7 +45,7 @@ const ANY_BRIGHTNESS: f32 = 1e4;
 
 /// Returns a rough surface in the light, whose other values can be changed afterwards.
 fn rough(place: vec4<f32>, pixel: vec2<f32>, normal: vec3<f32>, color: vec3<f32>) -> Surface {
-    return Surface(place, pixel, normal, normal, color, 1.0, 0.0, 1.0, 0.0, 1.0, ANY_BRIGHTNESS);
+    return Surface(place, pixel, normal, normal, color, 1.0, 0.0, 1.0, 0.0, 1.0, ANY_BRIGHTNESS, false);
 }
 
 /// Returns the direction to the camera.
@@ -97,8 +100,12 @@ fn light_on(surface: Surface) -> Light {
         let toward_sun = max(dot(surface.normal, to_sun), 0.0);
         if toward_sun > 0.0 {
             let ahead = (view.view_from_world * surface.place).z;
-            let sun = lights.directional_lights[0].color.rgb
-                * fetch_directional_shadow(0u, surface.place, surface.level, ahead, surface.pixel);
+            var arriving =
+                fetch_directional_shadow(0u, surface.place, surface.level, ahead, surface.pixel);
+            if surface.is_solid && arriving > 0.0 {
+                arriving *= sun_past_contact(surface.pixel, to_sun);
+            }
+            let sun = lights.directional_lights[0].color.rgb * arriving;
             let power = (1.0 - roughness) * 0.8 + 0.6;
             light.sun = sun * pow(toward_sun, power) * (power + 1.0) * 0.5
                 * mix(vec3<f32>(1.0), corners, surface.sun_shade);

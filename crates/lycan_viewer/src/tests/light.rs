@@ -198,3 +198,45 @@ fn water_and_glass_color_what_is_below_them() {
         assert!(green(beside) < 0.1, "what is above it is {beside:?}");
     }
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn thin_things_shade_what_is_close_behind_them() {
+    let ground = (Vec3::ZERO, vec3(20.0, 0.1, 20.0), false);
+    let disc = (vec3(0.0, 0.09, 0.0), vec3(0.6, 0.01, 0.6), false);
+    let sun = lycan_map::Light {
+        sun: Some([-0.7, 0.0, 0.7].into()),
+        ..light()
+    };
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(Land::of(&[ground, disc]).lit(sun, [0.5; 3]));
+    // The light comes from the west, so the shadow only shows east of the disc.
+    let eye = Transform::from_xyz(0.32, 3.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, eye);
+    let picture = take_last_picture(&mut stage);
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(world).unwrap();
+    let brightness = |x: f32, z: f32| {
+        let place = vec3(x, 0.05, z);
+        let pixel = camera.world_to_viewport(transform, place).unwrap();
+        color_at(&picture, pixel.as_uvec2()).green
+    };
+    let sunny = brightness(0.8, 0.0);
+    let shaded = brightness(0.32, 0.0);
+    assert!(
+        shaded < sunny - 0.1,
+        "{shaded} is no shadow next to {sunny}"
+    );
+    for (x, z) in [
+        (-0.4, 0.0),
+        (0.45, 0.0),
+        (0.32, 0.5),
+        (1.2, 0.9),
+        (-0.6, -0.9),
+    ] {
+        let other = brightness(x, z);
+        assert!((other - sunny).abs() < 0.02, "{x}, {z} has {other}");
+    }
+}

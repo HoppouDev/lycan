@@ -132,5 +132,6 @@ fn embed_shaders(app: &mut App) {
     load_shader_library!(app, "map/materials/bumps.wesl");
     load_shader_library!(app, "map/materials/probes.wesl");
     load_shader_library!(app, "map/materials/grade.wesl");
+    load_shader_library!(app, "map/materials/contact.wesl");
     load_shader_library!(app, "map/materials/units.wesl");
 }
