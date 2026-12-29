@@ -8,6 +8,9 @@ use super::heights::Heights;
 use super::land::Land;
 use super::ready::{Ready, Shape, Standing, image};
 
+/// Are the tiles of a sheet that have the pictures of a face, in the order of `faces`.
+const FACE: [u32; 6] = [5, 0, 10, 15, 3, 12];
+
 /// Returns something white without a texture.
 fn surface() -> lycan_map::Material {
     lycan_map::Material {
@@ -29,41 +32,66 @@ fn surface() -> lycan_map::Material {
     }
 }
 
-/// Returns a texture that only has this number.
-fn pixel(number: [u8; 4]) -> Image {
+/// Returns a square texture whose pixels have the numbers that `color` returns.
+fn picture(side: u32, content: lycan_map::Content, color: impl Fn([u32; 2]) -> [u8; 4]) -> Image {
     let pixels = lycan_map::Pixels {
-        content: lycan_map::Content::Numbers,
+        content,
         layout: lycan_map::Layout::Flat,
-        size: [1, 1],
+        size: [side; 2],
         format: lycan_map::Format::Rgba8,
         levels: 1,
     };
-    let texture = lycan_map::Texture::new(pixels, number.to_vec());
-    image(texture.expect("a single pixel should be a valid texture"))
+    let colors = (0..side * side).flat_map(|pixel| color([pixel % side, pixel / side]));
+    let texture = lycan_map::Texture::new(pixels, colors.collect());
+    image(texture.expect("a square picture should be a valid texture"))
+}
+
+/// Returns a texture that only has this number.
+fn pixel(number: [u8; 4]) -> Image {
+    picture(1, lycan_map::Content::Numbers, |_| number)
 }
 
 /// Returns 36 blue pictures of a splash, in columns of eight like those of the game.
 ///
 /// Cells without a picture are red, but not at their edge, because their neighbors blend with it.
 fn sheet() -> Image {
-    let pixels = lycan_map::Pixels {
-        content: lycan_map::Content::Colors,
-        layout: lycan_map::Layout::Flat,
-        size: [32, 32],
-        format: lycan_map::Format::Rgba8,
-        levels: 1,
-    };
-    let colors = (0..32 * 32).flat_map(|pixel| {
-        let [x, y] = [pixel % 32, pixel / 32];
+    picture(32, lycan_map::Content::Colors, |[x, y]| {
         let is_empty = x / 4 * 8 + y / 4 >= 36;
         let is_inside = [x, y].iter().all(|at| (1..3).contains(&(at % 4)));
         match is_empty && is_inside {
             true => [255, 0, 0, 255],
             false => [0, 0, 255, 255],
         }
-    });
-    let texture = lycan_map::Texture::new(pixels, colors.collect());
-    image(texture.expect("the pictures should be a valid texture"))
+    })
+}
+
+/// Returns a sheet with the pictures of a face and those of other faces, which are green.
+///
+/// Around the middle of each height, the columns of a picture have what [`Land::face`] says.
+fn faces() -> Image {
+    // Each has its columns, and the color that they have there.
+    let layers: [(&[u32], [u8; 4]); 6] = [
+        // These are the eyes, their mask, the irises, the cheeks, the mouth and the eyebrows.
+        (&[9, 10, 11], [255; 4]),
+        (&[9, 10, 12, 13, 14], [255; 4]),
+        (&[10, 11], [255; 4]),
+        (&[9, 12, 13], [255, 255, 255, 128]),
+        (&[13, 14], [255, 128, 0, 255]),
+        (&[14], [255; 4]),
+    ];
+    picture(256, lycan_map::Content::Colors, |[x, y]| {
+        // Columns are wider than a pixel, because neighbors blend with each other.
+        let [x, y] = [x / 4, y / 4];
+        let tile = y / 16 * 4 + x / 16;
+        let Some((columns, color)) = FACE.iter().position(|own| *own == tile).map(|i| layers[i])
+        else {
+            return [0, 255, 0, 255];
+        };
+        match columns.contains(&(x % 16)) && (4..12).contains(&(y % 16)) {
+            true => color,
+            false => [0; 4],
+        }
+    })
 }
 
 /// Returns a picture of what is around something, with one color for each side.
@@ -263,6 +291,112 @@ impl Land {
     /// Returns the same map with shapes that keep more of their own colors in the end.
     pub fn marked(self) -> Self {
         self.with(|ready| ready.materials[0].is_exempt = true)
+    }
+
+    /// Returns the same map with shapes that have skin above and an ear below.
+    ///
+    /// Clothes can hide the skin.
+    pub fn tanned(self, is_dressed: bool) -> Self {
+        self.with(|ready| {
+            let halves = |above, below| {
+                picture(16, lycan_map::Content::Numbers, move |[_, y]| {
+                    if y < 8 { above } else { below }
+                })
+            };
+            ready
+                .images
+                .push(halves([255, 0, 128, 255], [0, 255, 128, 255]));
+            ready.images.push(halves([255; 4], [0; 4]));
+            ready.materials[0] = lycan_map::Material {
+                cutout: Some(0.5),
+                brightest: Some(1.0),
+                is_exempt: true,
+                kind: lycan_map::Kind::Skin(lycan_map::Skin {
+                    mask: 0,
+                    weight: 1.0,
+                    skin: [[0.4, 0.6, 0.8], [1.0, 0.8, 0.6]],
+                    ears: [[0.9, 0.2, 0.5], [0.5, 0.6, 0.9]],
+                    ambience: 0.7,
+                    covers: [is_dressed.then_some(1), None],
+                }),
+                ..surface()
+            };
+        })
+    }
+
+    /// Returns the same map with shapes that only reflect the sun in every other quarter around them.
+    pub fn shiny(self) -> Self {
+        self.with(|ready| {
+            let mask = |[x, _]: [u32; 2]| [if x < 8 { 255 } else { 0 }; 4];
+            ready
+                .images
+                .push(picture(16, lycan_map::Content::Numbers, mask));
+            // Textures only repeat with one that has colors.
+            ready.images.push(pixel([255; 4]));
+            ready.materials[0].texture = Some(1);
+            ready.materials[0].roughness = 0.5;
+            ready.materials[0].shine = Some(lycan_map::Shine {
+                mask: Some(0),
+                repeats: 2.0,
+                strength: 6.0,
+                power: 2.0,
+            });
+        })
+    }
+
+    /// Returns the same map with a face around its only shape, and red lenses around that.
+    ///
+    /// Around its middle, the 10th of 16 columns has the white of an eye, the 11th a blue iris, and the 12th one that is hidden.
+    /// The 13th has a red cheek that covers half of the skin, the 14th an orange mouth, and the 15th a green eyebrow.
+    pub fn face(self, has_lenses: bool) -> Self {
+        self.with(|ready| {
+            let sheet = ready.images.len();
+            ready.images.push(faces());
+            let [eyes, eye_mask, irises, extra, mouth, eyebrows] = FACE.map(|tile| {
+                let corner = [tile % 4, tile / 4].map(|at| at as f32 / 4.0);
+                lycan_map::Tile {
+                    sheet,
+                    corner,
+                    size: [0.25; 2],
+                }
+            });
+            let face = lycan_map::Material {
+                casts_shadow: false,
+                kind: lycan_map::Kind::Face(Box::new(lycan_map::Face {
+                    pictures: lycan_map::Pictures {
+                        eyes,
+                        eye_mask,
+                        irises,
+                        extra,
+                        mouth,
+                        eyebrows,
+                    },
+                    iris_color: [0.0, 0.0, 1.0],
+                    eyebrow_color: [0.0, 1.0, 0.0],
+                    extra_color: [1.0, 0.0, 0.0],
+                    extra_weight: 999.0,
+                    threshold: 0.5,
+                    smoothness: 1.0,
+                })),
+                ..surface()
+            };
+            let lens = lycan_map::Material {
+                color: [1.0, 0.0, 0.0, 0.4],
+                casts_shadow: false,
+                ..surface()
+            };
+            let around = [(face, 1.02), (lens, 1.04)];
+            for (material, size) in around.into_iter().take(1 + usize::from(has_lenses)) {
+                let mut copy = ready.copies[0].clone();
+                copy.shape = ready.shapes.len();
+                copy.place.scale *= size;
+                // The middle of the lenses is behind that of the face, but they are still in front.
+                copy.place.translation.y += (size - 1.0) * copy.place.scale.y * 0.25;
+                ready.copies.push(copy);
+                ready.shapes.push(ball(ready.materials.len()));
+                ready.materials.push(material);
+            }
+        })
     }
 
     /// Returns the same map with shapes that are plants, which get this color in the wind.

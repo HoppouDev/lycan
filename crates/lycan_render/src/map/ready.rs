@@ -6,7 +6,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
 };
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
@@ -221,13 +221,14 @@ fn mesh(from: lycan_map::Mesh) -> Mesh {
         let tangents = corners.tangents.iter().map(|tangent| tangent.to_array());
         mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents.collect::<Vec<_>>());
     }
-    if corners.colors.is_empty() {
-        return mesh;
+    if !corners.colors.is_empty() {
+        let colors = corners.colors.iter().map(|color| color.to_array());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors.collect::<Vec<_>>());
     }
-    let colors: Vec<[f32; 4]> = corners
-        .colors
-        .iter()
-        .map(|color| color.to_array())
-        .collect();
-    mesh.with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    if !corners.bones.is_empty() {
+        let bones = VertexAttributeValues::Uint16x4(corners.bones);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, bones);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, corners.weights);
+    }
+    mesh
 }

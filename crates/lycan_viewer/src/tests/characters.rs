@@ -1,0 +1,126 @@
+//! Checks that skin, faces and clothes look like in the game.
+
+use bevy::prelude::*;
+use lycan_map::Light;
+use lycan_render::Land;
+
+use super::{color_at, difference, open_with_someone_at, put_camera, take_last_picture};
+use crate::view::View;
+
+/// Returns the light of the pond in the game, but with other colors and from this direction.
+fn light(sun: [f32; 3]) -> Light {
+    Light {
+        sun: Some(sun.into()),
+        sun_color: [1.5, 0.7, 0.6],
+        sky_color: [0.2, 0.25, 0.3],
+        exposure: 1.319_508,
+        brightness: 1.185,
+        saturation: 1.04,
+        exemption: 0.523,
+        exposure_exemption: 0.942_148_75,
+    }
+}
+
+/// Returns the colors of a ball that is seen from the south, in these directions from its middle.
+fn colors_of(land: Land, directions: &[Vec3]) -> Vec<Srgba> {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(land);
+    put_camera(world, Transform::from_xyz(0.0, 0.0, 8.0));
+    let picture = take_last_picture(&mut stage);
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(world).unwrap();
+    let color = |direction: &Vec3| {
+        let place = direction.normalize() * 2.0;
+        let pixel = camera.world_to_viewport(transform, place).unwrap();
+        color_at(&picture, pixel.as_uvec2())
+    };
+    directions.iter().map(color).collect()
+}
+
+fn ball() -> Land {
+    Land::of(&[(Vec3::ZERO, Vec3::splat(4.0), false)])
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn skin_has_two_shades_and_ears_have_more() {
+    // These colors are what the shaders of the game make of this light.
+    let expected = [
+        (vec3(0.6, 0.35, 0.7), [192, 162, 150]),
+        (vec3(0.2, 0.6, 0.77), [191, 161, 149]),
+        (vec3(-0.7, 0.3, 0.65), [132, 123, 124]),
+        (vec3(-0.3, 0.2, 0.93), [132, 123, 124]),
+        (vec3(0.8, -0.2, 0.57), [197, 90, 158]),
+        (vec3(0.4, -0.25, 0.88), [161, 71, 140]),
+        (vec3(-0.6, -0.4, 0.7), [90, 47, 117]),
+    ];
+    let land = ball().lit(light([0.8, 0.0, 0.6]), [1.0; 3]).tanned(false);
+    let colors = colors_of(land, &expected.map(|(direction, _)| direction));
+    for (color, (direction, expected)) in colors.into_iter().zip(expected) {
+        let color = color.to_u8_array_no_alpha();
+        let mut pairs = color.iter().zip(expected);
+        let is_same = pairs.all(|(one, other)| one.abs_diff(other) <= 3);
+        assert!(is_same, "{color:?} is not {expected:?} at {direction}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn clothes_hide_the_skin_below_them() {
+    let places = [vec3(0.6, 0.35, 0.7), vec3(0.6, -0.35, 0.7)];
+    let shoot = |is_dressed| {
+        let land = ball().lit(light([0.8, 0.0, 0.6]), [1.0; 3]);
+        colors_of(land.tanned(is_dressed), &places)
+    };
+    let [bare, dressed] = [false, true].map(shoot);
+    assert!(difference(bare[0], dressed[0]) > 0.2, "skin is still there");
+    assert!(difference(bare[1], dressed[1]) < 0.02, "the ear is gone");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn faces_have_their_pictures_in_order_and_show_through_lenses() {
+    // Each is in the middle of one of the columns that the sample describes.
+    let places = [9, 10, 11, 12, 13, 14].map(|column| {
+        let (north, east) = ((column as f32 + 0.5) / 16.0 * std::f32::consts::TAU).sin_cos();
+        vec3(east, 0.0, -north)
+    });
+    let shoot = |has_lenses| {
+        let land = ball().lit(light([0.0, -0.8, 0.6]), [0.0; 3]);
+        colors_of(land.face(has_lenses), &places)
+    };
+    let [bare, behind] = [false, true].map(shoot);
+    let [eye, iris, hidden, cheek, mouth, eyebrow] = bare[..] else {
+        panic!("a color is missing");
+    };
+    let least = |color: Srgba| color.red.min(color.green).min(color.blue);
+    assert!(least(eye) > 0.6, "the eye is {eye:?}");
+    assert!(
+        difference(eye, hidden) < 0.05,
+        "the iris shows as {hidden:?}"
+    );
+    assert!(iris.blue > iris.red + 0.3, "the iris is {iris:?}");
+    assert!(cheek.red > cheek.green + 0.2, "the cheek is {cheek:?}");
+    assert!(cheek.red < mouth.red - 0.05, "the cheek covers everything");
+    assert!(mouth.red > mouth.green + 0.1, "the mouth is {mouth:?}");
+    assert!(mouth.green > mouth.blue + 0.1, "the mouth is {mouth:?}");
+    assert!(eyebrow.green > eyebrow.red + 0.3, "the brow is {eyebrow:?}");
+    let [eye, iris, ..] = behind[..] else {
+        panic!("a color is missing");
+    };
+    assert!(eye.red > eye.blue + 0.05, "no lens is before the eye");
+    assert!(iris.blue > 0.3, "the lens hides the iris as {iris:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn clothes_only_shine_where_their_mask_is_white() {
+    let land = ball().lit(light([0.0, -0.8, 0.6]), [0.0; 3]).shiny();
+    let colors = colors_of(land, &[vec3(-0.2, 0.33, 0.95), vec3(0.2, 0.33, 0.95)]);
+    let [white, black] = colors[..] else {
+        panic!("a color is missing");
+    };
+    assert!(white.red > black.red + 0.02, "{white:?} is like {black:?}");
+}

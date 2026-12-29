@@ -11,12 +11,17 @@ use bevy::shader::ShaderRef;
 use lycan_map::{Bank, Kind, Plant};
 
 use super::{MARK, blend, see_through};
+use crate::map::haze::HAZE;
 
 const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
 /// Is brighter than anything that the picture can show, like the constant in `light.wesl`.
 const ANY_BRIGHTNESS: f32 = 1e4;
 /// Is the smallest cutout, with which Bevy still looks for holes.
 const HOLES: f32 = 1e-3;
+/// Is how many meters nearer something counts that light goes through.
+///
+/// This is enough for glasses to be drawn after the face behind them.
+const BEFORE_FACES: f32 = 0.2;
 
 /// Is how something on the map looks.
 ///
@@ -27,6 +32,7 @@ const HOLES: f32 = 1e-3;
 #[bindless]
 pub(crate) struct Surface {
     look: Look,
+    // Shortcut: No texture repeats without this one, so replace it with a white one if a map ever needs that.
     #[sampler(1)]
     #[texture(2)]
     colors: Option<Handle<Image>>,
@@ -34,10 +40,10 @@ pub(crate) struct Surface {
     bumps: Option<Handle<Image>>,
     #[texture(4)]
     shade: Option<Handle<Image>>,
-    /// Says where the wind is, which color a flower has, or how long hair is.
+    /// Says where the wind is, which color a flower has, how long hair is, or where it reflects the sun.
     #[texture(5)]
     noise: Option<Handle<Image>>,
-    /// Is the mask of the wind, has the colors of flowers, or says how long strands are.
+    /// Is the mask of the wind or of skin, has the colors of flowers, or says how long strands are.
     #[texture(6)]
     extra: Option<Handle<Image>>,
     #[texture(7)]
@@ -52,6 +58,10 @@ pub(crate) struct Surface {
     bumps_2: Option<Handle<Image>>,
     #[texture(12)]
     bumps_3: Option<Handle<Image>>,
+    /// Is only needed by what light goes through, because the haze is drawn before it.
+    #[texture(13, dimension = "3d")]
+    #[sampler(14)]
+    haze: Option<Handle<Image>>,
     style: Style,
     /// Is how far the wind can move it in inches.
     sway: f32,
@@ -91,13 +101,18 @@ struct Look {
     /// Are the repeats, the density, the thickness and the taper of strands.
     ///
     /// For fur, they are the repeats, the darkness, the shortest hair and whether colors are not linear.
+    /// For skin, they are the weight of its colors, how much light from all sides colors the shade, and which covers it has.
     strands: Vec4,
     /// Are the shortest strand and how many end early, or how wide the edge of fur is.
     ends: Vec2,
     sharpness: f32,
     /// Are the colors and the repeats of the textures on the bank of a river.
+    ///
+    /// For skin, they are its darkest and its lightest color, and then those of its ears.
     layers: [Vec4; 4],
     layers_roughness: Vec4,
+    /// Are how often the mask of what it reflects repeats, its strength and its power.
+    shine: Vec3,
 }
 
 /// Says which variant of the shader a material needs.
@@ -105,6 +120,7 @@ struct Look {
 pub(crate) struct Style {
     is_two_sided: bool,
     has_bumps: bool,
+    has_shine: bool,
     sways: bool,
     /// Is the name of a special kind in the shader.
     kind: Option<&'static str>,
@@ -126,7 +142,7 @@ impl Surface {
     /// Creates the material with the textures of the map.
     pub(crate) fn new(material: &lycan_map::Material, textures: &[Handle<Image>]) -> Self {
         let texture = |number: usize| Some(textures[number].clone());
-        let bumps = material.bumps;
+        let (bumps, shine) = (material.bumps, material.shine);
         let mut color = Vec4::from_array(material.color);
         // What light goes through needs its own alpha to blend.
         if material.is_exempt && (material.cutout.is_some() || color.w >= 1.0) {
@@ -142,12 +158,15 @@ impl Surface {
                 sun_shade: material.sun_shade,
                 shine_shade: material.shine_shade,
                 brightest: material.brightest.unwrap_or(ANY_BRIGHTNESS),
+                shine: shine.map_or(Vec3::ZERO, |shine| {
+                    vec3(shine.repeats, shine.strength, shine.power)
+                }),
                 ..default()
             },
             colors: material.texture.and_then(texture),
             bumps: bumps.and_then(|bumps| texture(bumps.texture)),
             shade: material.shade.and_then(texture),
-            noise: None,
+            noise: shine.and_then(|shine| texture(shine.mask?)),
             extra: None,
             colors_1: None,
             colors_2: None,
@@ -155,9 +174,11 @@ impl Surface {
             bumps_1: None,
             bumps_2: None,
             bumps_3: None,
+            haze: (color.w < 1.0).then_some(HAZE),
             style: Style {
                 is_two_sided: material.is_two_sided,
                 has_bumps: bumps.is_some(),
+                has_shine: shine.is_some(),
                 ..default()
             },
             sway: 0.0,
@@ -174,7 +195,18 @@ impl Surface {
     ) -> Option<&'static str> {
         let look = &mut self.look;
         match kind {
-            Kind::Plain | Kind::Glass(_) | Kind::Water(_) | Kind::Skin(_) | Kind::Face(_) => None,
+            Kind::Plain | Kind::Glass(_) | Kind::Water(_) | Kind::Face(_) => None,
+            Kind::Skin(skin) => {
+                let [darkest, lightest] = skin.skin;
+                let [ear, lightest_ear] = skin.ears;
+                look.layers = [darkest, lightest, ear, lightest_ear]
+                    .map(|color| Vec3::from_array(color).extend(0.0));
+                let [top, bottom] = skin.covers.map(|cover| f32::from(cover.is_some()));
+                look.strands = vec4(skin.weight, skin.ambience, top, bottom);
+                self.extra = texture(skin.mask);
+                [self.colors_1, self.colors_2] = skin.covers.map(|cover| texture(cover?));
+                Some("SKIN")
+            }
             Kind::Plant(plant) => {
                 self.specialize_for_plant(plant, texture);
                 Some("PLANT")
@@ -299,6 +331,10 @@ impl Material for Surface {
         }
     }
 
+    fn depth_bias(&self) -> f32 {
+        BEFORE_FACES
+    }
+
     fn specialize(
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -313,6 +349,7 @@ impl Material for Surface {
         let names = [
             style.kind,
             style.has_bumps.then_some("BUMPS"),
+            style.has_shine.then_some("SHINE"),
             style.sways.then_some("SWAYS"),
         ];
         for name in names.into_iter().flatten() {
@@ -332,6 +369,9 @@ impl Material for Surface {
         let way = key.mesh_key & MeshPipelineKey::BLEND_RESERVED_BITS;
         if way != MeshPipelineKey::BLEND_OPAQUE {
             blend(descriptor, see_through(BlendState::ALPHA_BLENDING.color));
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.push("BLENDED".into());
+            }
         } else if let Some(depth) = &mut descriptor.depth_stencil {
             depth.depth_compare = Some(CompareFunction::Equal);
             depth.depth_write_enabled = Some(false);

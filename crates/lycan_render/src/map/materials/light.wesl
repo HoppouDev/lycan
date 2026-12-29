@@ -78,16 +78,20 @@ fn glint(normal: vec3<f32>, to_sun: vec3<f32>, to_eye: vec3<f32>, roughness: f32
     return toward_sun * sharp / (max(spread * spread, 1e-30) * hidden);
 }
 
-/// Returns the light that comes from a surface to the camera.
-fn lit(surface: Surface) -> vec3<f32> {
+/// Is the light on a surface before its color counts, and what the surface reflects.
+struct Light {
+    sun: vec3<f32>,
+    around: vec3<f32>,
+    shine: vec3<f32>,
+}
+
+/// Returns the light on a surface that the camera sees.
+fn light_on(surface: Surface) -> Light {
     let to_eye = to_camera(surface.place);
     let roughness = blurred(surface.roughness, surface.normal);
     let reflected = mix(vec3<f32>(REFLECTED), surface.color, surface.metalness);
-    let own = surface.color * (1.0 - surface.metalness);
-
-    let corners = bounced(surface.shade, own);
-    var light = lights.ambient_color.rgb * corners;
-    var shine = vec3<f32>(0.0);
+    let corners = bounced(surface.shade, surface.color * (1.0 - surface.metalness));
+    var light = Light(vec3<f32>(0.0), lights.ambient_color.rgb * corners, vec3<f32>(0.0));
     if lights.n_directional_lights > 0u {
         let to_sun = lights.directional_lights[0].direction_to_light;
         let toward_sun = max(dot(surface.normal, to_sun), 0.0);
@@ -96,10 +100,10 @@ fn lit(surface: Surface) -> vec3<f32> {
             let sun = lights.directional_lights[0].color.rgb
                 * fetch_directional_shadow(0u, surface.place, surface.level, ahead, surface.pixel);
             let power = (1.0 - roughness) * 0.8 + 0.6;
-            light += sun * pow(toward_sun, power) * (power + 1.0) * 0.5
+            light.sun = sun * pow(toward_sun, power) * (power + 1.0) * 0.5
                 * mix(vec3<f32>(1.0), corners, surface.sun_shade);
             let edge = pow(1.0 - max(dot(to_sun, normalize(to_sun + to_eye)), 0.0), 5.0);
-            shine = sun * mix(reflected, vec3<f32>(1.0), edge)
+            light.shine = sun * mix(reflected, vec3<f32>(1.0), edge)
                 * glint(surface.normal, to_sun, to_eye, roughness)
                 * mix(1.0, surface.shade, surface.shine_shade);
         }
@@ -107,9 +111,25 @@ fn lit(surface: Surface) -> vec3<f32> {
     // Other cards only have one picture, which is black.
     @if(ENVIRONMENT_MAP && MULTIPLE_LIGHT_PROBES_IN_ARRAY) {
         let toward_eye = max(dot(surface.normal, to_eye), 0.0);
-        shine += EnvBRDFApprox(reflected, F_AB(roughness, toward_eye)) * surface.shade
+        light.shine += EnvBRDFApprox(reflected, F_AB(roughness, toward_eye)) * surface.shade
             * reflection(surface.place.xyz, surface.normal, to_eye, roughness);
     }
+    return light;
+}
+
+/// Returns what a surface reflects if a mask says where, which has a strength and a power.
+fn masked(shine: vec3<f32>, mask: f32, strength: f32, power: f32) -> vec3<f32> {
+    return pow(saturate(shine * mask * strength), vec3<f32>(power));
+}
+
+/// Returns how a surface looks in this light.
+fn shown(surface: Surface, light: Light) -> vec3<f32> {
+    let own = surface.color * (1.0 - surface.metalness);
     let most = vec3<f32>(surface.brightest);
-    return min(min(light, most) * own + shine, most);
+    return min(min(light.sun + light.around, most) * own + light.shine, most);
+}
+
+/// Returns the light that comes from a surface to the camera.
+fn lit(surface: Surface) -> vec3<f32> {
+    return shown(surface, light_on(surface));
 }

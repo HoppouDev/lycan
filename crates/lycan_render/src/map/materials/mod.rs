@@ -4,6 +4,7 @@ use bevy::render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor,
 };
 
+pub(crate) mod face;
 pub(crate) mod glass;
 pub(crate) mod ground;
 pub(crate) mod surface;

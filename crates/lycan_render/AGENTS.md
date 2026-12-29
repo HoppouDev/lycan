@@ -79,6 +79,9 @@ Otherwise the average of the last frames would hide drops.
 
 `surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, `water.wesl` that for water and `glass.wesl` that for glass.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+Skin is one of these variants, and `face.wesl` has the port for faces, whose pictures lie above each other.
+Bones move corners in the vertex shader that all passes of `surface.wesl` share.
+Lenses are drawn after faces because of `BEFORE_FACES`, and both add the haze before them themselves.
 Bumps need the directions of the texture, which only the meshes of materials with bumps keep.
 Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
 Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.

@@ -2,6 +2,7 @@
 
 mod air;
 mod camera;
+mod characters;
 mod layers;
 mod light;
 mod rest;

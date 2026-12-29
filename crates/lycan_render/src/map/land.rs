@@ -15,6 +15,7 @@ use lycan_recording::METERS;
 use super::dew::Drop;
 use super::heights::Heights;
 use super::light::SUN;
+use super::materials::face::Face;
 use super::materials::glass::Glass;
 use super::materials::ground::Painted;
 use super::materials::surface::Surface;
@@ -139,6 +140,7 @@ pub(super) struct Stock<'w> {
     surfaces: ResMut<'w, Assets<Surface>>,
     waters: ResMut<'w, Assets<Water>>,
     glasses: ResMut<'w, Assets<Glass>>,
+    faces: ResMut<'w, Assets<Face>>,
     grounds: ResMut<'w, Assets<Painted>>,
     covers: ResMut<'w, Assets<Cover>>,
     falls: ResMut<'w, Assets<Fall>>,
@@ -154,6 +156,7 @@ enum Coat {
     },
     Water(MeshMaterial3d<Water>),
     Glass(MeshMaterial3d<Glass>),
+    Face(MeshMaterial3d<Face>),
 }
 
 /// Is a shape whose meshes Bevy has already.
@@ -234,6 +237,10 @@ impl Stock<'_> {
             let glass = self.glasses.add(Glass::new(material, glass, images));
             return Coat::Glass(MeshMaterial3d(glass));
         }
+        if let Kind::Face(face) = &material.kind {
+            let face = self.faces.add(Face::new(material, face, images));
+            return Coat::Face(MeshMaterial3d(face));
+        }
         let surface = Surface::new(material, images);
         Coat::Surface {
             sway: surface.sway(),
@@ -266,6 +273,7 @@ fn spawn_copies(
 ) {
     let (mut solid, mut lit) = (Vec::new(), Vec::new());
     let (mut wet, mut clear) = (Vec::new(), Vec::new());
+    let mut faces = Vec::new();
     for copy in copies {
         let model = &models[copy.shape];
         let coat = &coats[model.material];
@@ -289,6 +297,7 @@ fn spawn_copies(
             match coat {
                 Coat::Water(water) => wet.push((part, water.clone(), NotShadowCaster)),
                 Coat::Glass(glass) => clear.push((part, glass.clone(), NotShadowCaster)),
+                Coat::Face(face) => faces.push((part, face.clone(), NotShadowCaster)),
                 Coat::Surface {
                     material,
                     casts_shadow: true,
@@ -304,6 +313,7 @@ fn spawn_copies(
     commands.spawn_batch(lit);
     commands.spawn_batch(wet);
     commands.spawn_batch(clear);
+    commands.spawn_batch(faces);
 }
 
 /// Spawns the painted ground below `root`.

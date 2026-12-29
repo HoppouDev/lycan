@@ -23,6 +23,7 @@ use bevy::prelude::*;
 use lycan_map::Change;
 
 use self::land::Land;
+use self::materials::face::Face;
 use self::materials::glass::Glass;
 use self::materials::ground::Painted;
 use self::materials::surface::Surface;
@@ -74,6 +75,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Painted>::default(),
             MaterialPlugin::<Water>::default(),
             MaterialPlugin::<Glass>::default(),
+            MaterialPlugin::<Face>::default(),
             MaterialPlugin::<Surface>::default(),
             MaterialPlugin::<Cover>::default(),
             MaterialPlugin::<Fall>::default(),

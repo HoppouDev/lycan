@@ -1,17 +1,21 @@
 //! Draws everything on the map but its ground and its water, with ports of the shaders of the game.
 //!
-//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR` and `BANK`, or none.
+//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR`, `BANK` and `SKIN`, or none.
 
 @if(BINDLESS)
-import bevy_render::bindless::{bindless_samplers_filtering, bindless_textures_2d};
+import bevy_render::bindless::{
+    bindless_samplers_filtering, bindless_textures_2d, bindless_textures_3d,
+};
 import bevy_pbr::render::{
     mesh_bindings::mesh,
     mesh_functions::{
         get_world_from_local, mesh_normal_local_to_world, mesh_position_local_to_world,
         mesh_tangent_local_to_world,
     },
-    view_transformations::position_world_to_clip,
+    view_transformations::{depth_ndc_to_view_z, position_world_to_clip},
 };
+@if(SKINNED)
+import bevy_pbr::render::skinning::{skin_model, skin_normals};
 @if(PREPASS_PIPELINE)
 import bevy_pbr::prepass::io::{decompress_vertex, Vertex, VertexOutput};
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT)
@@ -21,11 +25,13 @@ import bevy_pbr::render::forward_io::{decompress_vertex, FragmentOutput, Vertex,
 @if(PREPASS_PIPELINE)
 import bevy_render::globals::Globals;
 @if(!PREPASS_PIPELINE)
-import bevy_pbr::render::mesh_view_bindings::globals;
+import bevy_pbr::render::mesh_view_bindings::{globals, lights, view};
+@if(!PREPASS_PIPELINE)
+import lycan_render::map::haze::haze::{at_haze, behind_haze, haze_until};
 @if(!PREPASS_PIPELINE)
 import lycan_render::map::materials::bumps::bent;
 @if(!PREPASS_PIPELINE)
-import lycan_render::map::materials::light::{lit, rough, to_camera};
+import lycan_render::map::materials::light::{Light, light_on, masked, rough, shown, to_camera};
 import lycan_render::map::materials::units::INCH;
 
 /// Has the same fields as `Look` in `surface.rs`, which explains them.
@@ -52,6 +58,7 @@ struct Look {
     sharpness: f32,
     layers: array<vec4<f32>, 4>,
     layers_roughness: vec4<f32>,
+    shine: vec3<f32>,
 }
 
 /// Has the numbers of everything that belongs to a material, in the order of their bindings.
@@ -69,6 +76,8 @@ struct Numbers {
     bumps_1: u32,
     bumps_2: u32,
     bumps_3: u32,
+    haze: u32,
+    haze_sampler: u32,
 }
 
 /// Bevy binds the materials of all copies together if the graphics card can do that.
@@ -93,7 +102,9 @@ var<private> own: Numbers;
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var bumps_1: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var bumps_2: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var bumps_3: texture_2d<f32>;
-const own: Numbers = Numbers(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u);
+@group(constants::MATERIAL_BIND_GROUP) @binding(13) var haze: texture_3d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(14) var haze_sampler: sampler;
+const own: Numbers = Numbers(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u);
 }
 
 /// Finds the material of a copy, which has to happen before anything else.
@@ -182,6 +193,10 @@ fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
 fn vertex(packed: Vertex) -> VertexOutput {
     choose(packed.instance_index);
     let corner = decompress_vertex(packed, packed.instance_index);
+    // All passes have to move corners in the same way, also with bones.
+    @if(SKINNED)
+    let world = skin_model(corner.joint_indices, corner.joint_weights, packed.instance_index);
+    @else
     let world = get_world_from_local(packed.instance_index);
     var out: VertexOutput;
     out.world_position = mesh_position_local_to_world(world, vec4<f32>(corner.position, 1.0));
@@ -198,8 +213,12 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.unclipped_depth = out.position.z;
     @if(VERTEX_UVS_A)
     out.uv = corner.uv;
-    @if(VERTEX_NORMALS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS))
-    out.world_normal = mesh_normal_local_to_world(corner.normal, packed.instance_index);
+    @if(VERTEX_NORMALS && (!PREPASS_PIPELINE || NORMAL_PREPASS_OR_DEFERRED_PREPASS)) {
+        @if(SKINNED)
+        out.world_normal = skin_normals(world, corner.normal);
+        @else
+        out.world_normal = mesh_normal_local_to_world(corner.normal, packed.instance_index);
+    }
     @if(VERTEX_TANGENTS && !PREPASS_PIPELINE)
     out.world_tangent = mesh_tangent_local_to_world(world, corner.tangent, packed.instance_index);
     @if(VERTEX_COLORS)
@@ -263,6 +282,11 @@ fn painted(in: VertexOutput) -> vec4<f32> {
         }
         color = vec4<f32>(color.rgb * mix(1.0, hair, look.strands.y), 1.0);
     }
+    @if(SKIN && PREPASS_PIPELINE) {
+        // Clothes cut away the skin below them, which would poke through.
+        let covers = vec2<f32>(read(own.colors_1, uv).r, read(own.colors_2, uv).r);
+        color.a -= dot(covers, look.strands.zw);
+    }
     if color.a < look.least {
         leave_out();
     }
@@ -316,6 +340,41 @@ fn picked(instance: u32) -> vec3<f32> {
     let share = fract(read_finest(own.noise, at).r + chance * look.wind.y);
     let edge = 0.5 / size_of(own.extra).x;
     return read_finest(own.extra, vec2<f32>(clamp(share, edge, 1.0 - edge), 0.5)).rgb;
+}
+
+/// Returns the color of skin and ears by their mask, whose blue says how light they are.
+@if(SKIN && !PREPASS_PIPELINE)
+fn tanned(color: vec3<f32>, mask: vec3<f32>) -> vec3<f32> {
+    // The game mixes these colors before it makes them linear.
+    let skin = pow(mix(look.layers[0].rgb, look.layers[1].rgb, mask.b), vec3<f32>(2.2));
+    let ear = pow(mix(look.layers[2].rgb, look.layers[3].rgb, mask.b), vec3<f32>(2.2));
+    return mix(mix(color, skin, mask.r), ear, mask.g);
+}
+
+/// Returns skin in this light, which only has two shades (`ShadeToon` of `toon_lit_mouse.shader`).
+@if(SKIN && !PREPASS_PIPELINE)
+fn toned(color: vec3<f32>, light: Light) -> vec3<f32> {
+    let sun = min(lights.directional_lights[0].color.rgb, vec3<f32>(1.0));
+    let shade = mix(sun, light.around, look.strands.y);
+    return mix(shade, sun, smoothstep(0.0, 0.05, light.sun.r)) * color + light.shine;
+}
+
+/// Returns the haze in front of something that light goes through.
+///
+/// The picture already has the haze in front of everything else.
+@if(BLENDED && !PREPASS_PIPELINE)
+fn haze_before(pixel: vec4<f32>) -> vec4<f32> {
+    let on_view = (pixel.xy - view.viewport.xy) / view.viewport.zw;
+    let ahead = -depth_ndc_to_view_z(pixel.z) / INCH;
+    @if(BINDLESS) {
+        let size = vec3<f32>(textureDimensions(bindless_textures_3d[own.haze]));
+        let at = at_haze(size, on_view, ahead);
+        return textureSampleLevel(
+            bindless_textures_3d[own.haze], bindless_samplers_filtering[own.haze_sampler], at, 0.0,
+        );
+    }
+    @else
+    return haze_until(haze, haze_sampler, on_view, ahead);
 }
 
 /// Is the mixed bank of a river.
@@ -386,5 +445,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     @if(!BANK && !PLANT && !FUR)
     surface.shade = read(own.shade, in.uv).r;
-    return FragmentOutput(vec4<f32>(lit(surface), look.color.a));
+    @if(SKIN)
+    let mask = read(own.extra, in.uv).rgb * vec3<f32>(look.strands.xx, 1.0);
+    @if(SKIN)
+    surface.color = tanned(surface.color, mask);
+    var light = light_on(surface);
+    @if(SHINE)
+    light.shine = masked(light.shine, read(own.noise, in.uv * look.shine.x).r, look.shine.y, look.shine.z);
+    var color = shown(surface, light);
+    @if(SKIN)
+    if mask.g <= 0.5 {
+        // Ears look like hair, so they keep the light of everything else.
+        color = toned(surface.color, light);
+    }
+    @if(BLENDED)
+    color = behind_haze(color, haze_before(in.position));
+    return FragmentOutput(vec4<f32>(color, look.color.a));
 }
