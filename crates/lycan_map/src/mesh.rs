@@ -84,9 +84,13 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    /// Creates a mesh, whose lists have to fit together.
-    #[cfg(test)]
-    pub(crate) fn new(corners: Corners, indices: Vec<u32>) -> Self {
+    /// Creates a mesh.
+    ///
+    /// # Panics
+    ///
+    /// Panics when its lists do not fit together.
+    #[must_use]
+    pub fn new(corners: Corners, indices: Vec<u32>) -> Self {
         let count = corners.positions.len();
         assert_eq!([corners.normals.len(), corners.uvs.len()], [count; 2]);
         assert!([0, count].contains(&corners.tangents.len()));

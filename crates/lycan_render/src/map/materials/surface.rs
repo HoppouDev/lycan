@@ -18,10 +18,6 @@ const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
 const ANY_BRIGHTNESS: f32 = 1e4;
 /// Is the smallest cutout, with which Bevy still looks for holes.
 const HOLES: f32 = 1e-3;
-/// Is how many meters nearer something counts that light goes through.
-///
-/// This is enough for glasses to be drawn after the face behind them.
-const BEFORE_FACES: f32 = 0.2;
 
 /// Is how something on the map looks.
 ///
@@ -329,10 +325,6 @@ impl Material for Surface {
             Look { color, .. } if color.w < 1.0 => AlphaMode::Blend,
             _ => AlphaMode::Opaque,
         }
-    }
-
-    fn depth_bias(&self) -> f32 {
-        BEFORE_FACES
     }
 
     fn specialize(

@@ -12,6 +12,11 @@ use lycan_map::Tile;
 use super::{blend, see_through};
 use crate::map::haze::HAZE;
 
+/// Is how many meters nearer a face counts than it is, which is enough to be drawn after the lenses before it.
+///
+/// The game sorts by the space of whole models, and that of a body always has the glasses in it.
+const AFTER_LENSES: f32 = 0.2;
+
 /// Is a face, which lies on the skin and is only seen where one of its pictures is.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 pub(crate) struct Face {
@@ -108,6 +113,10 @@ impl Face {
 impl Material for Face {
     fn fragment_shader() -> ShaderRef {
         "embedded://lycan_render/map/materials/face.wesl".into()
+    }
+
+    fn depth_bias(&self) -> f32 {
+        AFTER_LENSES
     }
 
     fn alpha_mode(&self) -> AlphaMode {

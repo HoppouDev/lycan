@@ -108,7 +108,49 @@ pub struct Skinned {
     pub parts: Vec<Mesh>,
 }
 
+impl Piece {
+    /// Creates something to wear, or a body, without files.
+    #[must_use]
+    pub fn new(slot: &str, name: &str, bones: Vec<Bone>, meshes: Vec<Skinned>) -> Self {
+        Piece {
+            slot: slot.to_owned(),
+            name: name.to_owned(),
+            bones,
+            meshes,
+            swings: Vec::new(),
+            casts_shadow: true,
+            materials: Vec::new(),
+            cover: None,
+        }
+    }
+}
+
 impl Wardrobe {
+    /// Creates a wardrobe without files, such as for tests.
+    ///
+    /// The body comes first, and each piece has a material for each part of its meshes.
+    #[must_use]
+    pub fn new(pieces: Vec<(Piece, Vec<Material>)>) -> Self {
+        let mut materials = Vec::new();
+        let pieces = pieces.into_iter().map(|(mut piece, own)| {
+            piece.materials = (materials.len()..materials.len() + own.len()).collect();
+            materials.extend(own);
+            piece
+        });
+        Wardrobe {
+            pieces: pieces.collect(),
+            attachments: Vec::new(),
+            ragdoll: Ragdoll::default(),
+            physique: None,
+            textures: Vec::new(),
+            problems: Vec::new(),
+            materials,
+            elements: Vec::new(),
+            defaults: Vec::new(),
+            dyes: Vec::new(),
+        }
+    }
+
     /// Reads the characters on the map with this name, or returns nothing when it is not on this computer.
     ///
     /// Parts that are broken are left out, and named in [`Wardrobe::problems`].

@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use lycan_map::Light;
-use lycan_render::Land;
+use lycan_render::{Cast, Character, Costumes, Land};
 
 use super::{color_at, difference, open_with_someone_at, put_camera, take_last_picture};
 use crate::view::View;
@@ -81,18 +81,19 @@ fn clothes_hide_the_skin_below_them() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn faces_have_their_pictures_in_order_and_show_through_lenses() {
+fn faces_have_their_pictures_in_order_and_lenses_only_tint_the_skin() {
     // Each is in the middle of one of the columns that the sample describes.
     let places = [9, 10, 11, 12, 13, 14].map(|column| {
         let (north, east) = ((column as f32 + 0.5) / 16.0 * std::f32::consts::TAU).sin_cos();
         vec3(east, 0.0, -north)
     });
+    let places = [&places[..], &[vec3(0.0, 0.8, 0.6)]].concat();
     let shoot = |has_lenses| {
         let land = ball().lit(light([0.0, -0.8, 0.6]), [0.0; 3]);
         colors_of(land.face(has_lenses), &places)
     };
     let [bare, behind] = [false, true].map(shoot);
-    let [eye, iris, hidden, cheek, mouth, eyebrow] = bare[..] else {
+    let [eye, iris, hidden, cheek, mouth, eyebrow, skin] = bare[..] else {
         panic!("a color is missing");
     };
     let least = |color: Srgba| color.red.min(color.green).min(color.blue);
@@ -107,11 +108,11 @@ fn faces_have_their_pictures_in_order_and_show_through_lenses() {
     assert!(mouth.red > mouth.green + 0.1, "the mouth is {mouth:?}");
     assert!(mouth.green > mouth.blue + 0.1, "the mouth is {mouth:?}");
     assert!(eyebrow.green > eyebrow.red + 0.3, "the brow is {eyebrow:?}");
-    let [eye, iris, ..] = behind[..] else {
-        panic!("a color is missing");
-    };
-    assert!(eye.red > eye.blue + 0.05, "no lens is before the eye");
-    assert!(iris.blue > 0.3, "the lens hides the iris as {iris:?}");
+    let is_tinted = difference(behind[6], skin) > 0.1;
+    assert!(is_tinted, "no lens is before the skin");
+    for (behind, bare) in behind.iter().zip([eye, iris, hidden]) {
+        assert!(difference(*behind, bare) < 0.02, "{bare:?} is {behind:?}");
+    }
 }
 
 #[test]
@@ -123,4 +124,77 @@ fn clothes_only_shine_where_their_mask_is_white() {
         panic!("a color is missing");
     };
     assert!(white.red > black.red + 0.02, "{white:?} is like {black:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
+    let ground = (Vec3::ZERO, vec3(20.0, 0.1, 20.0), false);
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(Land::of(&[ground]).lit(super::light(), [0.5; 3]));
+    let costumes = Box::new(Costumes::sample());
+    world.resource_mut::<Cast>().show(costumes);
+    let outfit = "top=sleeve".to_owned();
+    let someone = world.spawn(Character { outfit }).id();
+    let mut shoot = |change: &dyn Fn(&mut World), eye: Vec3, places: &[Vec3]| {
+        let world = stage.world();
+        change(world);
+        put_camera(
+            world,
+            Transform::from_translation(eye).looking_to(Vec3::NEG_Y, Vec3::NEG_Z),
+        );
+        let picture = take_last_picture(&mut stage);
+        let world = stage.world();
+        let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+        let (camera, transform) = view.single(world).unwrap();
+        let pixels = places
+            .iter()
+            .map(|place| camera.world_to_viewport(transform, *place).unwrap());
+        let colors = pixels.map(|pixel| color_at(&picture, pixel.as_uvec2()));
+        colors.collect::<Vec<_>>()
+    };
+    // These are on top of the hand and the sleeve, in the shadow of the hand, and on empty ground.
+    let east = [
+        vec3(1.5, 2.25, 0.0),
+        vec3(0.75, 2.25, 0.0),
+        vec3(-0.26, 0.05, 0.0),
+    ];
+    let north = [
+        vec3(0.0, 2.25, -1.5),
+        vec3(0.0, 2.25, -0.75),
+        vec3(-1.76, 0.05, -1.5),
+    ];
+    let empty = vec3(-3.0, 0.05, 2.0);
+    let check = |colors: &[Srgba], has_hand: bool, has_sleeve: bool| {
+        let [hand, sleeve, shadow, ground] = colors[..] else {
+            panic!("a color is missing");
+        };
+        assert_eq!(hand.red > hand.green + 0.3, has_hand, "{colors:?}");
+        assert_eq!(sleeve.blue > sleeve.green + 0.3, has_sleeve, "{colors:?}");
+        assert_eq!(shadow.green < ground.green - 0.1, has_hand, "{colors:?}");
+    };
+    let eye = Vec3::Y * 8.0;
+    let [at_east, at_north] = [east, north].map(|places| [&places[..], &[empty]].concat());
+    check(&shoot(&|_| {}, eye, &at_east), true, true);
+    let turn = |world: &mut World| {
+        let mut bones = world.query::<(&Name, &mut Transform)>();
+        let mut bones = bones.iter_mut(world);
+        let (_, mut arm) = bones.find(|(name, _)| &***name == "arm").unwrap();
+        arm.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+    };
+    check(&shoot(&turn, eye, &at_north), true, true);
+    check(&shoot(&|_| {}, eye, &at_east), false, false);
+    // Nothing of the mesh is here without the turned bone.
+    let near = shoot(&|_| {}, vec3(0.0, 3.6, -1.5), &north[..1]);
+    assert!(near[0].red > near[0].green + 0.3, "the hand vanished");
+
+    let undress = |world: &mut World| {
+        world.get_mut::<Character>(someone).unwrap().outfit.clear();
+    };
+    check(&shoot(&undress, eye, &at_north), true, false);
+    let leave = |world: &mut World| {
+        world.despawn(someone);
+    };
+    check(&shoot(&leave, eye, &at_north), false, false);
 }

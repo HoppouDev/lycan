@@ -3,6 +3,7 @@
 //! `layer.rs` keeps the last picture of it, because the map only moves while its view is live.
 
 pub(crate) mod camera;
+pub(crate) mod characters;
 mod dew;
 pub(crate) mod haze;
 mod heights;
@@ -22,6 +23,7 @@ use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
 use lycan_map::Change;
 
+use self::characters::Cast;
 use self::land::Land;
 use self::materials::face::Face;
 use self::materials::glass::Glass;
@@ -81,6 +83,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Fall>::default(),
         ))
         .init_resource::<Land>()
+        .init_resource::<Cast>()
         .init_resource::<Scenery>()
         .init_resource::<CurrentWeather>()
         .init_resource::<HasMist>()
@@ -100,7 +103,12 @@ impl Plugin for MapPlugin {
             ),
         )
         .add_systems(Startup, (light::create, probes::prepare, haze::prepare))
-        .add_systems(Update, land::place.in_set(MapSystems::Place))
+        .add_systems(
+            Update,
+            (land::place, characters::dress)
+                .chain()
+                .in_set(MapSystems::Place),
+        )
         .add_systems(
             PostUpdate,
             (
@@ -108,6 +116,7 @@ impl Plugin for MapPlugin {
                     .chain()
                     .in_set(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
+                characters::notice.after(TransformSystems::Propagate),
                 (light::shine, dew::follow)
                     .before(TransformSystems::Propagate)
                     .before(VisibilitySystems::VisibilityPropagate),

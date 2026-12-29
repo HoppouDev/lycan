@@ -1,9 +1,14 @@
 //! Makes up maps for tests.
 
+use bevy::math::Affine3A;
 use bevy::prelude::*;
-use lycan_map::{Air, Clouds, Light, Placement, Rain, Weather};
+use lycan_map::{
+    Air, Bind, Body, Bone, Clouds, Collider, Corners, Drive, Joint, Light, Limb, Piece, Placement,
+    Ragdoll, Rain, Skinned, Solid, Swing, Wardrobe, Weather,
+};
 use lycan_recording::METERS;
 
+use super::characters::Costumes;
 use super::heights::Heights;
 use super::land::Land;
 use super::ready::{Ready, Shape, Standing, image};
@@ -390,8 +395,8 @@ impl Land {
                 let mut copy = ready.copies[0].clone();
                 copy.shape = ready.shapes.len();
                 copy.place.scale *= size;
-                // The middle of the lenses is behind that of the face, but they are still in front.
-                copy.place.translation.y += (size - 1.0) * copy.place.scale.y * 0.25;
+                // The middle of the lenses is before that of the face.
+                copy.place.translation.y -= (size - 1.0) * copy.place.scale.y * 0.25;
                 ready.copies.push(copy);
                 ready.shapes.push(ball(ready.materials.len()));
                 ready.materials.push(material);
@@ -433,5 +438,134 @@ impl Land {
             change(ready);
         }
         self
+    }
+}
+
+/// Returns a bone at a place in meters, seen from its parent.
+fn bone(name: &str, parent: Option<usize>, place: Vec3) -> Bone {
+    Bone {
+        name: name.to_owned(),
+        parent,
+        place: place / METERS,
+        turn: Quat::IDENTITY,
+    }
+}
+
+/// Returns a cube that follows a bone, whose middle is at that bone but elsewhere in the mesh.
+fn cube(bone: usize, middle: Vec3) -> Skinned {
+    let middle = middle / METERS;
+    let sides = [
+        Vec3::X,
+        Vec3::Y,
+        Vec3::Z,
+        Vec3::NEG_X,
+        Vec3::NEG_Y,
+        Vec3::NEG_Z,
+    ];
+    let mut corners = Corners::default();
+    let mut indices = Vec::new();
+    for normal in sides {
+        let right = normal.any_orthonormal_vector();
+        let up = normal.cross(right);
+        let first = corners.positions.len() as u32;
+        for [x, y] in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+            let corner = normal + right * x + up * y;
+            corners.positions.push(middle + corner * 0.25 / METERS);
+            corners.normals.push(normal);
+            corners.uvs.push(Vec2::ZERO);
+            corners.bones.push([0; 4]);
+            corners.weights.push([1.0, 0.0, 0.0, 0.0]);
+        }
+        indices.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
+    }
+    Skinned {
+        binds: vec![Bind {
+            bone,
+            from_mesh: Affine3A::from_translation(-middle),
+        }],
+        parts: vec![lycan_map::Mesh::new(corners, indices)],
+    }
+}
+
+impl Costumes {
+    /// Returns a body with a red hand 1.5 m to the east of its shoulder, which is 2 m high.
+    ///
+    /// The outfit `top=sleeve` has a blue sleeve between both, on a bone of its own.
+    pub fn sample() -> Self {
+        let body = vec![
+            bone("root", None, Vec3::ZERO),
+            bone("arm", Some(0), Vec3::Z * 2.0),
+            bone("hand", Some(1), Vec3::X * 1.5),
+        ];
+        let hand = cube(2, vec3(1.5, 0.0, 2.0));
+        // Its arm is somewhere else, but the one of the body counts.
+        let bones = vec![
+            bone("arm", None, Vec3::splat(9.0)),
+            bone("cuff", Some(0), Vec3::X * 0.75),
+        ];
+        let sleeve = cube(1, Vec3::X * 5.0);
+        let mut sleeve = Piece::new("top", "sleeve", bones, vec![sleeve]);
+        sleeve.swings.push(Swing {
+            bone: 1,
+            start: Vec3::ZERO,
+            end: Vec3::X,
+            haste: 16.0,
+            stiffness: 1.0,
+            damping: 1.0,
+            radius: 1.0,
+            mass: 1.0,
+            gravity: 0.0,
+            calm: 0.0,
+            lean: None,
+        });
+        let colored = |[red, green, blue]: [f32; 3]| lycan_map::Material {
+            color: [red, green, blue, 1.0],
+            ..surface()
+        };
+        let mut wardrobe = Wardrobe::new(vec![
+            (
+                Piece::new("", "", body, vec![hand]),
+                vec![colored([1.0, 0.0, 0.0])],
+            ),
+            (sleeve, vec![colored([0.0, 0.0, 1.0])]),
+        ]);
+        wardrobe.attachments = vec![bone("hold", Some(2), Vec3::X)];
+        wardrobe.ragdoll = Ragdoll {
+            limbs: [1, 2].map(limb).to_vec(),
+            joints: vec![Joint {
+                limbs: [0, 1],
+                places: [Vec3::X * 1.5 / METERS, Vec3::ZERO],
+                turns: [Quat::IDENTITY; 2],
+                swing: Some(1.0),
+                twist: None,
+                drive: Drive::Friction(0.5),
+                collides: false,
+                break_force: None,
+                break_torque: None,
+            }],
+        };
+        Costumes::new(wardrobe)
+    }
+}
+
+/// Returns a limb on a bone whose capsule is as long as the number of that bone.
+fn limb(bone: usize) -> Limb {
+    Limb {
+        bone,
+        body: Body {
+            colliders: vec![Collider {
+                solid: Solid::Capsule {
+                    ends: [Vec3::ZERO, Vec3::X * bone as f32],
+                    radius: 1.0,
+                },
+                surface: default(),
+            }],
+            mass: None,
+            mass_center: None,
+            linear_damping: 0.0,
+            angular_damping: 0.0,
+            inertia: 1.0,
+            gravity: 1.0,
+        },
     }
 }

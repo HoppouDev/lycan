@@ -81,7 +81,8 @@ Otherwise the average of the last frames would hide drops.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
 Skin is one of these variants, and `face.wesl` has the port for faces, whose pictures lie above each other.
 Bones move corners in the vertex shader that all passes of `surface.wesl` share.
-Lenses are drawn after faces because of `BEFORE_FACES`, and both add the haze before them themselves.
+Faces are drawn after lenses because of `AFTER_LENSES`, so lenses only tint the skin as in the game.
+Both add the haze before them themselves.
 Bumps need the directions of the texture, which only the meshes of materials with bumps keep.
 Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
 Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
@@ -89,6 +90,18 @@ Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both 
 The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
 Bevy draws water and glass after everything else on the map and gives them the picture and the depth of that, so rays end at the ground below the water.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
+
+## Characters
+
+A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters with the next update.
+Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
+Its `Rig` then has an entity for each bone, and turning those is all that a pose needs.
+Bones stay in inches with z up, like all their values from the game, because an entity between them and the character turns and scales everything.
+Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
+A new outfit replaces the clothes with those bones, so the pose stays.
+
+`Moves` on the character, and `Falls`, `Links` and `Swings` on its bones have the physics values of the game.
+Nothing uses them yet, and they depend on no physics engine.
 
 ## Files
 
@@ -101,6 +114,7 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 | `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
+| `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |
 | `map/dew.rs` | Lets drops of dew grow and shrink |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/sprites/` | Shows clouds and rain |
@@ -115,7 +129,8 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 - Never change materials to move something, because Bevy then prepares all of their copies again.
 - Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
 - Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
-- Never move anything that throws a shadow, because the shadows are kept.
+- Never move anything on the map that throws a shadow, because the shadows are kept.
+  Only the bones of characters may move, because `characters::notice` has everything drawn again.
 - Give each new pass a span, or its time is missing in the benchmark.
 
 The tests that need a graphics card and the benchmark are in [lycan_viewer](../lycan_viewer/AGENTS.md).

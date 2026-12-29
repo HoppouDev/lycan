@@ -46,6 +46,8 @@ While voxels grow, as in the running game, they are not averaged, because their 
 ### Map
 
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
+Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
+Nothing spawns characters yet, because people are still capsules.
 While the window has the focus or the weather changes, `Rest::is_live` lets the map go on.
 `clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
@@ -79,7 +81,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
 | `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
-| `map.rs` | Reads the map of the game |
+| `map.rs` | Reads the map of the game, and what characters wear |
 | `clock.rs` | Lets water and wind move |
 | `weather.rs` | Decides which weather the map shows |
 | `scene.rs` | Draws views for the benchmark in `benches/` |

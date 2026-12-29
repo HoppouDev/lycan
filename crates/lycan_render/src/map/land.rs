@@ -91,6 +91,13 @@ impl Land {
         self.weather.as_ref()
     }
 
+    /// Lets the picture and the shadows show what else has changed.
+    pub(super) fn refresh(&mut self) {
+        if self.root.is_some() {
+            self.fresh = FRESH;
+        }
+    }
+
     /// Returns whether a place is where one can walk.
     pub(super) fn contains(&self, place: Vec3) -> bool {
         place.cmpge(self.low).all() && place.cmple(self.high).all()
@@ -135,8 +142,8 @@ impl Terrain<'_, '_> {
 /// Has everything that copies share.
 #[derive(SystemParam)]
 pub(super) struct Stock<'w> {
-    images: ResMut<'w, Assets<Image>>,
-    meshes: ResMut<'w, Assets<Mesh>>,
+    pub(super) images: ResMut<'w, Assets<Image>>,
+    pub(super) meshes: ResMut<'w, Assets<Mesh>>,
     surfaces: ResMut<'w, Assets<Surface>>,
     waters: ResMut<'w, Assets<Water>>,
     glasses: ResMut<'w, Assets<Glass>>,
@@ -147,7 +154,7 @@ pub(super) struct Stock<'w> {
 }
 
 /// Is what a shape is covered with.
-enum Coat {
+pub(super) enum Coat {
     Surface {
         material: MeshMaterial3d<Surface>,
         /// Is how far the wind can move it in inches.
@@ -227,8 +234,8 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
 }
 
 impl Stock<'_> {
-    /// Adds the material with the textures of the map.
-    fn coat(&mut self, material: &Material, images: &[Handle<Image>]) -> Coat {
+    /// Adds the material with the textures that belong to it.
+    pub(super) fn coat(&mut self, material: &Material, images: &[Handle<Image>]) -> Coat {
         if let Kind::Water(water) = &material.kind {
             let water = self.waters.add(Water::new(water, images));
             return Coat::Water(MeshMaterial3d(water));

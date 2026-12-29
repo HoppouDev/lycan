@@ -192,7 +192,7 @@ pub(super) fn image(texture: lycan_map::Texture) -> Image {
 }
 
 /// Returns a mesh for Bevy.
-fn mesh(from: lycan_map::Mesh) -> Mesh {
+pub(super) fn mesh(from: lycan_map::Mesh) -> Mesh {
     let (corners, indices) = from.into_parts();
     let places: Vec<[f32; 3]> = corners
         .positions

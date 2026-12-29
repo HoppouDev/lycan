@@ -1,12 +1,12 @@
-//! Reads the map of the recording, and says how much of it is shown.
+//! Reads the map of the recording and its characters, and says how much of the map is shown.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use bevy::prelude::*;
-use lycan_map::Map;
-use lycan_render::{Land, MapSystems, Ready, Scenery};
+use lycan_map::{Map, Wardrobe};
+use lycan_render::{Cast, Character, Costumes, Land, MapSystems, Ready, Scenery};
 
 use crate::recording::Opened;
 use crate::settings::Settings;
@@ -18,10 +18,14 @@ pub(crate) struct ReadingPlugin;
 
 impl Plugin for ReadingPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Reading>().add_systems(
-            Update,
-            (open, receive, choose).chain().before(MapSystems::Place),
-        );
+        app.init_resource::<Reading>()
+            .init_resource::<Fitting>()
+            .add_systems(
+                Update,
+                (open, receive, choose, fit)
+                    .chain()
+                    .before(MapSystems::Place),
+            );
     }
 }
 
@@ -126,6 +130,65 @@ fn receive(mut reading: ResMut<Reading>, mut land: ResMut<Land>) {
     if let Some(ready) = reading.bypass_change_detection().take() {
         land.show(ready);
     }
+}
+
+/// Is the wardrobe that a thread reads, or that was read last.
+#[derive(Debug, Default, Resource)]
+struct Fitting {
+    /// Is the name of its map.
+    name: String,
+    /// Is only there while the wardrobe is read, and is never locked for long.
+    news: Option<Mutex<Receiver<Costumes>>>,
+}
+
+/// Reads the wardrobe of the map once there are characters, because it needs much memory.
+fn fit(
+    mut fitting: ResMut<Fitting>,
+    mut cast: ResMut<Cast>,
+    reading: Res<Reading>,
+    characters: Query<(), With<Character>>,
+    wake: Option<Res<Wake>>,
+) {
+    if let Some(news) = &mut fitting.news {
+        let news = news.get_mut().unwrap_or_else(PoisonError::into_inner);
+        match news.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {}
+            Ok(costumes) => cast.show(Box::new(costumes)),
+        }
+        fitting.news = None;
+    }
+    if characters.is_empty() || fitting.name == reading.name {
+        return;
+    }
+    let (sender, news) = mpsc::channel();
+    let name = reading.name.clone();
+    *fitting = Fitting {
+        name: name.clone(),
+        news: Some(Mutex::new(news)),
+    };
+    let wake = wake.map(|wake| wake.clone());
+    thread::spawn(move || {
+        if let Some(costumes) = read_wardrobe(&name) {
+            // Nobody waits any more when the program ends meanwhile.
+            let _ = sender.send(costumes);
+        }
+        drop(sender);
+        if let Some(Wake(wake)) = wake {
+            wake();
+        }
+    });
+}
+
+/// Reads everything that characters on a map can wear, or notes why there is nothing.
+fn read_wardrobe(map: &str) -> Option<Costumes> {
+    let wardrobe = Wardrobe::open(map)
+        .inspect_err(|e| warn!("Can't read the characters of {map}: {e}"))
+        .ok()??;
+    for problem in &wardrobe.problems {
+        warn!("A part of the characters of {map} is missing: {problem}");
+    }
+    Some(Costumes::new(wardrobe))
 }
 
 /// Shows as much of the map as the settings ask for.
