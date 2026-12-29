@@ -3,10 +3,10 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use heatel::kv3::Value;
 
-use super::{Part, list, meshes, numbers};
+use super::{Part, meshes};
 use crate::error::Error;
 use crate::json;
-use crate::kv3;
+use crate::kv3::{self, list, numbers};
 use crate::resource::Resource;
 
 /// Is a bone, or a named place on one, such as where a hand holds things.
@@ -128,7 +128,7 @@ fn places(mesh: &Value, bones: &[Bone]) -> Option<Vec<Bone>> {
 }
 
 /// Returns the number of the bone with a name.
-pub(super) fn find(bones: &[Bone], name: &Value) -> Option<usize> {
+pub(crate) fn find(bones: &[Bone], name: &Value) -> Option<usize> {
     let name = name.as_str()?;
     bones.iter().position(|bone| bone.name == name)
 }

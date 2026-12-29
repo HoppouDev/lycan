@@ -8,7 +8,7 @@ use heatel::kv3::Value;
 
 use self::buffer::Buffer;
 use crate::error::Error;
-use crate::kv3;
+use crate::kv3::{self, list, number};
 use crate::mesh::{Corners, Mesh};
 use crate::resource::Resource;
 
@@ -58,33 +58,6 @@ fn meshes(
         Ok((data, parts))
     });
     meshes.collect()
-}
-
-/// Returns the values of a list in an object, or none for anything else.
-fn list<'a>(object: &'a Value, name: &str) -> &'a [Value] {
-    let list = object.get(name).and_then(Value::as_array);
-    list.unwrap_or_default()
-}
-
-/// Returns a number in an object that counts something.
-fn number(object: &Value, name: &str) -> Option<usize> {
-    usize::try_from(object.get(name)?.as_u64()?).ok()
-}
-
-/// Returns a number in an object that measures something.
-fn float(object: &Value, name: &str) -> Option<f32> {
-    real(object.get(name)?)
-}
-
-/// Returns the numbers of a list, if there are as many.
-fn numbers<const N: usize>(list: &Value) -> Option<[f32; N]> {
-    let numbers = list.as_array()?.iter().map(real);
-    numbers.collect::<Option<Vec<_>>>()?.try_into().ok()
-}
-
-/// Returns a number, unless it is infinite or none.
-fn real(number: &Value) -> Option<f32> {
-    Some(number.as_f64()? as f32).filter(|number| number.is_finite())
 }
 
 /// Returns what one command of the game draws.

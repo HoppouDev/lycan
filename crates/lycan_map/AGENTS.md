@@ -23,6 +23,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
+| `animation/` | Reads the animations of the body, and the graph of the game that says when they play |
 | `error.rs` | Says why a file can't be used |
 
 ## Rules
@@ -43,9 +44,11 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.
-  So `model::read` leaves out bones, and only `character/` reads them, with `model::bones` and `model::physics`.
+  So `model::read` leaves out bones, and only `character/` reads them, with `model::bones`, `model::physics` and `animation`.
   `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.
 - Everyone shares one `Wardrobe`, and an `Outfit` only has the numbers of its pieces and their colored materials.
   Pieces keep their own places of bones, because some were made for a slightly different body.
+- Which animations play is up to the graph of the game, which changes with updates, so never write such rules in code.
+  An unknown kind of node passes on the pose below it, and is named in `Wardrobe::problems`.
 - Values of physics are those of the files, in inches, kilograms and seconds, and belong to no physics engine.
 - The rule in `weather/clock.rs` has to stay exactly like in the game, with all its overflows, or the weather is another one.

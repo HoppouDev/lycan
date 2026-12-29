@@ -4,10 +4,9 @@ use glam::{Quat, Vec3};
 use heatel::kv3::Value;
 
 use super::bones::{Bone, find};
-use super::{float, list, number, numbers};
 use crate::error::Error;
 use crate::json;
-use crate::kv3;
+use crate::kv3::{self, float, list, number, numbers};
 use crate::resource::Resource;
 
 /// Is what models call the surface `default`, which is the only one that players have.

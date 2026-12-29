@@ -13,6 +13,7 @@ pub use self::outfit::{Outfit, Worn};
 pub use self::physique::{Pace, Physique, Swim, Trigger, Walk};
 use self::prefab::Prefab;
 pub use self::swing::{Lean, Swing};
+use crate::animation::Animations;
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, path, texture};
@@ -62,6 +63,8 @@ pub struct Wardrobe {
     pub ragdoll: Ragdoll,
     /// Says how the body moves until then, unless that is broken.
     pub physique: Option<Physique>,
+    /// Says how it moves its bones, unless that is broken.
+    pub animations: Option<Animations>,
     /// Are the textures of all materials.
     pub textures: Vec<Texture>,
     /// Says what is left out because it is broken or missing.
@@ -142,6 +145,7 @@ impl Wardrobe {
             attachments: Vec::new(),
             ragdoll: Ragdoll::default(),
             physique: None,
+            animations: None,
             textures: Vec::new(),
             problems: Vec::new(),
             materials,
@@ -186,6 +190,8 @@ impl Wardrobe {
         let surface = check(&mut problems, SURFACE, surface);
         let ragdoll = physics::read(&model, &body.model.bones, surface, &mut problems);
         let ragdoll = check(&mut problems, "ragdoll", ragdoll);
+        let animations = Animations::read(folders, &body.model.bones, &mut problems);
+        let animations = check(&mut problems, "animations", animations.map(Some));
         let physique = Physique::read(&player, surface);
         let physique = check(&mut problems, "physique", physique.map(Some));
 
@@ -241,6 +247,7 @@ impl Wardrobe {
             attachments,
             ragdoll,
             physique,
+            animations,
             textures,
             problems,
             materials: materials.iter().map(|one| one.with(&mut find)).collect(),
@@ -379,6 +386,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::animation;
     use crate::kv3::tests::write;
     use crate::material::Kind;
     use crate::model::bones::tests::compile as model;
@@ -400,8 +408,12 @@ mod tests {
             let folder = env::temp_dir().join(format!("lycan_map-closet-{name}-{}", process::id()));
             fs::create_dir_all(folder.join("prefabs")).unwrap();
             fs::create_dir_all(folder.join("surfaces")).unwrap();
+            fs::create_dir_all(folder.join("models/player")).unwrap();
             let closet = Closet(folder);
             closet.text(PLAYER, &player());
+            for (name, bytes) in animation::tests::files() {
+                closet.write(name, &bytes);
+            }
             closet.text(SURFACE, &json!({ "Friction": 0.5 }));
             closet.write("skin.vmat", &material("toon_lit_mouse", "g_tGradientMask"));
             closet.write("face.vmat", &material("toon_face", "g_tSpecularMask"));
@@ -605,14 +617,20 @@ mod tests {
     #[test]
     fn broken_files_are_left_out_and_named() {
         let closet = Closet::new("broken");
-        for name in ["hair.vmdl", "sheet.vtex", "eye_7.fac"] {
+        for name in ["hair.vmdl", "sheet.vtex", "eye_7.fac", "wave.anim"] {
             closet.write(name, b"broken");
         }
         closet.text(SURFACE, &json!({}));
         fs::remove_file(closet.0.join("mask.vtex_c")).unwrap();
         let wardrobe = closet.open();
         assert_eq!(wardrobe.pieces.len(), 1);
-        for name in ["bob.prefab", "coat.prefab", "sheet.vtex", "Eye_7.fac"] {
+        for name in [
+            "bob.prefab",
+            "coat.prefab",
+            "sheet.vtex",
+            "Eye_7.fac",
+            "wave.anim",
+        ] {
             let is_named = |problem: &String| problem.starts_with(&format!("{name}: "));
             assert!(
                 wardrobe.problems.iter().any(is_named),
@@ -634,6 +652,7 @@ mod tests {
         let wardrobe = Wardrobe::open("puddle_pond").unwrap().unwrap();
         assert!(wardrobe.problems.is_empty(), "{:?}", wardrobe.problems);
         assert!(wardrobe.physique.is_some());
+        assert!(wardrobe.animations.is_some());
         let ragdoll = &wardrobe.ragdoll;
         assert_eq!((ragdoll.limbs.len(), ragdoll.joints.len()), (14, 13));
         let items = wardrobe

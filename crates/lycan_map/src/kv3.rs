@@ -45,6 +45,43 @@ fn cleaned(block: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
+/// Returns the values of a list in an object, or none for anything else.
+pub(crate) fn list<'a>(object: &'a Value, name: &str) -> &'a [Value] {
+    let list = object.get(name).and_then(Value::as_array);
+    list.unwrap_or_default()
+}
+
+/// Returns a number in an object that counts something.
+pub(crate) fn number(object: &Value, name: &str) -> Option<usize> {
+    usize::try_from(object.get(name)?.as_u64()?).ok()
+}
+
+/// Returns a number in an object that measures something.
+pub(crate) fn float(object: &Value, name: &str) -> Option<f32> {
+    real(object.get(name)?)
+}
+
+/// Returns the numbers of a list, if there are as many.
+pub(crate) fn numbers<const N: usize>(list: &Value) -> Option<[f32; N]> {
+    let numbers = list.as_array()?.iter().map(real);
+    numbers.collect::<Option<Vec<_>>>()?.try_into().ok()
+}
+
+/// Returns a number, unless it is infinite or none.
+pub(crate) fn real(number: &Value) -> Option<f32> {
+    Some(number.as_f64()? as f32).filter(|number| number.is_finite())
+}
+
+/// Returns the name of a file, which most files have next to its id.
+pub(crate) fn name(value: &Value) -> Option<&str> {
+    value.get("Path").unwrap_or(value).as_str()
+}
+
+/// Returns the name of a file in an object.
+pub(crate) fn path<'a>(object: &'a Value, field: &str) -> Option<&'a str> {
+    name(object.get(field)?)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use serde_json::{Value as Json, json};
