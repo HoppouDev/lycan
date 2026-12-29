@@ -17,11 +17,6 @@ use crate::playback::Playback;
 use crate::settings::Settings;
 use crate::stage::Stage;
 
-/// Is the longest time between two looks at where people are.
-///
-/// While the program should be calm, it is also the shortest one between two pictures.
-const FRAME: Duration = Duration::from_millis(33);
-
 /// Knows what the next frame needs.
 pub(super) struct Frames {
     /// Is set when something may look different, so that the world has to go on.
@@ -76,17 +71,15 @@ impl Desk {
         let window = window.window();
         let is_awake = stage.is_awake();
         let world = stage.world();
-        let is_calm = world.resource::<Motion>().is_calm;
-        let has_beat = world.resource::<Motion>().has_beat;
-        if is_awake && !is_calm && !has_beat {
+        let motion = world.resource::<Motion>();
+        let wait = motion.wait();
+        if is_awake && !motion.is_calm && !motion.has_beat {
             window.request_redraw();
             return;
         }
         if !is_awake && !world.resource::<Playback>().is_playing {
             return;
         }
-        let next = world.resource::<Motion>().next.filter(|_| !is_calm);
-        let wait = next.map_or(FRAME, |next| next.min(FRAME));
         let desk = Rc::downgrade(self);
         let wait = wait.saturating_sub(begin.elapsed());
         self.frames

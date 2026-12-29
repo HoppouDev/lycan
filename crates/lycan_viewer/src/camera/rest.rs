@@ -37,6 +37,20 @@ pub(crate) struct Motion {
     pub(crate) has_beat: bool,
 }
 
+impl Motion {
+    /// Returns the time between two pictures of a view with a map, which is twice as long while calm.
+    fn beat(&self) -> Duration {
+        if self.is_calm { 2 * BEAT } else { BEAT }
+    }
+
+    /// Returns how much time the next picture has.
+    pub(crate) fn wait(&self) -> Duration {
+        // Nobody looks closely at a calm program, so only its beat counts.
+        let next = self.next.filter(|_| self.has_beat || !self.is_calm);
+        next.unwrap_or(Duration::MAX).min(self.beat())
+    }
+}
+
 /// Is how fast the view is drawn while the camera moves.
 #[derive(Debug, Default)]
 pub(crate) struct Pace {
@@ -134,7 +148,7 @@ pub(crate) fn rest(
         let is_due = *due <= now + SOON || last.size != size;
         if is_due {
             // Being late once must not slow it down, but nothing catches up after a pause.
-            *due = (*due + BEAT).max(now);
+            *due = (*due + motion.beat()).max(now);
         }
         motion.next = Some(due.saturating_sub(now));
         redraw.write(RequestRedraw);
@@ -208,5 +222,25 @@ mod tests {
         assert!((0..30).any(|_| pace.is_slow(0.06)));
         // It stays so for as long as the camera moves.
         assert!((0..100).all(|_| pace.is_slow(0.001)));
+    }
+
+    #[test]
+    fn a_calm_program_waits_twice_as_long() {
+        let soon = Duration::from_millis(7);
+        let wait = |is_calm, has_beat, next| {
+            let motion = Motion {
+                next,
+                is_calm,
+                has_beat,
+            };
+            motion.wait()
+        };
+        assert_eq!(wait(false, false, None), BEAT);
+        assert_eq!(wait(true, false, None), 2 * BEAT);
+        // People may need a picture sooner, but not from a calm program.
+        assert_eq!(wait(false, false, Some(soon)), soon);
+        assert_eq!(wait(true, false, Some(soon)), 2 * BEAT);
+        // A map always says when it is due.
+        assert_eq!(wait(true, true, Some(soon)), soon);
     }
 }

@@ -97,7 +97,7 @@ pub(crate) struct Settings {
     pub(crate) weather: WeatherChoice,
     /// Shows mist with shafts of light, which the game only has with volumetric fog.
     pub(crate) has_mist: bool,
-    /// Draws at most 30 pictures in a second while another window has the focus.
+    /// Draws at most 15 pictures in a second while another window has the focus.
     pub(crate) is_calm: bool,
 }
 
@@ -140,7 +140,7 @@ impl Default for Settings {
             cuts_trees: true,
             weather: WeatherChoice::default(),
             has_mist: true,
-            is_calm: true,
+            is_calm: false,
         }
     }
 }

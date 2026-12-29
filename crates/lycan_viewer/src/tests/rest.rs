@@ -13,6 +13,7 @@ use super::{
     VIEW, color_at, difference, draw, is_drawing, light, open, open_walk, open_with_someone_at,
     put_camera, run_until, take_picture,
 };
+use crate::camera::Motion;
 use crate::playback::Playback;
 use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
@@ -105,7 +106,7 @@ fn people_far_away_are_drawn_less_often_than_near_ones() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn a_map_is_drawn_30_times_in_a_second_whatever_moves() {
+fn a_map_is_drawn_on_a_steady_beat_whatever_moves() {
     let people: Vec<_> = (0..400)
         .map(|i: u16| [(0, vec3(f32::from(i) * 0.02, 0.0, 0.0))])
         .collect();
@@ -128,8 +129,15 @@ fn a_map_is_drawn_30_times_in_a_second_whatever_moves() {
     let fly: fn(&mut World, f32) = |world, seconds| {
         put_camera(world, Transform::from_xyz(seconds, 2.0, 15.0));
     };
-    for (what, change) in [("nothing", nothing), ("someone", walk), ("the camera", fly)] {
-        let mut drawn = 0;
+    let beats = [
+        ("nothing", nothing, false, 60),
+        ("someone", walk, false, 60),
+        ("the camera", fly, false, 60),
+        ("someone", walk, true, 30),
+    ];
+    for (what, change, is_calm, expected) in beats {
+        stage.world().resource_mut::<Motion>().is_calm = is_calm;
+        let mut drawn: u32 = 0;
         // This is a screen with 144 Hz.
         for frame in 0..288_u16 {
             let passed = Duration::from_secs(1) / 144;
@@ -140,7 +148,7 @@ fn a_map_is_drawn_30_times_in_a_second_whatever_moves() {
             drawn += u32::from(is_drawn);
         }
         assert!(
-            (59..=61).contains(&drawn),
+            drawn.abs_diff(expected) <= 1,
             "it is drawn {drawn} times in 2 s while {what} moves"
         );
     }

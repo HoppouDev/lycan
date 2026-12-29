@@ -160,7 +160,7 @@ mod tests {
             cuts_trees: false,
             weather: WeatherChoice::Fog,
             has_mist: false,
-            is_calm: false,
+            is_calm: true,
             ..Settings::default()
         };
         let frame = Frame {

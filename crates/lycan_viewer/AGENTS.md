@@ -37,12 +37,12 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 ### Rest
 
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
-With a map, the view is drawn 30 times in a second, whatever moves and whatever window has the focus.
+With a map, the view is drawn 30 times in a second, whatever moves.
 `camera::rest` keeps this `BEAT`, and the window waits for it in `Desk::plan`.
 Without one, the camera is off when nobody moves, and nothing in 3D is drawn at all, also while time goes on.
 People then only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
 `Desk::plan` in `interface/frames.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
-It also keeps a view without a map at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
+While another window has the focus, `Settings::is_calm` keeps every view at 15 frames in a second.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 
 ### Map
