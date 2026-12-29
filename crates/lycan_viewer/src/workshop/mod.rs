@@ -29,7 +29,9 @@ const GROWTH: Duration = Duration::from_secs(5);
 /// Is how many times longer that is than building takes, which leaves the processor to the game.
 pub(super) const REST: u32 = 10;
 /// Is the same while voxels are hidden, because only the view of everything needs the places then.
-const LONG_REST: u32 = 100;
+///
+/// Finding them takes all cores, so this is still a few percent of one.
+const LONG_REST: u32 = 1000;
 
 /// Says which voxels to build.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,7 +124,9 @@ impl Workshop {
         let last = self.last.as_ref();
         let is_other = last.is_none_or(|(last, _)| last.order != order);
         let has_grown = last.is_none_or(|(last, time)| {
-            time.elapsed() >= self.pause && !Arc::ptr_eq(&last.recording, &opened.recording)
+            // Nothing was built since the voxels were hidden, so they start with all there is.
+            let is_due = time.elapsed() >= self.pause || last.order.is_none() && order.is_some();
+            is_due && !Arc::ptr_eq(&last.recording, &opened.recording)
         });
         if !is_other && !has_grown {
             return;
@@ -215,6 +219,24 @@ mod tests {
         (workshop, sender)
     }
 
+    /// Returns a recording of someone who stands still for a second.
+    fn open() -> Opened {
+        let someone = [(0, Vec3::ZERO)];
+        let recording = recording(&[(0, 0, &someone), (1000, 0, &someone)]);
+        Opened::new(PathBuf::new(), Arc::new(recording), MapId::default()).unwrap()
+    }
+
+    fn order() -> Order {
+        Order {
+            detail: Detail::Coarse,
+            reach: 1,
+            choice: Choice {
+                time: Moment::BEGIN..Moment::MAX,
+                players: None,
+            },
+        }
+    }
+
     #[test]
     fn what_was_built_for_an_earlier_recording_is_left_out() {
         let (mut workshop, sender) = workshop();
@@ -238,22 +260,11 @@ mod tests {
     #[test]
     fn an_order_only_ends_with_voxels_or_when_nothing_could_be_built() {
         let (mut workshop, sender) = workshop();
-        let someone = [(0, Vec3::ZERO)];
-        let recording = Arc::new(recording(&[(0, 0, &someone), (1000, 0, &someone)]));
-        let map = MapId::default();
-        let places = Places(Arc::new(Area::find(&recording, map).unwrap()));
-        let opened = Opened::new(PathBuf::new(), recording, map).unwrap();
-        let order = Order {
-            detail: Detail::Coarse,
-            reach: 1,
-            choice: Choice {
-                time: Moment::BEGIN..Moment::MAX,
-                players: None,
-            },
-        };
+        let opened = open();
+        let places = Places(Arc::new(Area::find(&opened.recording, opened.map).unwrap()));
         let (orders, ordered) = mpsc::channel();
         workshop.orders = orders;
-        workshop.order(Some(order.clone()), &opened);
+        workshop.order(Some(order()), &opened);
         for news in [News::Waiting(String::new()), News::Found(places)] {
             let opening = matches!(news, News::Found(_)).then_some(0);
             sender.send((opening, news)).unwrap();
@@ -263,12 +274,26 @@ mod tests {
         assert!(workshop.news().is_some() && !workshop.is_busy());
 
         // Nobody waits for voxels that were hidden meanwhile.
-        for order in [None, Some(order), None] {
+        for order in [None, Some(order()), None] {
             let is_shown = order.is_some();
             workshop.order(order, &opened);
             assert_eq!(workshop.is_busy(), is_shown);
         }
         let jobs = ordered.try_iter().map(|job| job.order.is_some());
         assert_eq!(jobs.collect::<Vec<_>>(), [true, false, true, false]);
+    }
+
+    #[test]
+    fn hidden_voxels_can_wait_but_show_everything_once_they_are_ordered() {
+        let (mut workshop, _sender) = workshop();
+        let (orders, ordered) = mpsc::channel();
+        workshop.orders = orders;
+        let [old, new] = [open(), open()];
+        for (order, opened) in [(None, &old), (None, &new), (Some(order()), &new)] {
+            workshop.order(order, opened);
+        }
+        let jobs: Vec<Job> = ordered.try_iter().collect();
+        assert_eq!(jobs.len(), 2);
+        assert!(Arc::ptr_eq(&jobs[1].recording, &new.recording));
     }
 }
