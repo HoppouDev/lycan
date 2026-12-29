@@ -30,7 +30,7 @@ pub struct Sample {
     pub position: Vec3,
     /// Is in degrees from -180 to 180, with 0 along +x and 90 along +y.
     ///
-    /// Mouse Fishing only shares where the bodies of other players face, not where they look.
+    /// In Mouse Fishing, it is where the body faces, because others don't share where they look.
     pub yaw: f32,
     /// Leads to the connection of the player, and is null when nobody else can join.
     pub(crate) network: Ptr64<NetworkObject>,
