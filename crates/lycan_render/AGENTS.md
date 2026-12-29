@@ -55,7 +55,8 @@ Everything toward the sun throws a shadow, however far away it is.
 The game limits that by what the camera sees, so some places that are sunny there are shady here.
 With such a limit, the shadows of high trees would come and go whenever the camera turns.
 In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
-`shadows.rs` keeps the shadows until the camera, the map or `Backdrop::cast` changes, which counts how often characters moved.
+`shadows.rs` keeps each part of the shadows until the camera or the map changes, or a bone moves by half a pixel of that part.
+The sharpest part is drawn again with every movement, because plants sway in it, while they stand still in the others.
 It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
 
 Those shadows miss what is thinner than a few centimeters, or as close as that to what is behind it, such as hair before a face.

@@ -30,6 +30,7 @@ use self::materials::glass::Glass;
 use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
+use self::shadows::Casters;
 use self::sprites::clouds::{self, Cover};
 use self::sprites::rain::{self, Fall};
 
@@ -84,6 +85,7 @@ impl Plugin for MapPlugin {
         ))
         .init_resource::<Land>()
         .init_resource::<Cast>()
+        .init_resource::<Casters>()
         .init_resource::<Scenery>()
         .init_resource::<CurrentWeather>()
         .init_resource::<HasMist>()

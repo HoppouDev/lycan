@@ -24,6 +24,8 @@ import bevy_pbr::prepass::io::FragmentOutput;
 import bevy_pbr::render::forward_io::{decompress_vertex, FragmentOutput, Vertex, VertexOutput};
 @if(PREPASS_PIPELINE)
 import bevy_render::globals::Globals;
+@if(SHADOW)
+import bevy_pbr::render::mesh_view_bindings::view;
 @if(!PREPASS_PIPELINE)
 import bevy_pbr::render::mesh_view_bindings::{globals, lights, view};
 @if(!PREPASS_PIPELINE)
@@ -33,6 +35,9 @@ import lycan_render::map::materials::bumps::bent;
 @if(!PREPASS_PIPELINE)
 import lycan_render::map::materials::light::{Light, light_on, masked, rough, shown, to_camera};
 import lycan_render::map::materials::units::INCH;
+
+/// Is how wide the sharpest shadows are at most, in meters.
+const WIDE: f32 = 200.0;
 
 /// Has the same fields as `Look` in `surface.rs`, which explains them.
 struct Look {
@@ -164,6 +169,18 @@ fn size_of(number: u32) -> vec2<f32> {
 @if(PREPASS_PIPELINE)
 @group(0) @binding(1) var<uniform> globals: Globals;
 
+/// Returns the time in seconds with which the wind blows.
+///
+/// It stands still for all but the sharpest shadows, because those are kept while only plants move.
+fn now() -> f32 {
+    @if(SHADOW) {
+        if view.clip_from_view[0][0] < 2.0 / WIDE {
+            return 0.0;
+        }
+    }
+    return globals.time;
+}
+
 /// Returns a place in the inches of the map, where y goes to the north.
 fn on_map(place: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(place.x, -place.z) / INCH;
@@ -173,7 +190,7 @@ fn on_map(place: vec3<f32>) -> vec2<f32> {
 fn gust(place: vec2<f32>, delay: f32) -> f32 {
     let speed = look.wind.x;
     let size = look.wind.y;
-    let at = place / size + look.direction * globals.time * speed / size + delay * look.wind.w;
+    let at = place / size + look.direction * now() * speed / size + delay * look.wind.w;
     return read_finest(own.noise, at).r;
 }
 
@@ -183,7 +200,7 @@ fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
     let turn = (read_finest(own.extra, on_mask).xy - 0.5) * look.mask.w;
     let weight = saturate(abs(turn.x) + abs(turn.y));
     let wind = gust(place, delay);
-    let at = (place + look.direction * globals.time * look.flutter.x) / look.flutter.y;
+    let at = (place + look.direction * now() * look.flutter.x) / look.flutter.y;
     let small = read_finest(own.noise, at).r;
     let strength = wind + small * look.flutter.z * mix(wind * wind, 1.0, weight);
     return -(look.direction + turn) * look.wind.z * strength * (1.0 - uv.y);

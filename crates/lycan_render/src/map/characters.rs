@@ -16,9 +16,9 @@ use lycan_map::{Animations, Bone, Joint, Kind, Physique, Piece, Placed, Swing, W
 use lycan_recording::METERS;
 
 use super::MAP_LAYER;
-use super::camera::Backdrop;
 use super::land::{Coat, FRESH, Stock};
 use super::ready::{image, mesh};
+use super::shadows::Casters;
 
 /// Is someone who looks as in the game, and stands on the place of this entity.
 ///
@@ -146,8 +146,6 @@ pub struct Cast {
     /// Is a wardrobe that nobody uses yet.
     next: Option<Box<Costumes>>,
     shared: Option<Shared>,
-    /// Counts what their shadows depend on.
-    version: u32,
     /// Is for how many more frames something may be missing, because not everything arrives at once.
     fresh: u32,
 }
@@ -432,26 +430,21 @@ pub(super) fn dress(
 /// Lets shadows follow characters that came, moved, dressed or left.
 pub(super) fn notice(
     mut cast: ResMut<Cast>,
-    mut backdrops: Query<&mut Backdrop>,
-    moved: Query<
-        (),
-        (
-            With<Moving>,
-            Or<(Changed<GlobalTransform>, Changed<InheritedVisibility>)>,
-        ),
-    >,
+    mut casters: ResMut<Casters>,
+    bones: Query<(&GlobalTransform, &InheritedVisibility), With<Moving>>,
+    moved: Query<(), (With<Moving>, Changed<GlobalTransform>)>,
+    shown: Query<(), (With<Moving>, Changed<InheritedVisibility>)>,
     mut left: RemovedComponents<Moving>,
 ) {
-    let is_fresh = cast.fresh > 0;
-    if left.read().count() > 0 || is_fresh || !moved.is_empty() {
-        cast.version += 1;
+    if left.read().count() > 0 || cast.fresh > 0 || !shown.is_empty() {
+        casters.looks += 1;
         cast.fresh = cast.fresh.saturating_sub(1);
     }
-    for mut backdrop in &mut backdrops {
-        if backdrop.cast != cast.version {
-            backdrop.cast = cast.version;
-        }
+    if !moved.is_empty() {
+        casters.moves += 1;
     }
+    let bones = bones.iter().filter(|(_, visibility)| visibility.get());
+    casters.bones = bones.map(|(place, _)| place.translation()).collect();
 }
 
 #[cfg(test)]

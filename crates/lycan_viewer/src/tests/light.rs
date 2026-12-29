@@ -3,9 +3,10 @@
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
-use lycan_render::Land;
+use lycan_render::{Cast, Character, Costumes, Land};
 
-use super::{color_at, difference, light, open_with_someone_at, put_camera, take_last_picture};
+use super::{color_at, difference, draw, light, open_with_someone_at};
+use super::{put_camera, take_last_picture, take_picture};
 use crate::view::View;
 
 #[test]
@@ -56,6 +57,37 @@ fn high_trees_throw_shadows_wherever_the_camera_looks() {
         let change = difference(sunny, shady);
         assert!(change > 0.1, "there is no shadow with a tilt of {tilt}");
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn shadows_of_plants_only_sway_near_the_camera() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(Land::crown().lit(light(), [0.5; 3]));
+    let costumes = Box::new(Costumes::sample());
+    world.resource_mut::<Cast>().show(costumes);
+    let place = Transform::from_xyz(-10.0, 0.0, 0.0);
+    let someone = world.spawn((Character::default(), place)).id();
+    let near = Transform::from_xyz(0.0, 3.5, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    let far = Transform::from_xyz(0.0, 2.0, 60.0).looking_at(Vec3::Y, Vec3::Y);
+    let [near, far] = [near, far].map(|eye| {
+        put_camera(stage.world(), eye);
+        draw(&mut stage, 60);
+        let colors = [(); 8].map(|()| {
+            for _ in 0..15 {
+                // All parts of the shadows are drawn again whenever someone gets that much farther.
+                let mut place = stage.world().get_mut::<Transform>(someone).unwrap();
+                place.translation.x -= 0.5;
+                draw(&mut stage, 1);
+            }
+            let picture = take_picture(&mut stage);
+            color_at(&picture, picture.size() / 2).green
+        });
+        colors.into_iter().fold(0.0, f32::max) - colors.into_iter().fold(1.0, f32::min)
+    });
+    assert!(near > 0.1, "the shadow stands still, {near}");
+    assert!(far < 0.02, "the far shadow sways, {far}");
 }
 
 #[test]

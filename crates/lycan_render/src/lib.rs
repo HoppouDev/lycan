@@ -59,6 +59,7 @@ impl Plugin for RenderPlugin {
             ExtractComponentPlugin::<MapView>::default(),
             ExtractComponentPlugin::<Haze>::default(),
             ExtractResourcePlugin::<Textures>::default(),
+            ExtractResourcePlugin::<map::shadows::Casters>::default(),
             UniformComponentPlugin::<Rays>::default(),
             UniformComponentPlugin::<Haze>::default(),
         ));

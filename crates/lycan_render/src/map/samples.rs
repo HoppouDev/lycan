@@ -138,6 +138,33 @@ fn green() -> lycan_map::Water {
     }
 }
 
+/// Returns a plant that gets this color in the wind, which pushes it to the west by so many inches.
+///
+/// The wind goes once through its texture every 4 seconds, and is the same everywhere.
+fn plant(wind_color: [f32; 3], noise: usize, push: f32) -> lycan_map::Kind {
+    lycan_map::Kind::Plant(lycan_map::Plant {
+        bottom: [1.0; 3],
+        bottom_power: 1.0,
+        wind_color,
+        texture_weight: 1.0,
+        wind: Some(lycan_map::Wind {
+            noise,
+            mask: noise,
+            direction: [1.0, 0.0],
+            speed: 2.5e5,
+            size: 1e6,
+            push,
+            flutter_speed: 1.0,
+            flutter_size: 1.0,
+            flutter: 0.0,
+            mask_middle: [0.0; 2],
+            mask_size: 1.0,
+            mask_strength: 0.0,
+            delay: 0.0,
+        }),
+    })
+}
+
 impl Land {
     /// Returns a map of round shapes, each with its middle and its size in meters.
     ///
@@ -192,6 +219,21 @@ impl Land {
                 refraction: 1.03,
             }),
             ..surface()
+        })
+    }
+
+    /// Returns a round shape in the middle, below a flat plant that a strong wind pushes aside every 4 seconds.
+    pub fn crown() -> Self {
+        Land::below(surface()).with(|ready| {
+            let first = ready.images.len();
+            // Textures only repeat with one that has colors.
+            ready.images.push(pixel([255; 4]));
+            let halves = |[x, _]: [u32; 2]| [if x == 0 { 0 } else { 255 }; 4];
+            ready
+                .images
+                .push(picture(2, lycan_map::Content::Numbers, halves));
+            ready.materials[1].texture = Some(first);
+            ready.materials[1].kind = plant([1.0; 3], first + 1, 40.0 / METERS);
         })
     }
 
@@ -381,27 +423,7 @@ impl Land {
     pub fn windy(self, color: [f32; 3]) -> Self {
         self.with(|ready| {
             ready.images.push(pixel([255; 4]));
-            ready.materials[0].kind = lycan_map::Kind::Plant(lycan_map::Plant {
-                bottom: [1.0; 3],
-                bottom_power: 1.0,
-                wind_color: color,
-                texture_weight: 1.0,
-                wind: Some(lycan_map::Wind {
-                    noise: 0,
-                    mask: 0,
-                    direction: [0.0; 2],
-                    speed: 1.0,
-                    size: 1.0,
-                    push: 0.0,
-                    flutter_speed: 1.0,
-                    flutter_size: 1.0,
-                    flutter: 0.0,
-                    mask_middle: [0.0; 2],
-                    mask_size: 1.0,
-                    mask_strength: 0.0,
-                    delay: 0.0,
-                }),
-            });
+            ready.materials[0].kind = plant(color, 0, 0.0);
         })
     }
 

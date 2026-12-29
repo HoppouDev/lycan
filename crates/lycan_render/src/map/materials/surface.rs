@@ -343,6 +343,9 @@ impl Material for Surface {
             style.has_bumps.then_some("BUMPS"),
             style.has_shine.then_some("SHINE"),
             style.sways.then_some("SWAYS"),
+            (key.mesh_key)
+                .contains(MeshPipelineKey::UNCLIPPED_DEPTH_ORTHO)
+                .then_some("SHADOW"),
         ];
         for name in names.into_iter().flatten() {
             descriptor.vertex.shader_defs.push(name.into());

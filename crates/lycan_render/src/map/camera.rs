@@ -50,8 +50,6 @@ pub struct Backdrop {
     pub(crate) camera: Entity,
     /// Changes whenever the map looks different, and is 0 without one.
     pub(crate) version: u32,
-    /// Changes whenever characters may throw other shadows.
-    pub(crate) cast: u32,
     /// Is the texture of the sky, if it is shown.
     pub(crate) sky: Option<AssetId<Image>>,
 }
@@ -137,7 +135,6 @@ pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Ent
     commands.entity(view).insert(Backdrop {
         camera,
         version: 0,
-        cast: 0,
         sky: None,
     });
 }

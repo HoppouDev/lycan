@@ -318,7 +318,9 @@ fn shadows_follow_people_who_walk_but_voxels_stay() {
             .sum::<usize>();
     }
     assert_eq!(version(stage.world()), before);
-    assert!(drawn >= 30, "the shadows are only drawn {drawn} times");
+    // Only the sharpest of three parts needs every small step.
+    let is_enough = (30..60).contains(&drawn);
+    assert!(is_enough, "parts of the shadows are drawn {drawn} times");
     // Nobody moves any more, so they stay.
     draw(&mut stage, 5);
     let render = stage.app().sub_app_mut(RenderApp).world_mut();
