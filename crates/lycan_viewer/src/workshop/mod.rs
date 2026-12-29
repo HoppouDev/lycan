@@ -18,7 +18,7 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan_recording::{MapId, Recording};
 use lycan_volume::Choice;
 
-pub(crate) use self::build::Built;
+pub(crate) use self::build::{Built, Places};
 use self::build::{Job, build};
 use self::summary::Ticket;
 use crate::recording::{MapChoice, Opened};
@@ -28,6 +28,8 @@ use crate::settings::Detail;
 const GROWTH: Duration = Duration::from_secs(5);
 /// Is how many times longer that is than building takes, which leaves the processor to the game.
 pub(super) const REST: u32 = 10;
+/// Is the same while voxels are hidden, because only the view of everything needs the places then.
+const LONG_REST: u32 = 100;
 
 /// Says which voxels to build.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +61,8 @@ pub(crate) enum News {
     Waiting(String),
     /// Says why a recording can't be shown.
     Failed(String),
+    /// Says where people were, which comes before any voxels.
+    Found(Places),
     Built(Box<Built>),
 }
 
@@ -74,9 +78,9 @@ pub(crate) struct Workshop {
     news: Mutex<Receiver<(Option<u32>, News)>>,
     /// Is the last order and when it was given, which spares giving the same one again.
     last: Option<(Job, Instant)>,
-    /// Is how long to wait before voxels are built again only because the game went on.
+    /// Is how long to wait before anything is done again only because the game went on.
     pause: Duration,
-    /// Says whether the last order is not finished yet.
+    /// Says whether the voxels of the last order are not finished yet.
     is_busy: bool,
     /// Counts how often a recording or another map was opened.
     opening: u32,
@@ -113,8 +117,8 @@ impl Workshop {
         }
     }
 
-    /// Orders voxels, unless they are the same as last time.
-    pub(crate) fn order(&mut self, order: Order, opened: &Opened) {
+    /// Orders voxels or none, unless they are the same as last time.
+    pub(crate) fn order(&mut self, order: Option<Order>, opened: &Opened) {
         let last = self.last.as_ref();
         let is_other = last.is_none_or(|(last, _)| last.order != order);
         let has_grown = last.is_none_or(|(last, time)| {
@@ -139,8 +143,8 @@ impl Workshop {
             },
         };
         let is_sent = self.orders.send(job.clone()).is_ok();
-        // Nobody waits for voxels that only grow.
-        self.is_busy |= is_other && is_sent;
+        // Nobody waits for voxels that only grow, or that are hidden.
+        self.is_busy = is_sent && job.order.is_some() && (is_other || self.is_busy);
         self.last = Some((job, Instant::now()));
     }
 
@@ -151,7 +155,7 @@ impl Workshop {
         self.opening += 1;
     }
 
-    /// Returns whether an order is not finished yet.
+    /// Returns whether someone waits for voxels.
     pub(crate) fn is_busy(&self) -> bool {
         self.is_busy
     }
@@ -161,10 +165,13 @@ impl Workshop {
         let news = self.news.get_mut().unwrap_or_else(PoisonError::into_inner);
         let is_current = |opening: Option<u32>| opening.is_none_or(|it| it == self.opening);
         let (opening, news) = news.try_iter().find(|(opening, _)| is_current(*opening))?;
-        // Every answer ends an order, also one that nothing could be built.
-        if let (Some(_), Some((_, time))) = (opening, &self.last) {
-            self.is_busy = false;
-            self.pause = GROWTH.max(time.elapsed() * REST);
+        if let (Some(_), Some((job, time))) = (opening, &self.last) {
+            let rest = if job.order.is_some() { REST } else { LONG_REST };
+            // Every other answer ends an order, also one that nothing could be built.
+            if job.order.is_none() || !matches!(news, News::Found(_)) {
+                self.is_busy = false;
+                self.pause = GROWTH.max(time.elapsed() * rest);
+            }
         }
         Some(news)
     }
@@ -189,6 +196,8 @@ fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 
 #[cfg(test)]
 mod tests {
     use lycan_recording::Moment;
+    use lycan_recording::samples::recording;
+    use lycan_volume::Area;
 
     use super::*;
 
@@ -227,27 +236,39 @@ mod tests {
     }
 
     #[test]
-    fn an_order_also_ends_when_nothing_could_be_built() {
+    fn an_order_only_ends_with_voxels_or_when_nothing_could_be_built() {
         let (mut workshop, sender) = workshop();
-        let job = Job {
-            recording: Arc::default(),
-            older: Arc::default(),
-            map: MapId::default(),
-            order: Order {
-                detail: Detail::Coarse,
-                reach: 1,
-                choice: Choice {
-                    time: Moment::BEGIN..Moment::MAX,
-                    players: None,
-                },
+        let someone = [(0, Vec3::ZERO)];
+        let recording = Arc::new(recording(&[(0, 0, &someone), (1000, 0, &someone)]));
+        let map = MapId::default();
+        let places = Places(Arc::new(Area::find(&recording, map).unwrap()));
+        let opened = Opened::new(PathBuf::new(), recording, map).unwrap();
+        let order = Order {
+            detail: Detail::Coarse,
+            reach: 1,
+            choice: Choice {
+                time: Moment::BEGIN..Moment::MAX,
+                players: None,
             },
-            opening: 0,
         };
-        workshop.last = Some((job, Instant::now()));
-        workshop.is_busy = true;
-        sender.send((None, News::Waiting(String::new()))).unwrap();
-        assert!(workshop.news().is_some() && workshop.is_busy());
+        let (orders, ordered) = mpsc::channel();
+        workshop.orders = orders;
+        workshop.order(Some(order.clone()), &opened);
+        for news in [News::Waiting(String::new()), News::Found(places)] {
+            let opening = matches!(news, News::Found(_)).then_some(0);
+            sender.send((opening, news)).unwrap();
+            assert!(workshop.news().is_some() && workshop.is_busy());
+        }
         sender.send((Some(0), News::Failed(String::new()))).unwrap();
         assert!(workshop.news().is_some() && !workshop.is_busy());
+
+        // Nobody waits for voxels that were hidden meanwhile.
+        for order in [None, Some(order), None] {
+            let is_shown = order.is_some();
+            workshop.order(order, &opened);
+            assert_eq!(workshop.is_busy(), is_shown);
+        }
+        let jobs = ordered.try_iter().map(|job| job.order.is_some());
+        assert_eq!(jobs.collect::<Vec<_>>(), [true, false, true, false]);
     }
 }

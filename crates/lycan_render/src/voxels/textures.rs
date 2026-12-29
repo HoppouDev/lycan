@@ -36,11 +36,23 @@ pub struct Textures {
     corners_texture: Texture,
 }
 
+impl FromWorld for Textures {
+    /// Creates textures without any voxels, because the map is drawn together with them.
+    fn from_world(world: &mut World) -> Self {
+        Textures::empty(UVec3::ONE, size_of::<u32>(), world.resource())
+    }
+}
+
 impl Textures {
     /// Creates empty textures for voxels.
     pub fn new(voxels: &Voxels, device: &RenderDevice) -> Self {
+        Textures::empty(voxels.bricks(), size_of_val(voxels.nodes()), device)
+    }
+
+    /// Creates textures with room for this many bricks on each axis, and for so many bytes of nodes.
+    fn empty(bricks: UVec3, nodes: usize, device: &RenderDevice) -> Self {
         let texture = |label, side: usize| {
-            let size = voxels.bricks() * side as u32;
+            let size = bricks * side as u32;
             device.create_texture(&TextureDescriptor {
                 label: Some(label),
                 size: Extent3d {
@@ -61,7 +73,7 @@ impl Textures {
         Textures {
             nodes: device.create_buffer(&BufferDescriptor {
                 label: Some("voxel nodes"),
-                size: size_of_val(voxels.nodes()) as u64,
+                size: nodes as u64,
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),

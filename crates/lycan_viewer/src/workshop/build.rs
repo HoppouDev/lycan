@@ -1,5 +1,6 @@
-//! Builds voxels, one order after the other.
+//! Finds where people were, and builds voxels of it, one order after the other.
 
+use std::cell::LazyCell;
 use std::ops::ControlFlow;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -8,7 +9,7 @@ use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan_recording::{Captures, MapId, Recording};
 use lycan_render::{Look, Rays, Textures};
-use lycan_volume::{Area, Build, Grid, SCALE, Tree, Voxels};
+use lycan_volume::{Area, Build, Grid, SCALE, Voxels};
 
 use super::{News, Order};
 use crate::settings::Detail;
@@ -17,7 +18,11 @@ use crate::settings::Detail;
 const EMPTY: &str =
     "Nobody was here long enough to show anything. Open another recording with Ctrl+O.";
 
-/// Has voxels that are ready to be shown.
+/// Knows the part of the map where people were, which stays the same until it changes.
+#[derive(Clone, Debug, Resource)]
+pub(crate) struct Places(pub(crate) Arc<Area>);
+
+/// Has voxels that are ready to be shown, and is missing while they are hidden.
 #[derive(Clone, Debug, Resource)]
 pub(crate) struct Built {
     pub(crate) textures: Textures,
@@ -25,7 +30,6 @@ pub(crate) struct Built {
     grid: Grid,
     /// Is how many bricks the textures have on each axis.
     bricks: UVec3,
-    tree: Arc<Tree>,
     /// Is only locked by the thread while it builds the next ones.
     pub(crate) voxels: Arc<RwLock<Voxels>>,
 }
@@ -56,12 +60,6 @@ impl Built {
             ..default()
         }
     }
-
-    /// Returns the middle of each brick in meters.
-    pub(crate) fn places(&self) -> impl Iterator<Item = Vec3> {
-        let places = self.tree.places().iter();
-        places.map(|place| self.grid.middle(*place))
-    }
 }
 
 /// Is everything that voxels are built from.
@@ -71,32 +69,19 @@ pub(super) struct Job {
     /// Has the captures of earlier recordings.
     pub(super) older: Arc<Captures>,
     pub(super) map: MapId,
-    pub(super) order: Order,
+    /// Is missing while nobody wants to see voxels.
+    pub(super) order: Option<Order>,
     /// Is the opening that it belongs to.
     pub(super) opening: u32,
 }
 
-/// Has the captures to build voxels from, and the part of the map where they are.
-struct Ground {
-    /// Is the recording of the order, without older captures.
-    recording: Arc<Recording>,
-    all: Arc<Recording>,
-    area: Area,
-}
-
-impl Ground {
-    fn new(job: &Job) -> Option<Self> {
-        let recording = Arc::clone(&job.recording);
-        let all = match job.older.is_empty() {
-            true => Arc::clone(&recording),
-            false => Arc::new(recording.after(&job.older)),
-        };
-        let area = Area::find(&all, job.map)?;
-        Some(Ground {
-            recording,
-            all,
-            area,
-        })
+impl Job {
+    /// Returns the recording with older captures in front, which copies all of them.
+    fn all(&self) -> Arc<Recording> {
+        match self.older.is_empty() {
+            true => Arc::clone(&self.recording),
+            false => Arc::new(self.recording.after(&self.older)),
+        }
     }
 }
 
@@ -108,9 +93,7 @@ struct Shape {
 }
 
 impl Shape {
-    fn new(ground: &Ground, job: &Job, device: &RenderDevice) -> Self {
-        let detail = job.order.detail;
-        let voxels = Voxels::new(&ground.all, job.map, &ground.area, detail.voxel());
+    fn new(voxels: Voxels, detail: Detail, device: &RenderDevice) -> Self {
         Shape {
             detail,
             textures: Textures::new(&voxels, device),
@@ -129,38 +112,55 @@ impl Shape {
             build,
             grid: *voxels.grid(),
             bricks: voxels.bricks(),
-            tree: Arc::clone(voxels.tree()),
             voxels: Arc::clone(&self.voxels),
         }
     }
 }
 
-/// Builds the voxels of every order until nobody listens any more.
+/// Does every job until nobody listens any more.
 pub(super) fn build(
     orders: &Receiver<Job>,
     device: &RenderDevice,
     queue: &RenderQueue,
     tell: impl Fn((Option<u32>, News)) -> ControlFlow<()>,
 ) {
-    let mut ground: Option<Ground> = None;
+    let mut recording: Option<Arc<Recording>> = None;
+    let mut places: Option<Places> = None;
     let mut shape: Option<Shape> = None;
     while let Ok(job) = orders.recv() {
         // Only the newest order counts, because dragging gives many.
         let job = orders.try_iter().last().unwrap_or(job);
-        let is_same = |ground: &Ground| Arc::ptr_eq(&ground.recording, &job.recording);
-        if !ground.as_ref().is_some_and(is_same) {
-            ground = Ground::new(&job);
+        let all = LazyCell::new(|| job.all());
+        let is_same = |recording: &Arc<_>| Arc::ptr_eq(recording, &job.recording);
+        if !recording.as_ref().is_some_and(is_same) {
             shape = None;
-        }
-        shape = shape.filter(|shape| shape.detail == job.order.detail);
-        let news = match &ground {
-            Some(ground) => {
-                let shape = shape.get_or_insert_with(|| Shape::new(ground, &job, device));
-                News::Built(Box::new(shape.build(&job.order, queue)))
+            recording = Some(Arc::clone(&job.recording));
+            let area = Area::find(&all, job.map);
+            let is_known = |places: &Places| area.as_ref() == Some(&*places.0);
+            places = match places.filter(is_known) {
+                None => area.map(|area| Places(Arc::new(area))),
+                known => known,
+            };
+            let news = match &places {
+                Some(places) => News::Found(places.clone()),
+                None => News::Failed(EMPTY.to_owned()),
+            };
+            if tell((Some(job.opening), news)).is_break() {
+                return;
             }
-            None => News::Failed(EMPTY.to_owned()),
+        }
+        let is_ordered =
+            |shape: &Shape| Some(shape.detail) == job.order.as_ref().map(|it| it.detail);
+        shape = shape.filter(is_ordered);
+        let (Some(order), Some(Places(area))) = (&job.order, &places) else {
+            continue;
         };
-        if tell((Some(job.opening), news)).is_break() {
+        let shape = shape.get_or_insert_with(|| {
+            let voxels = Voxels::new(&all, job.map, area, order.detail.voxel());
+            Shape::new(voxels, order.detail, device)
+        });
+        let built = News::Built(Box::new(shape.build(order, queue)));
+        if tell((Some(job.opening), built)).is_break() {
             return;
         }
     }

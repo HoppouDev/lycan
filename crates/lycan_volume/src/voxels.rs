@@ -1,7 +1,5 @@
 //! Turns chosen stays into smooth voxels, in the layout of the textures on the graphics card.
 
-use std::sync::Arc;
-
 use glam::{IVec3, UVec3, Vec2, Vec3};
 use half::f16;
 use half::slice::HalfFloatSliceExt;
@@ -56,7 +54,7 @@ pub struct Voxels {
     /// Says where voxels are.
     grid: Grid,
     /// Has the bricks with voxels.
-    tree: Arc<Tree>,
+    tree: Tree,
     stays: Stays,
     /// Has the seconds in each voxel of each brick.
     seconds: Vec<[f32; CUBE]>,
@@ -108,7 +106,7 @@ impl Voxels {
         let size = |side: usize| bricks.element_product() as usize * side.pow(3);
         Voxels {
             grid,
-            tree: Arc::new(tree),
+            tree,
             stays,
             seconds: vec![[0.0; CUBE]; count],
             bricks,
@@ -124,12 +122,6 @@ impl Voxels {
     #[must_use]
     pub fn grid(&self) -> &Grid {
         &self.grid
-    }
-
-    /// Returns the bricks that have voxels.
-    #[must_use]
-    pub fn tree(&self) -> &Arc<Tree> {
-        &self.tree
     }
 
     /// Returns how many bricks the textures have on each axis.

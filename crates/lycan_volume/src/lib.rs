@@ -18,5 +18,5 @@ pub use crate::area::Area;
 pub use crate::grid::Grid;
 pub use crate::smooth::{BORDERED, FARTHEST};
 pub use crate::stays::Choice;
-pub use crate::tree::{Tree, place};
+pub use crate::tree::place;
 pub use crate::voxels::{Build, CORNERS, SCALE, Voxels, density, level};

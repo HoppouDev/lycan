@@ -19,14 +19,14 @@ pub(crate) const NEIGHBORS: usize = 27;
 
 /// Has the bricks of a volume in order, and where each of them is.
 #[derive(Debug)]
-pub struct Tree {
+pub(crate) struct Tree {
     /// Is how many blocks there are on each axis.
     pub(crate) blocks: UVec3,
     /// Has a number for each block, which is 0 without bricks, or where its bricks are in here.
     ///
     /// Those are 0 for a missing brick, or the brick's number plus 1.
     pub(crate) nodes: Vec<u32>,
-    /// Has the place of each brick.
+    /// Has the place of each brick, counted in bricks from the lowest corner.
     pub(crate) places: Vec<IVec3>,
 }
 
@@ -73,12 +73,6 @@ impl Tree {
     /// Returns how many blocks there are, whose numbers come before those of bricks.
     pub(crate) fn block_count(&self) -> usize {
         self.blocks.element_product() as usize
-    }
-
-    /// Returns the place of each brick, counted in bricks from the lowest corner.
-    #[must_use]
-    pub fn places(&self) -> &[IVec3] {
-        &self.places
     }
 
     /// Returns the number of the brick at a place, if there is one.

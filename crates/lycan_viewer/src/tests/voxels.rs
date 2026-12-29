@@ -1,16 +1,21 @@
 //! Checks that voxels look like the time that was calculated.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_render::{Look, Rays, colors};
+use lycan_render::{Land, Look, Rays, colors};
 
-use super::{color_at, is_at_rest, is_drawing, open_walk, put_camera, run_until, take_picture};
+use super::{
+    color_at, difference, is_at_rest, is_drawing, open_walk, put_camera, run_until,
+    take_last_picture, take_picture,
+};
 use crate::camera::Move;
+use crate::map::Reading;
 use crate::playback::Playback;
 use crate::settings::Settings;
 use crate::view::{Dimensions, View};
-use crate::workshop::Built;
+use crate::workshop::{Built, Places, Workshop};
 
 #[test]
 #[ignore = "needs a graphics card"]
@@ -167,4 +172,33 @@ fn someone_in_front_of_the_fog_hides_it() {
     let yellow = |color: Srgba| color.red.min(color.green) - color.blue;
     assert!(yellow(without) > 0.2, "{without:?} is no fog");
     assert!(yellow(with) < 0.1, "{with:?} is not the figure");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn voxels_are_only_built_while_they_are_shown_and_the_map_needs_none() {
+    let mut stage = open_walk(&vec![[(0, Vec3::ZERO)]; 200], &[(20_000, 0, &[][..])]);
+    stage.world().resource_mut::<Settings>().has_voxels = false;
+    run_until(&mut stage, |world| {
+        world.contains_resource::<Places>() && !world.resource::<Reading>().is_going_on()
+    });
+    let shapes = [(Vec3::ZERO, Vec3::splat(2.0), false)];
+    stage.world().insert_resource(Land::of(&shapes));
+    // The camera still finds everything, which is in the middle then.
+    let picture = take_last_picture(&mut stage);
+    let [middle, corner] = [picture.size() / 2, UVec2::ZERO].map(|pixel| color_at(&picture, pixel));
+    assert!(difference(middle, corner) > 0.05, "there is no map");
+    assert!(!stage.world().contains_resource::<Built>());
+
+    for _ in 0..2 {
+        stage.world().resource_mut::<Settings>().has_voxels = true;
+        run_until(&mut stage, |world| world.contains_resource::<Built>());
+        let voxels = Arc::downgrade(&stage.world().resource::<Built>().voxels);
+        stage.world().resource_mut::<Settings>().has_voxels = false;
+        // Threads let go of them a bit later.
+        run_until(&mut stage, |_| voxels.strong_count() == 0);
+        let world = stage.world();
+        assert!(!world.contains_resource::<Built>());
+        assert!(!world.resource::<Workshop>().is_busy());
+    }
 }

@@ -4,7 +4,6 @@ use bevy::camera_controller::pan_orbit_camera::prelude::*;
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use lycan_render::{Rays, Terrain};
-use lycan_volume::Voxels;
 
 use crate::workshop::Built;
 
@@ -13,21 +12,22 @@ fn nearest(one: Option<f32>, other: Option<f32>) -> Option<f32> {
     one.into_iter().chain(other).min_by(f32::total_cmp)
 }
 
-/// Returns how far away the middle of the view is.
+/// Returns how far away the middle of the view is, or nothing while voxels are being written.
 pub(crate) fn middle(
-    voxels: &Voxels,
+    built: Option<&Built>,
     terrain: &mut Terrain,
     transform: &Transform,
     controller: &PanOrbitCamera,
     rays: &Rays,
-) -> f32 {
+) -> Option<f32> {
     let (eye, forward) = (transform.translation, transform.forward());
-    let hit = nearest(
-        voxels.hit(eye, *forward, rays.least),
-        terrain.hit(Ray3d::new(eye, forward)),
-    );
+    let voxels = match built {
+        Some(built) => (built.voxels.try_read().ok()?).hit(eye, *forward, rays.least),
+        None => None,
+    };
+    let hit = nearest(voxels, terrain.hit(Ray3d::new(eye, forward)));
     // Without anything there, it is as far away as what the camera turns around.
-    hit.unwrap_or(controller.last_anchor_depth().abs() as f32)
+    Some(hit.unwrap_or(controller.last_anchor_depth().abs() as f32))
 }
 
 /// Returns the point under the mouse as the camera sees it.

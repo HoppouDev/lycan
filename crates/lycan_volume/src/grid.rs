@@ -44,10 +44,4 @@ impl Grid {
     pub(crate) fn voxel(&self, place: Vec3) -> IVec3 {
         ((place - self.low) / self.voxel).floor().as_ivec3()
     }
-
-    /// Returns the middle of a brick in meters.
-    #[must_use]
-    pub fn middle(&self, brick: IVec3) -> Vec3 {
-        self.low + (brick.as_vec3() + 0.5) * self.brick()
-    }
 }

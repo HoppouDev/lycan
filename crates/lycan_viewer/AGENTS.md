@@ -66,7 +66,9 @@ New recordings also have it as `Channel::Weather`, which the viewer does not use
 ### Layers
 
 Each layer of the view has a switch in `Settings`, such as `has_voxels` and `has_people`.
-Hidden voxels are an empty box for `Rays`, because their pass also draws the map.
+Hidden voxels are not built, because they take most of the memory and of the processor.
+`Built` is missing then, but `Places` always knows where people were.
+Their pass goes on with an empty box in `Rays`, because it also draws the map.
 `Settings::has_map` hides everything of it, and then only the sun is another one than without a map.
 
 ## Files

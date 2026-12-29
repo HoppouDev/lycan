@@ -28,7 +28,7 @@ use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::view::View;
 use crate::viewer::ViewerPlugin;
-use crate::workshop::{Built, Source};
+use crate::workshop::{Built, Source, Workshop};
 
 /// Is the size of the view that nobody sees.
 const VIEW: UVec2 = UVec2::new(1000, 700);
@@ -152,10 +152,11 @@ fn are_voxels_missing(world: &mut World) -> bool {
 
 /// Takes a picture of the view once nothing changes in it any more.
 fn take_last_picture(stage: &mut Stage) -> Image {
-    // Changes only reach the view after some updates.
+    // Changes only reach the view after some updates, and voxels are built again after hiding them.
     for _ in 0..5 {
         stage.update();
     }
+    run_until(stage, |world| !world.resource::<Workshop>().is_busy());
     if stage.world().resource::<Land>().is_there() {
         draw(stage, 5);
         // A map never rests, but its voxels do, and they start over whenever a shader comes late.

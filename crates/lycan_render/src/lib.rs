@@ -113,6 +113,11 @@ impl Plugin for RenderPlugin {
                 ),
             );
     }
+
+    fn finish(&self, app: &mut App) {
+        // The graphics card is only known once all plugins are there.
+        app.init_resource::<Textures>();
+    }
 }
 
 /// Puts all shaders into the program.

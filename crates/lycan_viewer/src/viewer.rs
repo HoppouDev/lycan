@@ -107,6 +107,7 @@ impl Plugin for ViewerPlugin {
                         .chain(),
                     people::now::look,
                     (picture::cancel, picture::start).chain(),
+                    voxels::hide,
                     voxels::order.run_if(not(any_with_component::<Painter>)),
                     voxels::show,
                     figures::trails::draw_trails,

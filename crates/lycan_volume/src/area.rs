@@ -22,7 +22,7 @@ const MIDDLE: i32 = 1 << 15;
 const BITS: u32 = 16;
 
 /// Holds the cubes of 1 m that count as a part of the map.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct Area {
     /// Is the lowest corner in meters.
     pub(crate) low: IVec3,
@@ -79,6 +79,11 @@ impl Area {
             high,
             cubes: cubes.iter().filter(is_inside).copied().collect(),
         })
+    }
+
+    /// Returns the middle of each cube in meters.
+    pub fn places(&self) -> impl Iterator<Item = Vec3> {
+        self.cubes.iter().map(|cube| cube.as_vec3() + 0.5)
     }
 
     /// Returns whether the cube around a place in meters counts.
@@ -179,6 +184,9 @@ mod tests {
         let places = [vec3(0.5, 0.5, 0.5), vec3(-99.5, 40.5, 0.5)];
         let area = find(&places).unwrap();
         assert!(places.into_iter().all(|place| area.contains(place)));
+        let mut middles: Vec<Vec3> = area.places().collect();
+        middles.sort_by(|a, b| b.x.total_cmp(&a.x));
+        assert_eq!(middles, places);
         assert!(find(&[]).is_none());
     }
 

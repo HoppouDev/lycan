@@ -14,7 +14,7 @@ use crate::map::Reading;
 use crate::settings::{Detail, LEAST, Settings, Viewpoint, WeatherChoice};
 use crate::text::about;
 use crate::view::{View, height};
-use crate::workshop::Built;
+use crate::workshop::{Built, Places};
 
 /// Are the lengths that the scale of a map can have in meters.
 pub(crate) const SCALES: [f32; 7] = [200.0, 100.0, 50.0, 20.0, 10.0, 5.0, 2.0];
@@ -100,15 +100,15 @@ pub(super) fn show_legend(
     settings: Res<Settings>,
     pilot: Res<Pilot>,
 ) {
-    let (Some(window), Some(built)) = (front.window(), built) else {
+    let Some(window) = front.window() else {
         return;
     };
     let show = window.global::<Show>();
-    if !settings.has_voxels {
+    let Some(built) = built.filter(|_| settings.has_voxels) else {
         show.set_coldest("".into());
         show.set_hottest("".into());
         return;
-    }
+    };
     let look = match pilot.dimensions.is_flat() {
         true => Look::Flat,
         false => settings.look,
@@ -133,14 +133,14 @@ pub(super) fn show_legend(
 /// Finds a round length that fits, as in the middle of the view.
 pub(super) fn show_scale(
     front: NonSend<Front>,
-    built: Option<Res<Built>>,
+    (places, built): (Option<Res<Places>>, Option<Res<Built>>),
     settings: Res<Settings>,
     camera: Single<(&Camera, &Transform, &PanOrbitCamera, &Rays), With<View>>,
     mut terrain: Terrain,
     mut distance: Local<f32>,
 ) {
     let (camera, transform, controller, rays) = *camera;
-    let (Some(window), Some(built)) = (front.window(), built) else {
+    let (Some(window), Some(_)) = (front.window(), places) else {
         return;
     };
     // Out of someone's eyes, everything is at another distance, and often nothing is in the middle.
@@ -152,8 +152,8 @@ pub(super) fn show_scale(
         return;
     };
     // While voxels are being written, the last distance is good enough.
-    if let Ok(voxels) = built.voxels.try_read() {
-        *distance = middle(&voxels, &mut terrain, transform, controller, rays);
+    if let Some(new) = middle(built.as_deref(), &mut terrain, transform, controller, rays) {
+        *distance = new;
     }
     let height = height(camera, *distance);
     let long = |meters: f32| meters / height * size.y;

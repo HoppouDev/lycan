@@ -1,5 +1,7 @@
 //! Opens recordings, and shows what the workshop made of them.
 
+use std::sync::Arc;
+
 use bevy::prelude::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use lycan_recording::Moment;
@@ -12,8 +14,9 @@ use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::settings::{Settings, Viewpoint};
 use crate::status::Status;
+use crate::voxels;
 use crate::wake::Wake;
-use crate::workshop::{Built, News, Source, Workshop};
+use crate::workshop::{News, Places, Source, Workshop};
 
 /// Says what to do when there is nothing to open.
 pub(crate) const NOTHING: &str =
@@ -26,8 +29,9 @@ pub(crate) struct Open(pub(crate) Source);
 /// Shows nothing any more, because no recording is left.
 pub(crate) fn close(world: &mut World) {
     world.remove_resource::<Workshop>();
-    world.remove_resource::<Built>();
+    world.remove_resource::<Places>();
     world.remove_resource::<Opened>();
+    voxels::clear(world);
     world.insert_resource(Status::Problem(NOTHING.to_owned()));
 }
 
@@ -53,7 +57,8 @@ pub(crate) fn open(
     let text = match source {
         Source::Live => {
             // The game may take long to appear, and the last recording would look like it.
-            commands.remove_resource::<Built>();
+            commands.queue(voxels::clear);
+            commands.remove_resource::<Places>();
             commands.remove_resource::<Opened>();
             for painter in &painters {
                 commands.entity(painter).despawn();
@@ -85,6 +90,7 @@ pub(crate) fn receive(
     mut stir: ResMut<Stir>,
     mut pilot: ResMut<Pilot>,
     mut status: ResMut<Status>,
+    places: Option<Res<Places>>,
     painters: Query<Entity, With<Painter>>,
     mut moves: MessageWriter<Move>,
     mut is_framed: Local<bool>,
@@ -106,7 +112,8 @@ pub(crate) fn receive(
                 settings.time = Moment::BEGIN..Moment::MAX;
                 settings.let_go();
                 *is_framed = false;
-                commands.remove_resource::<Built>();
+                commands.queue(voxels::clear);
+                commands.remove_resource::<Places>();
                 commands.insert_resource(opened);
             }
             News::Grown(opened, ticket) => {
@@ -119,17 +126,22 @@ pub(crate) fn receive(
             }
             News::Waiting(text) => *status = Status::Working(text),
             News::Failed(why) => *status = Status::Problem(why),
-            News::Built(built) => {
+            News::Found(found) => {
+                let is_known = |places: &Res<Places>| Arc::ptr_eq(&places.0, &found.0);
                 if !std::mem::replace(&mut *is_framed, true) {
                     *pilot = pilot.start_over();
                     moves.write(Move::Start);
                 } else if playback.is_live
                     && pilot.shows_everything
                     && settings.viewpoint == Viewpoint::Free
+                    && !places.as_ref().is_some_and(is_known)
                 {
                     // The running game reaches more of the map over time.
                     moves.write(Move::Everything);
                 }
+                commands.insert_resource(found);
+            }
+            News::Built(built) => {
                 stir.0 = true;
                 commands.insert_resource::<Textures>(built.textures.clone());
                 commands.insert_resource(*built);

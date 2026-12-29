@@ -9,6 +9,8 @@ use crate::view::{Dimensions, span};
 
 /// Is as near as the camera goes by itself, in meters.
 pub(super) const NEAREST: f32 = 5.0;
+/// Is how much room everyone needs around the middle of their place, in meters.
+const ROOM: f32 = 1.5;
 /// Is how much of the free space everything takes, so that nothing touches a card.
 const FILLED: f32 = 0.94;
 /// Is from where the camera looks at everything, because most ways are visible from there.
@@ -156,7 +158,12 @@ pub(super) fn everything(
         depth = [depth[0].min(place.z), depth[1].max(place.z)];
     }
     let middle = (out[1] - out[0]) / 2.0;
-    let eye = ((out[0] + out[1]) / 2.0 / slope).max_element();
+    // A plane that leans has to move farther to be as far away from a place.
+    let room = match dimensions {
+        Dimensions::Two => Vec2::ONE,
+        Dimensions::Three => (slope * slope + 1.0).map(f32::sqrt),
+    };
+    let eye = (((out[0] + out[1]) / 2.0 + room * ROOM) / slope).max_element();
     // Turning goes around the middle of everything, and not around its nearest place.
     let center = (depth[0] + depth[1]) / 2.0;
     let distance = match dimensions {
@@ -248,8 +255,9 @@ mod tests {
             let low = seen.into_iter().reduce(Vec2::min).unwrap_or_default();
             let high = seen.into_iter().reduce(Vec2::max).unwrap_or_default();
             let filled = (high - low) / free.size();
+            // Everyone also has some room around them.
             assert!(
-                (filled.max_element() - FILLED).abs() < 0.01,
+                (FILLED - 0.02..FILLED).contains(&filled.max_element()),
                 "{filled} of {room:?}"
             );
             let sides = [low - free.min, free.max - high];

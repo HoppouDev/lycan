@@ -16,7 +16,7 @@ use crate::people::{Chosen, Crowd};
 use crate::playback::Someone;
 use crate::settings::{Settings, Viewpoint};
 use crate::view::{Dimensions, View, deep};
-use crate::workshop::Built;
+use crate::workshop::{Built, Places};
 
 /// Is how much closer the camera comes to a place that was clicked.
 const CLOSER: f32 = 0.4;
@@ -138,7 +138,7 @@ pub(crate) fn plan(
     mut asked: MessageReader<Move>,
     camera: Single<(&Camera, &Transform, &Projection, &PanOrbitCamera, &Rays), With<View>>,
     room: Res<Room>,
-    built: Option<Res<Built>>,
+    (places, built): (Option<Res<Places>>, Option<Res<Built>>),
     mut terrain: Terrain,
     crowd: Res<Crowd>,
     chosen: Res<Chosen>,
@@ -147,7 +147,7 @@ pub(crate) fn plan(
 ) {
     let (camera, transform, projection, controller, rays) = *camera;
     for ask in asked.read() {
-        let (Some(built), Some(size)) = (&built, camera.logical_viewport_size()) else {
+        let (Some(places), Some(size)) = (&places, camera.logical_viewport_size()) else {
             continue;
         };
         // A map can't be turned.
@@ -157,9 +157,8 @@ pub(crate) fn plan(
         let person = crowd.find(chosen.last().unwrap_or(PlayerId::YOU));
         let distance = match (settings.viewpoint, person) {
             (Viewpoint::Follow, Some(person)) => transform.translation.distance(eyes(person)),
-            _ => built.voxels.try_read().map_or(FOLLOW_DISTANCE, |voxels| {
-                middle(&voxels, &mut terrain, transform, controller, rays)
-            }),
+            _ => middle(built.as_deref(), &mut terrain, transform, controller, rays)
+                .unwrap_or(FOLLOW_DISTANCE),
         };
         let now = Pose::new(transform, projection, distance, size.y);
         // Another key press adds to a way that is not finished.
@@ -177,7 +176,7 @@ pub(crate) fn plan(
         }
         let slope = slope(room.0, size);
         pilot.plan(*ask, now, goal, |dimensions| {
-            everything(built.places(), dimensions, slope)
+            everything(places.0.places(), dimensions, slope)
         });
     }
 }
