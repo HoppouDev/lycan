@@ -13,6 +13,7 @@ use thiserror::Error;
 use super::captures::AllCaptures;
 use super::diary::Diary;
 use super::live::{DELAY, Live, Place};
+use super::outfits::Outfits;
 use super::sums::{main_map, online, present};
 use crate::text::{date, readable};
 
@@ -56,6 +57,7 @@ pub(crate) struct Opened {
     pub(crate) present: Vec<(PlayerId, Duration)>,
     /// Knows who was there when.
     pub(crate) diary: Diary,
+    outfits: Outfits,
     /// Has how many people were online in the middle of each part of the time.
     pub(crate) online: Vec<f32>,
     /// Is missing for a recording from the disk.
@@ -80,16 +82,29 @@ impl Opened {
         map: MapId,
     ) -> Result<Self, Error> {
         let last = recording.last().ok_or(Error::Nobody)?.time();
-        Ok(Opened::sum_up(folder, recording, map, last))
+        // Nobody has to miss a whole recording because of clothes.
+        let outfits = Outfits::open(&folder)
+            .inspect_err(|e| warn!("Can't read outfits in {}: {e}", folder.display()))
+            .unwrap_or_default();
+        Ok(Opened {
+            outfits,
+            ..Opened::sum_up(folder, recording, map, last)
+        })
     }
 
     /// Sums up what happened in the running game so far.
-    pub(crate) fn follow(recording: Arc<Recording>, map: MapId, live: Live) -> Result<Self, Error> {
+    pub(crate) fn follow(
+        recording: Arc<Recording>,
+        map: MapId,
+        live: Live,
+        outfits: Outfits,
+    ) -> Result<Self, Error> {
         let last = recording.last().ok_or(Error::Nobody)?.time();
         // In the running game, time goes on when nobody is there.
         let end = last.max(live.time);
         Ok(Opened {
             live: Some(live),
+            outfits,
             ..Opened::sum_up(PathBuf::new(), recording, map, end)
         })
     }
@@ -101,6 +116,7 @@ impl Opened {
         Opened {
             present: present(&recording, map),
             diary: Diary::read(&recording, map),
+            outfits: Outfits::default(),
             online: online(&recording, map, end),
             names: recording.names().iter().map(|name| shown(name)).collect(),
             last: last.map_or(end, |last| last.time().moment(begin)),
@@ -136,6 +152,11 @@ impl Opened {
     /// Returns whether the player was already there when this was summed up.
     pub(crate) fn knows(&self, player: PlayerId) -> bool {
         player.index() < self.names.len()
+    }
+
+    /// Returns what a player wears at a moment, as [`Outfits`] has it.
+    pub(crate) fn outfit(&self, player: PlayerId, moment: Duration) -> Arc<str> {
+        self.outfits.at(player, self.begin + moment)
     }
 
     /// Returns the time of a moment.

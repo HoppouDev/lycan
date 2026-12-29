@@ -72,7 +72,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | `viewer.rs` | Lists the Bevy systems in their order |
 | `opening.rs` | Opens recordings, and shows what the workshop made of them |
 | `voxels.rs` | Orders voxels, and says how the view shows them |
-| `recording/` | Has the opened recording, with sums and a diary of who was there when |
+| `recording/` | Has the opened recording, with sums, outfits and a diary of who was there when |
 | `workshop/` | Reads recordings, follows the running game, and builds voxels in the background |
 | `playback/` | Moves through a recording, and tells where everyone is and was |
 | `people/` | Knows who is there, who is chosen, and what everyone does |

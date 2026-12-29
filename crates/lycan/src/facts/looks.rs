@@ -7,6 +7,7 @@ use mat::{Memory, Ptr64};
 use super::{Facts, Look};
 use crate::error::Result;
 use crate::game::text;
+use crate::objects::Object;
 use crate::players::world;
 use crate::types::game_object::GameObject;
 
@@ -18,17 +19,33 @@ const NEAR: f32 = 20.0;
 /// Reads what everyone wears, and the colors of their bodies.
 pub(super) fn read(look: &Look, facts: &mut Facts) -> Result<()> {
     look.each(|player, mouse| {
-        let controller = look.follow(mouse, "CustomizationController")?;
-        let mut outfit = Vec::new();
-        for part in look.list(&controller, "LogicInstances")? {
-            let part = look.read(part)?;
-            let [name, item] =
-                ["LinkedValueId", "SyncedString"].map(|field| look.text(&part, field));
-            outfit.extend(describe(&name?, &item?, part.get("SyncedColor.r")?));
-        }
-        facts.add(Some(player), Channel::Outfit, [outfit.join(" ").into()]);
+        let outfit = outfit(look, mouse)?;
+        facts.add(Some(player), Channel::Outfit, [outfit.into()]);
         Ok(())
     })
+}
+
+/// Returns what everyone wears with their place in the samples, except for those who can't be read right now.
+pub(crate) fn outfits(look: &Look) -> Vec<(usize, String)> {
+    let mut outfits = Vec::new();
+    // The others are still read when someone fails.
+    let _ = look.each(|player, mouse| {
+        outfits.push((player, outfit(look, mouse)?));
+        Ok(())
+    });
+    outfits
+}
+
+/// Returns what someone wears and the colors of their body, as [`Channel::Outfit`] has it.
+fn outfit(look: &Look, mouse: &Object) -> Result<String> {
+    let controller = look.follow(mouse, "CustomizationController")?;
+    let mut outfit = Vec::new();
+    for part in look.list(&controller, "LogicInstances")? {
+        let part = look.read(part)?;
+        let [name, item] = ["LinkedValueId", "SyncedString"].map(|field| look.text(&part, field));
+        outfit.extend(describe(&name?, &item?, part.get("SyncedColor.r")?));
+    }
+    Ok(outfit.join(" "))
 }
 
 /// Reads who dresses, which others only notice by where somebody stands still.

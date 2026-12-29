@@ -5,7 +5,7 @@ use std::time::Duration;
 use mat::{Memory, Process};
 
 use crate::error::Result;
-use crate::facts::{Facts, Look, Watch};
+use crate::facts::{self, Facts, Look, Watch};
 use crate::game::GAME;
 use crate::objects::Objects;
 use crate::players::{self, Index, Sample};
@@ -112,6 +112,19 @@ impl Session {
     /// Fails when the game can't be read or an update changed its layout.
     pub fn server(&self, samples: &[Sample]) -> Result<Option<Server>> {
         server::read(&self.sbox, &self.objects.map, samples)
+    }
+
+    /// Reads what the players that were read last wear, each with their place in the samples.
+    ///
+    /// The texts are those of [`Channel::Outfit`](lycan_recording::change::Channel::Outfit).
+    /// Whoever can't be read right now is missing.
+    pub fn outfits(&self, samples: &[Sample]) -> Vec<(usize, String)> {
+        facts::outfits(&Look {
+            sbox: &self.sbox,
+            objects: &self.objects,
+            index: &self.index,
+            samples,
+        })
     }
 
     /// Reads what else there is to know about the players that were read last, and about the world.

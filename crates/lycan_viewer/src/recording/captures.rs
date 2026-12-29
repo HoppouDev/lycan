@@ -70,7 +70,7 @@ mod tests {
     use super::*;
     use crate::playback::everyone;
     use crate::recording::live::samples::live;
-    use crate::recording::{Live, Opened};
+    use crate::recording::{Live, Opened, Outfits};
 
     #[test]
     fn people_move_on_between_two_summaries() {
@@ -85,7 +85,7 @@ mod tests {
             time: UnixTime::from_millis(1050),
             ..live(&captures[1..])
         };
-        let opened = Opened::follow(summed, MapId::default(), game).unwrap();
+        let opened = Opened::follow(summed, MapId::default(), game, Outfits::default()).unwrap();
         assert_eq!(opened.captures().len(), 4);
         for (millis, x) in [(25, 0.5), (75, 1.5), (125, 2.5), (150, 3.0)] {
             let place = everyone(&opened, Duration::from_millis(millis))[0].place;

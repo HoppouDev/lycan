@@ -6,10 +6,12 @@ mod events;
 pub(crate) mod live;
 mod offers;
 mod opened;
+mod outfits;
 mod sums;
 
 pub(crate) use self::diary::Behavior;
 pub(crate) use self::live::{Guest, Live, Place};
 pub(crate) use self::offers::{Offer, offers, throw_away};
 pub(crate) use self::opened::{MapChoice, Opened};
+pub(crate) use self::outfits::Outfits;
 pub(crate) use self::sums::{GRAPH, count, main_map};

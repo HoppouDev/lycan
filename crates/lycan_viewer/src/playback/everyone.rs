@@ -90,8 +90,8 @@ mod tests {
     use super::*;
     use crate::playback::samples::{at, open};
     use crate::playback::trails;
-    use crate::recording::Live;
     use crate::recording::live::samples::live;
+    use crate::recording::{Live, Outfits};
 
     #[test]
     fn someone_who_stands_still_is_the_same_at_every_moment() {
@@ -158,7 +158,8 @@ mod tests {
             let time = UnixTime::from_millis(time);
             let live = Live { time, ..live(&[]) };
             let summed = Arc::new(recording(&captures));
-            let opened = Opened::follow(summed, MapId::default(), live).unwrap();
+            let map = MapId::default();
+            let opened = Opened::follow(summed, map, live, Outfits::default()).unwrap();
             // The game was played long ago, so this is the last moment.
             everyone(&opened, opened.edge()).len()
         };

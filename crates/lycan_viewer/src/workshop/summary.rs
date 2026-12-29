@@ -11,7 +11,7 @@ use lycan_recording::{Captures, MapId, Recording, UnixTime};
 
 use super::film::Report;
 use super::{News, REST};
-use crate::recording::{Live, Opened, Place};
+use crate::recording::{Live, Opened, Outfits, Place};
 
 /// Is the least time between two summaries, because each goes through everything that happened.
 const REFRESH: Duration = Duration::from_millis(500);
@@ -29,6 +29,7 @@ pub(super) struct Summary<T> {
     older: Arc<Captures>,
     recent: Arc<Mutex<Captures>>,
     server: Option<Place>,
+    outfits: Outfits,
     /// Is up to when it knows what happened.
     time: UnixTime,
     /// Is false until the first one is shown.
@@ -50,6 +51,7 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
             older: Arc::new(older),
             recent,
             server: None,
+            outfits: Outfits::default(),
             time: UnixTime::default(),
             is_open: false,
             is_stale: false,
@@ -83,6 +85,11 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
         match report {
             Report::Names(names) => self.names = names,
             Report::Server(server) => self.server = server,
+            Report::Outfits(outfits) => {
+                for (player, outfit) in outfits {
+                    self.outfits.add(player, self.time, &outfit);
+                }
+            }
             Report::Gone => {
                 self.time = unix_time();
                 self.is_stale = true;
@@ -113,7 +120,8 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
         let maps = vec![self.map.clone()];
         let recording = Recording::new(self.captures.clone(), self.names.clone(), maps);
         // A new map starts a new film, so there is only one.
-        let opened = Opened::follow(Arc::new(recording), MapId::default(), live);
+        let outfits = self.outfits.clone();
+        let opened = Opened::follow(Arc::new(recording), MapId::default(), live, outfits);
         let ticket = Arc::new(());
         self.unread = Arc::downgrade(&ticket);
         (self.tell)(match opened {
@@ -124,5 +132,41 @@ impl<T: Fn(News) -> ControlFlow<()>> Summary<T> {
             }
             Err(e) => News::Failed(format!("Can't show the game: {e}")),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use bevy::math::Vec3;
+    use lycan_recording::PlayerId;
+    use lycan_recording::samples::captures;
+
+    use super::*;
+
+    #[test]
+    fn a_summary_knows_who_wore_what_when() {
+        let (sender, news) = mpsc::channel();
+        let tell = move |new| match sender.send(new) {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(_) => ControlFlow::Break(()),
+        };
+        let map = "pond".to_owned();
+        let mut summary = Summary::new(tell, map, Captures::default(), Arc::default());
+        for (time, outfit) in [(1000, "top=sleeve"), (3000, "top=dress")] {
+            let capture = captures(&[(time, 0, &[(0, Vec3::ZERO)])]);
+            summary.add(Report::Capture(capture));
+            let outfits = vec![(PlayerId::YOU, outfit.to_owned())];
+            summary.add(Report::Outfits(outfits));
+        }
+        assert!(summary.show().is_continue());
+        let Ok(News::Opened(opened)) = news.recv() else {
+            panic!("the first summary should open the game");
+        };
+        for (moment, outfit) in [(0, "top=sleeve"), (1999, "top=sleeve"), (2000, "top=dress")] {
+            let worn = opened.outfit(PlayerId::YOU, Duration::from_millis(moment));
+            assert_eq!(*worn, *outfit, "at {moment}");
+        }
     }
 }

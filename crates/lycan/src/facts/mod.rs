@@ -17,6 +17,7 @@ use lycan_recording::change::Channel;
 use mat::{Addr, Memory, Process, Ptr64};
 
 use self::calls::Calls;
+pub(crate) use self::looks::outfits;
 use self::talk::Talk;
 pub(crate) use self::things::Thing;
 use crate::error::{Error, Result};
@@ -379,6 +380,7 @@ mod tests {
                 assert!(facts.broken.is_empty(), "{:?}", facts.broken);
                 found.extend(facts.list.iter().map(|fact| fact.channel));
                 things.extend(facts.things.into_iter().map(|thing| thing.name));
+                assert!(!session.outfits(&samples).is_empty());
             }
             sleep(INTERVAL);
         }

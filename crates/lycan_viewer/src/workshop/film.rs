@@ -12,8 +12,8 @@ use lycan::ids::Ids;
 use lycan::players::Sample;
 use lycan::server::Server;
 use lycan::session::Session;
-use lycan_recording::Captures;
 use lycan_recording::steps::GAP;
+use lycan_recording::{Captures, PlayerId};
 
 use super::News;
 use super::older::read_older;
@@ -22,14 +22,16 @@ use crate::recording::{Guest, Place};
 
 /// Is for how long all captures are kept, until a summary has them.
 const RECENT: Duration = Duration::from_secs(10);
-/// Is the time between two looks at the server.
-const SERVER: Duration = Duration::from_secs(1);
+/// Is the time between two looks at what rarely changes, which are the server and what people wear.
+const RARELY: Duration = Duration::from_secs(1);
 
 /// Tells the thread that sums up what happened.
 pub(super) enum Report {
     /// Has everyone's name, because someone is new.
     Names(Vec<String>),
     Server(Option<Place>),
+    /// Has what everyone wears since the last capture.
+    Outfits(Vec<(PlayerId, String)>),
     Capture(Captures),
     /// Tells that nobody is there any more.
     Gone,
@@ -43,7 +45,7 @@ pub(super) struct Film {
     reports: Sender<Report>,
     /// Counts the names that were reported.
     named: usize,
-    /// Is when the server was last read.
+    /// Is when that was last read which rarely changes.
     asked: Option<Instant>,
     /// Is when people were last seen, or missing once it was reported that they are gone.
     seen: Option<Instant>,
@@ -112,32 +114,35 @@ impl Film {
             self.report(Report::Names(self.ids.names().to_vec()))?;
         }
         self.report(Report::Capture(captures))?;
-        if self.asked.is_none_or(|asked| asked.elapsed() >= SERVER) {
+        if self.asked.is_none_or(|asked| asked.elapsed() >= RARELY) {
             self.asked = Some(Instant::now());
+            let ids = self.ids.players(samples).unwrap_or_default();
             // Everything else works without the server.
             let server = session.server(samples).ok().flatten();
-            let server = server.map(|server| self.place(&server, samples));
+            let server = server.map(|server| place(&server, &ids));
             self.report(Report::Server(server))?;
+            let outfits = session.outfits(samples).into_iter();
+            let outfits = outfits.filter_map(|(player, outfit)| Some((*ids.get(player)?, outfit)));
+            self.report(Report::Outfits(outfits.collect()))?;
         }
         ControlFlow::Continue(())
     }
+}
 
-    /// Returns what the server knows, with the ids of players.
-    fn place(&mut self, server: &Server, samples: &[Sample]) -> Place {
-        let ids = self.ids.players(samples).unwrap_or_default();
-        let guests = server.connections.iter().filter_map(|connection| {
-            let player = *ids.get(connection.player?)?;
-            let guest = Guest {
-                ping: connection.ping,
-                joined: connection.joined,
-            };
-            Some((player, guest))
-        });
-        Place {
-            guests: guests.collect(),
-            name: server.name.clone(),
-            most_people: server.max_players,
-            people: server.connections.len(),
-        }
+/// Returns what the server knows, where the players in the samples have these ids.
+fn place(server: &Server, ids: &[PlayerId]) -> Place {
+    let guests = server.connections.iter().filter_map(|connection| {
+        let player = *ids.get(connection.player?)?;
+        let guest = Guest {
+            ping: connection.ping,
+            joined: connection.joined,
+        };
+        Some((player, guest))
+    });
+    Place {
+        guests: guests.collect(),
+        name: server.name.clone(),
+        most_people: server.max_players,
+        people: server.connections.len(),
     }
 }
