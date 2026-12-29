@@ -139,7 +139,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
             let path = diagnostic.path().as_str();
             path.contains("main_opaque_pass_3d") && path.ends_with("vertex_shader_invocations")
         });
-        // The camera for people has the same path, so only the average tells something.
+        // The camera of the view has the same path, so only the average tells something.
         let frames = corners.flat_map(|corners| corners.measurements());
         let frames = frames.filter(|frame| frame.time > start);
         let frames: Vec<f64> = frames.map(|frame| frame.value).collect();

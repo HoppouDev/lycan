@@ -144,15 +144,28 @@ fn open_with_someone_at(place: Vec3) -> Stage {
     stage
 }
 
+/// Returns whether the last frame still needs more of the voxels.
+fn are_voxels_missing(world: &mut World) -> bool {
+    let mut view = world.query_filtered::<&Rest, With<View>>();
+    view.single(world).unwrap().clone().start_over() > STILL
+}
+
 /// Takes a picture of the view once nothing changes in it any more.
 fn take_last_picture(stage: &mut Stage) -> Image {
     // Changes only reach the view after some updates.
     for _ in 0..5 {
         stage.update();
     }
-    // A map never rests, but its voxels do.
     if stage.world().resource::<Land>().is_there() {
-        draw(stage, 2 * STILL + 60);
+        draw(stage, 5);
+        // A map never rests, but its voxels do, and they start over whenever a shader comes late.
+        let start = Instant::now();
+        while are_voxels_missing(stage.world()) {
+            assert!(start.elapsed() < PATIENCE, "the voxels are never finished");
+            draw(stage, 1);
+        }
+        // From there, the same number of frames always looks the same.
+        draw(stage, 2 * STILL);
         return take_picture(stage);
     }
     run_until(stage, |world| !is_drawing(world));
