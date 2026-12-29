@@ -1,15 +1,14 @@
 //! Shows how voxels look, and explains them on the lower edge of the view.
 
-use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;
 use lycan_render::colors::heat_at_night;
-use lycan_render::{Land, Look, Rays, Terrain};
+use lycan_render::{Land, Look};
 use lycan_volume::{FARTHEST, density};
 use lycan_window::Show;
 use slint::{Color, ComponentHandle};
 
 use super::{Front, model};
-use crate::camera::{Pilot, middle};
+use crate::camera::{Middle, Pilot};
 use crate::map::Reading;
 use crate::settings::{Detail, LEAST, Settings, Viewpoint, WeatherChoice};
 use crate::text::about;
@@ -133,13 +132,11 @@ pub(super) fn show_legend(
 /// Finds a round length that fits, as in the middle of the view.
 pub(super) fn show_scale(
     front: NonSend<Front>,
-    (places, built): (Option<Res<Places>>, Option<Res<Built>>),
+    places: Option<Res<Places>>,
     settings: Res<Settings>,
-    camera: Single<(&Camera, &Transform, &PanOrbitCamera, &Rays), With<View>>,
-    mut terrain: Terrain,
-    mut distance: Local<f32>,
+    camera: Single<&Camera, With<View>>,
+    middle: Res<Middle>,
 ) {
-    let (camera, transform, controller, rays) = *camera;
     let (Some(window), Some(_)) = (front.window(), places) else {
         return;
     };
@@ -151,11 +148,7 @@ pub(super) fn show_scale(
     let Some(size) = camera.logical_viewport_size() else {
         return;
     };
-    // While voxels are being written, the last distance is good enough.
-    if let Some(new) = middle(built.as_deref(), &mut terrain, transform, controller, rays) {
-        *distance = new;
-    }
-    let height = height(camera, *distance);
+    let height = height(&camera, middle.0);
     let long = |meters: f32| meters / height * size.y;
     let (shortest, longest) = (SCALE.0, SCALE.1 * size.x);
     let meters = SCALES

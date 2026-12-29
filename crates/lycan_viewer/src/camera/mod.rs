@@ -13,7 +13,7 @@ mod room;
 pub(crate) use self::create::{camera, create};
 pub(crate) use self::flight::{Drive, Flight, drive};
 pub(crate) use self::follow::{EYES, FOLLOW_DISTANCE, Followed, follow};
-pub(crate) use self::hit::middle;
+pub(crate) use self::hit::{Middle, measure};
 pub(crate) use self::mouse::{Click, SLIP, Touch, steer};
 pub(crate) use self::pilot::{Move, Pilot, glide, plan};
 pub(crate) use self::pose::SIDE;

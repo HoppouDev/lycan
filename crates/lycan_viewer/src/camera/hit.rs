@@ -1,11 +1,18 @@
 //! Finds what the camera looks at.
 
 use bevy::camera_controller::pan_orbit_camera::prelude::*;
+use bevy::ecs::change_detection::Tick;
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use lycan_render::{Rays, Terrain};
+use lycan_render::{Backdrop, Rays, Terrain};
 
+use crate::settings::{Settings, Viewpoint};
+use crate::view::View;
 use crate::workshop::Built;
+
+/// Is how far away the middle of the view is in meters.
+#[derive(Debug, Default, Resource)]
+pub(crate) struct Middle(pub(crate) f32);
 
 /// Returns the smaller distance of two things that a ray may have hit.
 fn nearest(one: Option<f32>, other: Option<f32>) -> Option<f32> {
@@ -13,7 +20,7 @@ fn nearest(one: Option<f32>, other: Option<f32>) -> Option<f32> {
 }
 
 /// Returns how far away the middle of the view is, or nothing while voxels are being written.
-pub(crate) fn middle(
+pub(super) fn middle(
     built: Option<&Built>,
     terrain: &mut Terrain,
     transform: &Transform,
@@ -28,6 +35,33 @@ pub(crate) fn middle(
     let hit = nearest(voxels, terrain.hit(Ray3d::new(eye, forward)));
     // Without anything there, it is as far away as what the camera turns around.
     Some(hit.unwrap_or(controller.last_anchor_depth().abs() as f32))
+}
+
+/// Keeps [`Middle`] up to date, except while the view is out of someone's eyes.
+pub(crate) fn measure(
+    camera: Single<(&Transform, &PanOrbitCamera, &Rays, &Backdrop), With<View>>,
+    built: Option<Res<Built>>,
+    settings: Res<Settings>,
+    mut terrain: Terrain,
+    mut distance: ResMut<Middle>,
+    mut last: Local<Option<(Transform, f64, f32, u32, Option<Tick>)>>,
+) {
+    let (transform, controller, rays, backdrop) = *camera;
+    let seen = Some((
+        *transform,
+        controller.last_anchor_depth(),
+        rays.least,
+        backdrop.version(),
+        built.as_ref().map(DetectChanges::last_changed),
+    ));
+    // This looks through the whole map, which takes too long for every frame.
+    if settings.viewpoint == Viewpoint::Eyes || *last == seen {
+        return;
+    }
+    // While voxels are being written, the last distance is good enough.
+    if let Some(new) = middle(built.as_deref(), &mut terrain, transform, controller, rays) {
+        (distance.0, *last) = (new, seen);
+    }
 }
 
 /// Returns the point under the mouse as the camera sees it.

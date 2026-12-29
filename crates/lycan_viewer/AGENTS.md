@@ -26,6 +26,7 @@ X11 can't lock it, so there the places have to do.
 In 2D, `Pilot::dimensions` keeps the camera straight above with north up, and it has no perspective.
 There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
 The mouse and the scale take the nearer of voxels and `Terrain::hit`.
+That looks through the whole map, so `camera::measure` only does it for the scale after the camera, the map or the voxels changed.
 
 ### Recordings
 

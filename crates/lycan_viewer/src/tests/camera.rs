@@ -4,12 +4,14 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use lycan_recording::PlayerId;
+use lycan_render::Land;
 
-use super::{is_at_rest, open_with_someone_at, run_until};
-use crate::camera::{Drive, EYES, Touch};
+use super::{draw, is_at_rest, open_with_someone_at, put_camera, run_until};
+use crate::camera::{Drive, EYES, Middle, Touch};
 use crate::people::{Chosen, Selection};
 use crate::playback::Playback;
 use crate::settings::{Settings, Viewpoint};
+use crate::stage::Stage;
 use crate::status::Status;
 use crate::view::View;
 
@@ -38,6 +40,33 @@ fn the_mouse_looks_around_on_the_spot_and_the_wheel_only_changes_the_speed() {
     // Nothing may move the camera on, or the view would never rest.
     run_until(&mut stage, is_at_rest);
     assert_eq!(*view.single(stage.world()).unwrap(), after);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_middle_is_only_measured_again_after_something_changed() {
+    let mut stage = open_with_someone_at(Vec3::ZERO);
+    let above = |height| Transform::from_xyz(0.0, height, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    let measure = |stage: &mut Stage| {
+        draw(stage, 60);
+        let middle = stage.world().resource_ref::<Middle>();
+        (middle.0, middle.last_changed())
+    };
+    put_camera(stage.world(), above(10.0));
+    let (person, then) = measure(&mut stage);
+    assert!((7.0..10.0).contains(&person), "{person} is no person");
+    assert_eq!(measure(&mut stage), (person, then), "nothing changed");
+
+    stage.world().resource_mut::<Settings>().has_voxels = false;
+    let (nothing, _) = measure(&mut stage);
+    assert!((person - nothing).abs() > 0.5, "the voxels are still there");
+    let ball = (Vec3::ZERO, Vec3::splat(8.0), false);
+    stage.world().insert_resource(Land::of(&[ball]));
+    let (map, _) = measure(&mut stage);
+    assert!((map - 6.0).abs() < 0.1, "the map is {map} away");
+    put_camera(stage.world(), above(20.0));
+    let (higher, _) = measure(&mut stage);
+    assert!((higher - 16.0).abs() < 0.1, "the map is {higher} away");
 }
 
 #[test]

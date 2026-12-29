@@ -10,7 +10,7 @@ use lycan_recording::folder;
 use lycan_recording::format::RECORDINGS;
 use lycan_render::{MapSystems, RenderPlugin};
 
-use crate::camera::{self, Click, Drive, Flight, Motion, Move, Pilot, Room, Stir, Touch};
+use crate::camera::{self, Click, Drive, Flight, Middle, Motion, Move, Pilot, Room, Stir, Touch};
 use crate::clock;
 use crate::figures;
 use crate::map::ReadingPlugin;
@@ -58,6 +58,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Stir>()
         .init_resource::<Motion>()
         .init_resource::<Room>()
+        .init_resource::<Middle>()
         .init_resource::<Saved>()
         .add_message::<Open>()
         .add_message::<TakePicture>()
@@ -121,7 +122,8 @@ impl Plugin for ViewerPlugin {
                     .after(TransformSystems::Propagate)
                     .after(MapSystems::Aim)
                     .before(MapSystems::Rest),
-            );
+            )
+            .add_systems(Last, camera::measure);
         match &self.source {
             Some(source) => {
                 app.world_mut().write_message(Open(source.clone()));

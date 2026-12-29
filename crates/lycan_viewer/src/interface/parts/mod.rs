@@ -61,7 +61,8 @@ pub(crate) fn add(app: &mut App, window: &MainWindow) {
                 voxels::show_scale,
                 marks::place,
             )
-                .chain(),
+                .chain()
+                .after(crate::camera::measure),
         );
 }
 
