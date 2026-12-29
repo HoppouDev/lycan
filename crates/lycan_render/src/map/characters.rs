@@ -153,6 +153,17 @@ impl Cast {
     pub fn show(&mut self, costumes: Box<Costumes>) {
         self.next = Some(costumes);
     }
+
+    /// Forgets the wardrobe, so that nobody has a body until there is another one.
+    pub fn clear(&mut self) {
+        *self = Cast::default();
+    }
+
+    /// Returns whether characters have bodies.
+    pub fn is_ready(&self) -> bool {
+        let pieces = self.shared.as_ref().map(|shared| &shared.wardrobe.pieces);
+        pieces.is_some_and(|pieces| !pieces.is_empty())
+    }
 }
 
 impl Shared {
@@ -326,10 +337,16 @@ pub(super) fn dress(
     if let Some(costumes) = next {
         cast.shared = Some(Shared::new(*costumes, &mut stock, &mut binds));
     }
-    let Some(shared) = &cast.shared else {
-        return;
-    };
-    let Some(body) = shared.wardrobe.pieces.first() else {
+    let shared = cast.shared.as_ref();
+    let Some((shared, body)) =
+        shared.and_then(|shared| Some((shared, shared.wardrobe.pieces.first()?)))
+    else {
+        for (entity, _, rig) in &characters {
+            if let Some(rig) = rig {
+                commands.entity(rig.root).despawn();
+                commands.entity(entity).remove::<(Rig, Moves)>();
+            }
+        }
         return;
     };
     let mut is_dressed = false;
@@ -450,6 +467,25 @@ mod tests {
         // Clothes hang on the bones of the body.
         assert_eq!(world.get::<ChildOf>(cuff).unwrap().0, arm);
         assert!(world.get::<Swings>(cuff).is_some());
+    }
+
+    #[test]
+    fn nobody_has_a_body_without_a_wardrobe() {
+        let mut app = program();
+        let character = app.world_mut().spawn(Character::default()).id();
+        for _ in 0..2 {
+            let mut cast = app.world_mut().resource_mut::<Cast>();
+            cast.show(Box::new(Costumes::sample()));
+            app.update();
+            assert!(app.world().resource::<Cast>().is_ready());
+            assert!(named(&mut app, "arm").is_some());
+
+            app.world_mut().resource_mut::<Cast>().clear();
+            app.update();
+            assert!(!app.world().resource::<Cast>().is_ready());
+            assert_eq!(named(&mut app, "arm"), None);
+            assert!(!app.world().entity(character).contains::<Rig>());
+        }
     }
 
     #[test]

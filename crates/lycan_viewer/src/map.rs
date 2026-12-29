@@ -80,7 +80,7 @@ impl Reading {
 fn open(
     mut commands: Commands,
     mut reading: ResMut<Reading>,
-    mut land: ResMut<Land>,
+    (mut land, mut cast, mut fitting): (ResMut<Land>, ResMut<Cast>, ResMut<Fitting>),
     opened: Option<Res<Opened>>,
     wake: Option<Res<Wake>>,
 ) {
@@ -92,6 +92,9 @@ fn open(
         return;
     }
     land.clear(&mut commands);
+    // Another map has characters of its own, also when the last ones are still read.
+    cast.clear();
+    *fitting = Fitting::default();
     let (sender, news) = mpsc::channel();
     *reading = Reading {
         name: name.to_owned(),

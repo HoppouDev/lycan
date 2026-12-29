@@ -1,4 +1,4 @@
-//! Shows people as figures.
+//! Shows people as characters, or as capsules while there are none.
 
 pub(crate) mod trails;
 pub(crate) mod watch;
@@ -10,6 +10,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_recording::{METERS, PlayerId};
 use lycan_render::colors::color;
+use lycan_render::{Cast, Character};
 
 use crate::camera::{Followed, Stir};
 use crate::people::{BLUE, CORAL, Chosen, Crowd, WHITE};
@@ -26,7 +27,7 @@ pub(crate) const RADIUS: f32 = 0.3;
 #[derive(Component, Debug)]
 pub(crate) struct Figure(pub(crate) PlayerId);
 
-/// Has the shape and the colors of figures.
+/// Has the shape and the colors of capsules.
 #[derive(Debug, Resource)]
 pub(crate) struct Shapes {
     mesh: Handle<Mesh>,
@@ -43,20 +44,28 @@ impl Shapes {
             _ => &self.others,
         }
     }
+
+    /// Returns what shows a player without a character.
+    fn capsule(&self, player: PlayerId, chosen: &Chosen) -> impl Bundle {
+        let material = self.material(player, chosen).clone();
+        (Mesh3d(self.mesh.clone()), MeshMaterial3d(material))
+    }
 }
 
-/// Creates the shape of figures.
+/// Creates the shape of capsules.
 pub(crate) fn prepare(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let mut body = Capsule3d::new(RADIUS, HEIGHT - 2.0 * RADIUS).mesh().build();
-    // A visor shows where someone looks. The figure stands on the ground and faces -z.
+    // A visor shows where someone looks.
     let visor = Cuboid::new(1.3 * RADIUS, 0.12, 0.3).mesh().build();
     let place = Transform::from_xyz(0.0, HEIGHT / 2.0 - RADIUS, -RADIUS);
     let _ = body.merge(&visor.transformed_by(place));
     body.translate_by(Vec3::Y * HEIGHT / 2.0);
+    // Like a character, it stands on the ground and faces +x.
+    body.rotate_by(Quat::from_rotation_y(-FRAC_PI_2));
     let mut material = |rgb| {
         let color = color(rgb);
         materials.add(StandardMaterial {
@@ -75,58 +84,65 @@ pub(crate) fn prepare(
     });
 }
 
-/// Moves the figures to where everyone is.
+/// Moves the figures to where everyone is, and dresses them.
 pub(crate) fn move_figures(
     mut commands: Commands,
     crowd: Res<Crowd>,
     chosen: Res<Chosen>,
     shapes: Res<Shapes>,
-    mut figures: Query<(
-        Entity,
-        &Figure,
-        &mut Transform,
-        &mut MeshMaterial3d<StandardMaterial>,
-    )>,
+    (cast, mut had_bodies): (Res<Cast>, Local<bool>),
+    mut figures: Query<(Entity, &Figure, &mut Transform, &mut Character)>,
     mut stir: ResMut<Stir>,
 ) {
-    if !crowd.is_changed() && !chosen.is_changed() {
+    let has_bodies = cast.is_ready();
+    let is_other = std::mem::replace(&mut *had_bodies, has_bodies) != has_bodies;
+    if !crowd.is_changed() && !chosen.is_changed() && !is_other {
         return;
     }
-    stir.0 |= chosen.is_changed();
-    let mut missing: HashMap<PlayerId, &Someone> = crowd
-        .people()
-        .iter()
-        .map(|someone| (someone.player, someone))
+    let is_colored = chosen.is_changed() || is_other;
+    stir.0 |= is_colored;
+    let mut missing: HashMap<PlayerId, (&Someone, &str)> = crowd
+        .dressed()
+        .map(|(someone, outfit)| (someone.player, (someone, outfit)))
         .collect();
-    for (entity, figure, mut transform, mut material) in &mut figures {
-        match missing.remove(&figure.0) {
-            Some(someone) => {
-                *transform = stand(someone);
-                let color = shapes.material(figure.0, &chosen);
-                if material.0 != *color {
-                    material.0 = color.clone();
-                }
-            }
-            None => commands.entity(entity).despawn(),
+    for (entity, figure, mut transform, mut character) in &mut figures {
+        let Some((someone, outfit)) = missing.remove(&figure.0) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        *transform = stand(someone);
+        // A change would dress them again.
+        if character.outfit != outfit {
+            outfit.clone_into(&mut character.outfit);
+        }
+        if is_colored {
+            let mut figure = commands.entity(entity);
+            match has_bodies {
+                true => figure.remove::<(Mesh3d, MeshMaterial3d<StandardMaterial>)>(),
+                false => figure.insert(shapes.capsule(someone.player, &chosen)),
+            };
         }
     }
-    for someone in missing.into_values() {
-        commands.spawn((
+    for (someone, outfit) in missing.into_values() {
+        let outfit = outfit.to_owned();
+        let mut figure = commands.spawn((
             Figure(someone.player),
-            Mesh3d(shapes.mesh.clone()),
-            MeshMaterial3d(shapes.material(someone.player, &chosen).clone()),
+            Character { outfit },
             stand(someone),
             RenderLayers::layer(VIEW_LAYER),
             // Bevy doesn't know that the middle of the view is not in the middle of the picture.
             NoFrustumCulling,
         ));
+        if !has_bodies {
+            figure.insert(shapes.capsule(someone.player, &chosen));
+        }
     }
 }
 
 /// Returns where the figure of someone stands.
 fn stand(someone: &Someone) -> Transform {
-    // A figure faces -z, while a yaw of 0 is along +x.
-    let turn = Quat::from_rotation_y(someone.yaw - FRAC_PI_2);
+    // A figure faces +x, and so does a yaw of 0.
+    let turn = Quat::from_rotation_y(someone.yaw);
     Transform::from_translation(someone.place).with_rotation(turn)
 }
 

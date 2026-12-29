@@ -24,6 +24,13 @@ impl Crowd {
         &self.people
     }
 
+    /// Returns everyone with what they wear.
+    pub(crate) fn dressed(&self) -> impl Iterator<Item = (&Someone, &str)> {
+        self.people
+            .iter()
+            .zip(self.outfits.iter().map(|outfit| &**outfit))
+    }
+
     /// Returns the way that each of them took.
     pub(crate) fn trails(&self) -> &[Vec<Vec3>] {
         &self.trails

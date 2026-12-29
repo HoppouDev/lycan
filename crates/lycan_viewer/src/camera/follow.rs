@@ -14,8 +14,8 @@ use crate::playback::Someone;
 use crate::settings::{Settings, Viewpoint};
 use crate::view::{Dimensions, View};
 
-/// Is how high the eyes of a player are in meters.
-pub(crate) const EYES: f32 = 52.0 * METERS;
+/// Is how high the eyes of a character are in meters.
+pub(crate) const EYES: f32 = 42.0 * METERS;
 /// Is how near the camera comes to someone it starts to follow, in meters.
 pub(crate) const FOLLOW_DISTANCE: f32 = 14.0;
 

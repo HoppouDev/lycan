@@ -140,8 +140,8 @@ Nothing uses them yet, and they depend on no physics engine.
 - Never change materials to move something, because Bevy then prepares all of their copies again.
 - Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
 - Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
-- Never move anything on the map that throws a shadow, because the shadows are kept, unless it is a character.
-  Only the bones of characters may move, because `characters::notice` has everything drawn again.
+- Never move anything on the map that throws a shadow, because the shadows are kept.
+  Only characters may move, because `characters::notice` has their shadows drawn again.
 - Give each new pass a span, or its time is missing in the benchmark.
 
 The tests that need a graphics card and the benchmark are in [lycan_viewer](../lycan_viewer/AGENTS.md).

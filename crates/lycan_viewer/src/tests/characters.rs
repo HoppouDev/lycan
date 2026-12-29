@@ -1,5 +1,6 @@
 //! Checks that skin, faces and clothes look like in the game.
 
+use std::time::Duration;
 use std::{env, fs};
 
 use bevy::asset::RenderAssetUsages;
@@ -8,15 +9,23 @@ use bevy::pbr::{ShadowView, ViewLightEntities};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use lycan_map::Light;
-use lycan_render::{Backdrop, Cast, Character, Costumes, Land};
+use lycan_recording::{MapId, PlayerId, UnixTime};
+use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
 
 use super::{
     color_at, difference, open_with_someone_at, put_camera, run_until, take_last_picture,
     take_picture,
 };
 use crate::camera::Motion;
+use crate::figures::Figure;
+use crate::people::Chosen;
 use crate::picture::TakePicture;
-use crate::settings::{PictureSize, Settings};
+use crate::playback::Playback;
+use crate::recording::Opened;
+use crate::recording::Outfits;
+use crate::recording::live::samples::live;
+use crate::settings::{PictureSize, Settings, Viewpoint};
+use crate::stage::Stage;
 use crate::status::Status;
 use crate::view::View;
 
@@ -197,9 +206,11 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
     check(&shoot(&|_| {}, eye, &at_east), true, true);
     let turn = |world: &mut World| {
         let mut bones = world.query::<(&Name, &mut Transform)>();
-        let mut bones = bones.iter_mut(world);
-        let (_, mut arm) = bones.find(|(name, _)| &***name == "arm").unwrap();
-        arm.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        // The people of the recording are characters too.
+        let arms = (bones.iter_mut(world)).filter(|(name, _)| &***name == "arm");
+        for (_, mut arm) in arms {
+            arm.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        }
     };
     check(&shoot(&turn, eye, &at_north), true, true);
     check(&shoot(&|_| {}, eye, &at_east), false, false);
@@ -349,4 +360,54 @@ fn only_the_shadows_of_people_are_drawn_again_when_they_walk() {
     let pixel = pixel.unwrap().as_uvec2();
     let rest = difference(color_at(&left, pixel), color_at(&empty, pixel));
     assert!(rest < 0.02, "{rest} of the shadow stays");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn people_are_characters_once_there_is_a_wardrobe() {
+    let place = vec3(3.0, 1.0, -2.0);
+    let mut stage = open_with_someone_at(place);
+    let you = |stage: &mut Stage| {
+        // Commands of one frame only show in the next one.
+        for _ in 0..3 {
+            stage.update();
+        }
+        let world = stage.world();
+        let mut figures = world.query::<(&Figure, &Character, Has<Mesh3d>, Has<Rig>)>();
+        let mut figures = figures.iter(world);
+        let (_, character, is_capsule, has_body) = figures
+            .find(|(figure, ..)| figure.0 == PlayerId::YOU)
+            .unwrap();
+        (character.outfit.clone(), is_capsule, has_body)
+    };
+    stage.world().resource_mut::<Playback>().moment = Duration::from_secs(5);
+    assert_eq!(you(&mut stage), (String::new(), true, false));
+    let costumes = Box::new(Costumes::sample());
+    stage.world().resource_mut::<Cast>().show(costumes);
+    assert_eq!(you(&mut stage), (String::new(), false, true));
+
+    let mut outfits = Outfits::default();
+    outfits.add(PlayerId::YOU, UnixTime::from_millis(0), "top=sleeve");
+    let recording = lycan_recording::samples::recording(&[(0, 0, &[(0, place)])]);
+    let opened = Opened::follow(recording.into(), MapId::default(), live(&[]), outfits);
+    stage.world().insert_resource(opened.unwrap());
+    stage.world().resource_mut::<Playback>().moment = Duration::ZERO;
+    assert_eq!(you(&mut stage), ("top=sleeve".to_owned(), false, true));
+
+    // Their own body would be all around the eyes that one looks out of.
+    let is_seen = |stage: &mut Stage| {
+        for _ in 0..3 {
+            stage.update();
+        }
+        let world = stage.world();
+        let mut parts = world.query_filtered::<&InheritedVisibility, With<Rig>>();
+        parts.iter(world).any(|part| part.get())
+    };
+    assert!(is_seen(&mut stage));
+    stage.world().resource_mut::<Chosen>().pick(PlayerId::YOU);
+    stage.world().resource_mut::<Settings>().viewpoint = Viewpoint::Eyes;
+    assert!(!is_seen(&mut stage), "one sees oneself");
+    stage.world().resource_mut::<Settings>().viewpoint = Viewpoint::Free;
+    stage.world().resource_mut::<Cast>().clear();
+    assert_eq!(you(&mut stage), ("top=sleeve".to_owned(), true, false));
 }

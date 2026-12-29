@@ -47,7 +47,8 @@ While voxels grow, as in the running game, they are not averaged, because their 
 
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
 Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
-Nothing spawns characters yet, because people are still capsules.
+Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, and keeps the pose in which characters were modeled.
+They are capsules while there is no wardrobe, such as in other games.
 While the window has the focus or the weather changes, `Rest::is_live` lets the map go on.
 When that ends, the map is drawn once more without the shadows of people.
 `clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
@@ -77,7 +78,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 | `workshop/` | Reads recordings, follows the running game, and builds voxels in the background |
 | `playback/` | Moves through a recording, and tells where everyone is and was |
 | `people/` | Knows who is there, who is chosen, and what everyone does |
-| `figures/` | Draws people and their trails |
+| `figures/` | Shows people as characters or capsules, and their trails |
 | `view.rs`, `wake.rs` | Have what the camera and all that it shows share, and let threads wake up the program |
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
