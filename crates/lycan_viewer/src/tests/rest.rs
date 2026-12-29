@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::RenderApp;
 use lycan_map::Air;
 use lycan_recording::samples::recording;
-use lycan_render::{CurrentWeather, Land, MapView, Rest, STILL};
+use lycan_render::{CastView, CurrentWeather, Land, MapView, Rest, STILL};
 
 use super::{
     PATIENCE, VIEW, color_at, difference, is_drawing, light, open, open_walk, open_with_someone_at,
@@ -119,7 +119,7 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     stage.world().insert_resource(Land::of(&shapes));
     let is_map_drawn = |stage: &mut Stage| {
         let world = stage.world();
-        let mut maps = world.query_filtered::<&Camera, With<MapView>>();
+        let mut maps = world.query_filtered::<&Camera, (With<MapView>, Without<CastView>)>();
         maps.single(world).unwrap().is_active
     };
     stage.update();

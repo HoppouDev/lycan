@@ -12,8 +12,6 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::render_resource::{BlendComponent, BlendFactor, BlendOperation, BlendState};
 
-use super::MAP_LAYER;
-
 /// Is a space that has everything in inches, because only the shader knows where sprites are.
 const EVERYWHERE: Aabb = Aabb {
     center: Vec3A::ZERO,
@@ -46,13 +44,13 @@ fn squares(count: u32) -> Mesh {
     .with_inserted_indices(Indices::U32(indices.collect()))
 }
 
-/// Returns what all sprites have, besides their squares and their material.
-fn sprites(root: Entity) -> impl Bundle {
+/// Returns what sprites on these layers have, besides their squares and their material.
+fn sprites(root: Entity, layers: &[usize]) -> impl Bundle {
     (
         EVERYWHERE,
         NoFrustumCulling,
         NotShadowCaster,
-        RenderLayers::layer(MAP_LAYER),
+        RenderLayers::from_layers(layers),
         ChildOf(root),
     )
 }

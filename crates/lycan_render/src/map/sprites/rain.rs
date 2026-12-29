@@ -10,11 +10,11 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 
 use super::{COVERING, sprites, squares};
-use crate::map::CurrentWeather;
 use crate::map::haze::HAZE;
 use crate::map::heights::Heights;
 use crate::map::land::Land;
 use crate::map::materials::blend;
+use crate::map::{CAST_LAYER, CurrentWeather, MAP_LAYER};
 
 /// Is how many drops there can be at once.
 const DROPS: u32 = 24_000;
@@ -115,7 +115,8 @@ pub(in crate::map) fn rain(
         Mesh3d(meshes.add(squares(count * PARTS))),
         MeshMaterial3d(falls.add(fall)),
         Visibility::Hidden,
-        sprites(root),
+        // Drops also fall in front of characters.
+        sprites(root, &[MAP_LAYER, CAST_LAYER]),
     )
 }
 

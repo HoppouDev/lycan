@@ -11,9 +11,9 @@ use bevy::render::render_resource::{
     Extent3d, ShaderType, TextureDimension, TextureFormat, TextureUsages,
 };
 
-use super::camera::{Backdrop, MapView};
+use super::camera::{Backdrop, CastView, MapView};
 use super::land::Land;
-use super::{CurrentWeather, HasMist};
+use super::{CurrentWeather, HasMist, Scenery};
 
 pub(crate) use self::passes::{fill, prepare as prepare_passes, show};
 
@@ -67,17 +67,18 @@ pub(super) fn prepare(mut images: ResMut<Assets<Image>>) -> Result {
     Ok(())
 }
 
-/// Gives each camera for the map the haze of the weather.
+/// Gives each camera for the map and the characters the haze of the weather.
 pub(super) fn follow(
     land: Res<Land>,
     weather: Res<CurrentWeather>,
     has_mist: Res<HasMist>,
+    scenery: Res<Scenery>,
     backdrops: Query<&Backdrop>,
-    mut cameras: Query<(&ChildOf, &MapView, &mut Haze)>,
+    mut cameras: Query<(&ChildOf, &MapView, &mut Haze, Has<CastView>)>,
 ) {
-    for (ChildOf(view), map, mut haze) in &mut cameras {
+    for (ChildOf(view), map, mut haze, is_cast) in &mut cameras {
         // From above, nothing is farther away than anything else.
-        let mut new = match map.has_perspective() {
+        let mut new = match map.has_perspective() && *scenery != Scenery::Hidden {
             true => Haze::of(&land, &weather),
             false => Haze::default(),
         };
@@ -85,7 +86,8 @@ pub(super) fn follow(
             new.strength = 0.0;
         }
         let has_sky = backdrops.get(*view).is_ok_and(|view| view.sky.is_some());
-        new.has_sky = u32::from(has_sky);
+        // The map already has the sky behind the characters.
+        new.has_sky = u32::from(has_sky && !is_cast);
         haze.set_if_neq(new);
     }
 }

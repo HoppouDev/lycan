@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
 use bevy::render::occlusion_culling::OcclusionCulling;
-use lycan_render::{Land, Look, MapView, colors};
+use lycan_render::{CastView, Land, Look, MapView, colors};
 
 use super::{
     color_at, difference, largest_difference, open_with_someone_at, put_camera, take_last_picture,
@@ -118,7 +118,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
     stage.world().insert_resource(Land::of(&shapes));
     let mut shoot = |is_culled: bool| {
         let world = stage.world();
-        let mut maps = world.query_filtered::<Entity, With<MapView>>();
+        let mut maps = world.query_filtered::<Entity, (With<MapView>, Without<CastView>)>();
         let map = maps.single(world).unwrap();
         if !is_culled {
             world.entity_mut(map).remove::<OcclusionCulling>();

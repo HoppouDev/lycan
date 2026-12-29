@@ -12,10 +12,10 @@ use bevy::shader::ShaderRef;
 use lycan_map::Change;
 
 use super::{COVERING, chance, sprites, squares};
-use crate::map::CurrentWeather;
 use crate::map::haze::HAZE;
 use crate::map::land::Land;
 use crate::map::materials::blend;
+use crate::map::{CurrentWeather, MAP_LAYER};
 
 /// Is the most clouds that there can be, because no weather of the game has more.
 const MOST: usize = 50;
@@ -118,7 +118,7 @@ pub(in crate::map) fn sky(
         Mesh3d(meshes.add(squares(1))),
         MeshMaterial3d(covers.add(cover)),
         Visibility::Hidden,
-        sprites(root),
+        sprites(root, &[MAP_LAYER]),
     )
 }
 

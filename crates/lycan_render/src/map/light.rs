@@ -8,7 +8,7 @@ use lycan_recording::METERS;
 
 use super::camera::MapView;
 use super::land::Land;
-use super::{CurrentWeather, MAP_LAYER};
+use super::{CAST_LAYER, CurrentWeather, MAP_LAYER};
 
 /// Points to the sun without a map that has one, high enough to light most ways.
 pub const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
@@ -24,11 +24,11 @@ const BEHIND: f32 = 4096.0 * METERS;
 /// Is how many times shadows get less sharp on the way.
 const CASCADES: usize = 3;
 
-/// Marks the sun that only lights the map.
+/// Marks the sun that only lights the map and the characters.
 #[derive(Clone, Component, Copy, Debug)]
 pub(super) struct MapSun;
 
-/// Creates the light for the map, which no figure gets.
+/// Creates the light for the map and the characters, which no other figure gets.
 pub(super) fn create(mut commands: Commands) {
     commands.spawn((
         MapSun,
@@ -44,7 +44,7 @@ pub(super) fn create(mut commands: Commands) {
         }
         .build(),
         Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
-        RenderLayers::layer(MAP_LAYER),
+        RenderLayers::from_layers(&[MAP_LAYER, CAST_LAYER]),
     ));
 }
 

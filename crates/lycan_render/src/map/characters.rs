@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use lycan_map::{Bone, Joint, Physique, Piece, Swing, Wardrobe};
 use lycan_recording::METERS;
 
-use super::MAP_LAYER;
+use super::CAST_LAYER;
 use super::land::{Coat, Land, Stock};
 use super::ready::{image, mesh};
 
@@ -249,7 +249,7 @@ impl Shared {
                             joints: joints.clone(),
                         },
                         DynamicSkinnedMeshBounds,
-                        RenderLayers::layer(MAP_LAYER),
+                        RenderLayers::layer(CAST_LAYER),
                         ChildOf(rig.root),
                     ));
                     if !(piece.casts_shadow && material.casts_shadow) {

@@ -26,8 +26,8 @@ Rays end where the map is, and people behind it shine through as they do behind 
 ## Map
 
 A thread turns a map into `Ready`, and `Land::show` puts it into the world with the next update.
-Each camera has a second one below it that draws only the map, with exactly the same projection and size.
-It only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
+Each camera has two others below it with exactly the same projection and size, one for the map and one for characters.
+That for the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
 
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
 Moss is a third of all triangles, so each copy stands there once per form in `Shape::forms`, and its `VisibilityRange` picks the one for its distance.
@@ -95,6 +95,10 @@ Bevy draws water and glass after everything else on the map and gives them the p
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 
 ## Characters
+
+Characters have a camera of their own, the `CastView`, because the picture of the map would hide them in voxels and behind walls.
+It draws them with the light, the haze and the shaders of the map whenever the view draws.
+`show_cast` in `voxels/map.wesl` then puts them into the view, where they shine through like all people.
 
 A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters with the next update.
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.

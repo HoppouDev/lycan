@@ -35,6 +35,8 @@ use self::sprites::rain::{self, Fall};
 
 /// Keeps the map apart from everything that the other cameras draw.
 const MAP_LAYER: usize = 2;
+/// Keeps characters apart from the map, whose picture stays the same while they move.
+const CAST_LAYER: usize = 3;
 
 /// Is how much of the map is shown.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
@@ -115,7 +117,9 @@ impl Plugin for MapPlugin {
                 (camera::aim, haze::follow, clouds::follow, rain::follow)
                     .chain()
                     .in_set(MapSystems::Aim),
-                camera::rest.in_set(MapSystems::Rest),
+                camera::rest
+                    .in_set(MapSystems::Rest)
+                    .after(VisibilitySystems::VisibilityPropagate),
                 characters::notice.after(TransformSystems::Propagate),
                 (light::shine, dew::follow)
                     .before(TransformSystems::Propagate)

@@ -1,10 +1,17 @@
 //! Checks that skin, faces and clothes look like in the game.
 
+use std::{env, fs};
+
+use bevy::asset::RenderAssetUsages;
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use lycan_map::Light;
 use lycan_render::{Cast, Character, Costumes, Land};
 
-use super::{color_at, difference, open_with_someone_at, put_camera, take_last_picture};
+use super::{color_at, difference, open_with_someone_at, put_camera, run_until, take_last_picture};
+use crate::picture::TakePicture;
+use crate::settings::{PictureSize, Settings};
+use crate::status::Status;
 use crate::view::View;
 
 /// Returns the light of the pond in the game, but with other colors and from this direction.
@@ -197,4 +204,56 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
         world.despawn(someone);
     };
     check(&shoot(&leave, eye, &at_north), false, false);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn characters_shine_through_walls_and_are_in_saved_pictures() {
+    let wall = (Vec3::Z * 3.0, vec3(20.0, 20.0, 0.5), false);
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(Land::of(&[wall]).lit(super::light(), [0.5; 3]));
+    let costumes = Box::new(Costumes::sample());
+    world.resource_mut::<Cast>().show(costumes);
+    let someone = world.spawn(Character::default()).id();
+    put_camera(world, Transform::from_xyz(1.5, 2.0, 8.0));
+    let red = |picture: &Image| {
+        let color = color_at(picture, picture.size() / 2);
+        color.red - color.green
+    };
+    let behind = red(&take_last_picture(&mut stage));
+    assert!(behind > 0.1, "the wall hides the hand, {behind}");
+
+    // Pictures go to the folder in which the program runs.
+    let folder = env::temp_dir().join(format!("lycan-picture-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let before = env::current_dir().unwrap();
+    env::set_current_dir(&folder).unwrap();
+    stage.world().write_message(TakePicture(PictureSize::View));
+    run_until(&mut stage, |world| {
+        matches!(world.resource::<Status>(), Status::Saved(_))
+    });
+    let Status::Saved(path) = stage.world().resource::<Status>() else {
+        panic!("the picture is gone");
+    };
+    let bytes = fs::read(path).unwrap();
+    env::set_current_dir(before).unwrap();
+    fs::remove_dir_all(&folder).unwrap();
+    let saved = Image::from_buffer(
+        &bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::Default,
+        RenderAssetUsages::all(),
+    );
+    let saved = red(&saved.unwrap());
+    assert!((saved - behind).abs() < 0.05, "{saved} is not {behind}");
+
+    stage.world().resource_mut::<Settings>().has_map = false;
+    let bare = red(&take_last_picture(&mut stage));
+    assert!(bare > behind + 0.1, "{bare} without the wall, not {behind}");
+    stage.world().despawn(someone);
+    let empty = red(&take_last_picture(&mut stage));
+    assert!(empty < 0.05, "the hand stays, {empty}");
 }
