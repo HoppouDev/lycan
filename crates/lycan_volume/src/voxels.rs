@@ -60,11 +60,9 @@ pub struct Voxels {
     tree: Tree,
     stays: Stays,
     /// Has the seconds in each voxel of the bricks that someone was in, in the order of the stays.
-    seconds: Vec<[f32; CUBE]>,
-    /// Is where in there each brick is, or missing where nobody was.
     ///
-    /// Time only spreads to more than half of all bricks.
-    visited: Vec<Option<u32>>,
+    /// Bricks that were added since the last build are still missing.
+    seconds: Vec<[f32; CUBE]>,
     /// Says which stays in each of these bricks were counted.
     counted: Vec<Range<usize>>,
     /// Has the seconds in each whole brick.
@@ -104,10 +102,6 @@ impl Voxels {
         let grid = Grid::new(area, voxel);
         let (tree, stays) = Stays::find(recording, map, area, &grid);
         let count = tree.places.len();
-        let mut visited = vec![None; count];
-        for (index, brick) in (0..).zip(stays.bricks()) {
-            visited[*brick] = Some(index);
-        }
         // A cube of bricks fits every graphics card and wastes little.
         let side = (count as f32).cbrt().ceil().max(1.0) as u32;
         let layers = count.div_ceil((side * side) as usize).max(1) as u32;
@@ -117,10 +111,9 @@ impl Voxels {
             grid,
             jumps: Jumps::new(&tree),
             tree,
-            counted: vec![0..0; stays.bricks().len()],
+            counted: Vec::new(),
             sums: vec![0.0; count],
-            seconds: vec![[0.0; CUBE]; stays.bricks().len()],
-            visited,
+            seconds: Vec::new(),
             stays,
             bricks,
             levels: vec![f16::ZERO; size(BORDERED)],
@@ -128,6 +121,13 @@ impl Voxels {
             corners: vec![f16::ZERO; size(CORNERS)],
             last: None,
         }
+    }
+
+    /// Adds what happened in some captures of the map, which have to come after all others.
+    ///
+    /// `area` has to be the same as before, and nothing outside of it counts.
+    pub fn grow(&mut self, recording: &Recording, map: MapId, area: &Area, captures: Range<usize>) {
+        (self.stays).grow(recording, map, captures, area, &self.grid, &self.tree);
     }
 
     /// Returns where the voxels are.
@@ -191,6 +191,8 @@ impl Voxels {
     /// `is_same` says whether the people are the same as last time.
     fn count(&mut self, choice: &Choice, is_same: bool) -> Vec<usize> {
         let (stays, players) = (&self.stays, choice.players.as_deref());
+        self.seconds.resize(stays.len(), [0.0; CUBE]);
+        self.counted.resize(stays.len(), 0..0);
         let sums: Vec<(usize, f32)> = self
             .seconds
             .par_iter_mut()
@@ -207,7 +209,7 @@ impl Voxels {
                     stays.add_up(index, chosen, players, seconds);
                     let is_changed = seconds != old;
                     old.copy_from_slice(seconds);
-                    is_changed.then(|| (stays.bricks()[index], seconds.iter().sum()))
+                    is_changed.then(|| (stays.brick(index), seconds.iter().sum()))
                 },
             )
             .flatten_iter()
@@ -232,7 +234,7 @@ impl Voxels {
 
     /// Smooths and colors every brick that a change reaches, and returns those that differ now.
     fn smooth(&mut self, is_reached: &[bool], weights: &Weights) -> Vec<usize> {
-        let (tree, visited, seconds) = (&self.tree, &self.visited, &self.seconds);
+        let (tree, stays, seconds) = (&self.tree, &self.stays, &self.seconds);
         let (sums, bricks) = (&self.sums, self.bricks);
         let [voxel, brick] = [self.grid.voxel, self.grid.brick()].map(|side| side.powi(3));
         let in_layer = (bricks.x * bricks.y) as usize;
@@ -249,8 +251,8 @@ impl Voxels {
                     let near = tree.around(number);
                     let times = near.map(|near| near.map_or(0.0, |near| sums[near]));
                     let around = near.map(|near| {
-                        let index = visited[near.filter(|near| sums[*near] > 0.0)?]?;
-                        Some(&seconds[index as usize])
+                        let near = near.filter(|near| sums[*near] > 0.0)?;
+                        Some(&seconds[stays.index(near)?])
                     });
                     let mut smoothed = [0.0; BORDERED.pow(3)];
                     if around.iter().any(Option::is_some) {
@@ -375,9 +377,9 @@ mod tests {
     use super::*;
     use crate::tree::index;
 
-    /// Returns someone who stands still for 10 seconds, and someone else who runs past.
-    fn build_all() -> (Recording, Voxels) {
-        let players: Vec<_> = (0..=200)
+    /// Returns someone who stands still, and someone else who runs past, for 20 captures a second.
+    fn run(captures: u32) -> Recording {
+        let players: Vec<_> = (0..captures)
             .map(|i| {
                 [
                     (0, vec3(0.3, 0.3, 0.3)),
@@ -388,7 +390,12 @@ mod tests {
         let captures = (0..)
             .zip(&players)
             .map(|(i, players)| (i * 50, 0, &players[..]));
-        let recording = recording(&captures.collect::<Vec<_>>());
+        recording(&captures.collect::<Vec<_>>())
+    }
+
+    /// Returns what happens in 10 seconds, and voxels for it.
+    fn build_all() -> (Recording, Voxels) {
+        let recording = run(201);
         let area = Area::find(&recording, MapId::default()).unwrap();
         let voxels = Voxels::new(&recording, MapId::default(), &area, 0.125);
         (recording, voxels)
@@ -514,13 +521,50 @@ mod tests {
     }
 
     #[test]
+    fn what_is_added_later_counts_like_everything_else() {
+        let (recording, mut fresh) = build_all();
+        let area = Area::find(&recording, MapId::default()).unwrap();
+        let mut voxels = Voxels::new(&run(50), MapId::default(), &area, 0.125);
+        let mut card = Card::new(&voxels);
+        let runner = Choice {
+            time: Moment::from_millis(4200)..Moment::from_millis(8700),
+            players: Some(vec![false, true]),
+        };
+        for captures in [0..0, 50..51, 51..120, 120..201] {
+            voxels.grow(&recording, MapId::default(), &area, captures);
+            let build = voxels.build(&everything(), 3);
+            card.update(&voxels, &build);
+        }
+        for choice in [everything(), runner] {
+            let build = voxels.build(&choice, 3);
+            card.update(&voxels, &build);
+            let first = fresh.build(&choice, 3);
+            // Stays are split where something was added, so sums are rounded differently.
+            let near = |a: &[f16], b: &[f16]| {
+                let mut pairs = a.iter().zip(b);
+                pairs.all(|(a, b)| (a.to_f32() - b.to_f32()).abs() < 1e-3)
+            };
+            assert!(
+                near(&card.levels, &fresh.levels),
+                "levels differ in {choice:?}"
+            );
+            assert!(
+                near(&card.corners, &fresh.corners),
+                "colors differ in {choice:?}"
+            );
+            assert!((build.voxels[1] - first.voxels[1]).abs() < 1e-3);
+            assert!(card.nodes == voxels.nodes());
+        }
+    }
+
+    #[test]
     fn only_bricks_with_people_in_them_keep_their_time() {
         let (_, mut voxels) = build_all();
         voxels.build(&everything(), 3);
         let brick = |place| voxels.tree.find(voxels.grid.voxel(place) >> SIDE.ilog2());
         let there = brick(vec3(0.3, 0.3, 0.3)).unwrap();
         let beside = brick(vec3(-0.3, 0.3, 0.3)).unwrap();
-        assert!(voxels.visited[there].is_some() && voxels.visited[beside].is_none());
+        assert!(voxels.stays.index(there).is_some() && voxels.stays.index(beside).is_none());
         // Time spreads there nevertheless.
         assert!(voxels.highest[beside] > 0);
         assert!(voxels.seconds.len() < voxels.tree.places.len() / 2);

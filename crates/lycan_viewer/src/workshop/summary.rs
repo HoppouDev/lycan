@@ -9,12 +9,14 @@ use lycan::clock::unix_time;
 use lycan_recording::steps::beat;
 use lycan_recording::{Captures, MapId, Recording, UnixTime};
 
+use super::News;
 use super::film::Report;
-use super::{News, REST};
 use crate::recording::{Live, Motions, Opened, Outfits, Place};
 
 /// Is the least time between two summaries, because each goes through everything that happened.
 const REFRESH: Duration = Duration::from_millis(500);
+/// Is how many times longer that is than a summary takes, which leaves the processor to the game.
+const REST: u32 = 10;
 
 /// Is dropped once the view took a summary, or does not want any more.
 #[derive(Debug)]

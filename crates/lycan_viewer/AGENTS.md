@@ -105,7 +105,8 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 - Draw nothing while nothing happens, except for the map on its beat.
   Each changed property of the window draws all of it again, so round numbers to what a pixel can show.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
-- The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.
+- The running game needs the processor and the graphics card more, so the live view only adds what is new to voxels, on a quarter of the cores.
+  New places only count once everything is built again, and that may only take 1 % of the time.
 - People always move in the live view, so whatever waits for them to rest never happens there.
   Voxels must not depend on them, and only a slow camera may lower the resolution.
 - Whatever leaves out captures picks the first one of each `beat` in `lycan_recording`.

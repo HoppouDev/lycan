@@ -1,6 +1,6 @@
 //! Finds bricks by their place.
 //!
-//! A brick has 8 voxels on each side, and only exists where someone was, or close to that.
+//! A brick has 8 voxels on each side, and only exists where someone can be, or close to that.
 //! Nearly all of a map is empty, so a block of 8 bricks on each side that has none takes a single
 //! number, which also lets rays jump across it.
 
@@ -33,11 +33,11 @@ pub(crate) struct Tree {
 impl Tree {
     /// Creates the bricks that smoothing can spread time to.
     ///
-    /// `visited` has the lowest and the highest voxel with any time in it, for each brick that has
-    /// some. What would be outside of the volume is left out.
-    pub(crate) fn new(blocks: UVec3, visited: &[[IVec3; 2]]) -> Self {
+    /// `boxes` has the lowest and the highest voxel of each part that can have time in it. What
+    /// would be outside of the volume is left out.
+    pub(crate) fn new(blocks: UVec3, boxes: &[[IVec3; 2]]) -> Self {
         let count = blocks.element_product() as usize;
-        let mut keys: Vec<u32> = visited
+        let mut keys: Vec<u32> = boxes
             .par_iter()
             .flat_map_iter(|[low, high]| {
                 let low = (low - FARTHEST as i32) >> SIDE.ilog2();

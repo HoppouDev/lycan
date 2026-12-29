@@ -39,6 +39,12 @@ impl Grid {
         (self.blocks * (SIDE * SIDE) as u32).as_vec3() * self.voxel
     }
 
+    /// Returns the lowest and the highest voxel in a cube of 1 m.
+    pub(crate) fn voxels(&self, cube: IVec3) -> [IVec3; 2] {
+        let [low, end] = [cube, cube + 1].map(|corner| self.voxel(corner.as_vec3()));
+        [low, end - 1]
+    }
+
     /// Returns the voxel around a place in meters, counted from the lowest corner.
     #[inline]
     pub(crate) fn voxel(&self, place: Vec3) -> IVec3 {

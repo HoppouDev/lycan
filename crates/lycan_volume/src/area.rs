@@ -86,6 +86,11 @@ impl Area {
         self.cubes.iter().map(|cube| cube.as_vec3() + 0.5)
     }
 
+    /// Returns the lowest corner of each cube in meters.
+    pub(crate) fn cubes(&self) -> impl Iterator<Item = IVec3> {
+        self.cubes.iter().copied()
+    }
+
     /// Returns whether the cube around a place in meters counts.
     pub(crate) fn contains(&self, place: Vec3) -> bool {
         self.cubes.contains(&place.floor().as_ivec3())

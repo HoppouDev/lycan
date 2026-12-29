@@ -48,25 +48,39 @@ pub struct Choice {
     pub players: Option<Vec<bool>>,
 }
 
-/// Has the stays of a whole recording, sorted by brick and then by time.
+/// Has the stays of a recording, which can grow.
 #[derive(Debug)]
 pub(crate) struct Stays {
+    /// Has those that were found at once, sorted by brick and then by time.
     list: Vec<Stay>,
-    /// Has the numbers of the bricks that someone was in, in order.
-    bricks: Vec<usize>,
-    /// Is where the stays of each of them start, and at the end where the last ones end.
-    starts: Vec<usize>,
+    /// Has the bricks that someone was in.
+    visited: Vec<Visited>,
+    /// Is where in there each brick is, or missing where nobody was.
+    ///
+    /// Time only spreads to more than half of all bricks.
+    indices: Vec<Option<u32>>,
+}
+
+/// Is a brick that someone was in.
+#[derive(Debug)]
+struct Visited {
+    number: usize,
+    /// Says which of the stays that were found at once are in it.
+    first: Range<usize>,
+    /// Has the stays that were added after those.
+    later: Vec<Stay>,
 }
 
 impl Stays {
-    /// Finds the bricks that people were in, and their stays.
+    /// Finds all stays in an area, and creates the bricks that there can ever be any in.
     pub(crate) fn find(
         recording: &Recording,
         map: MapId,
         area: &Area,
         grid: &Grid,
     ) -> (Tree, Self) {
-        let tree = Tree::new(grid.blocks, &visited(recording, map, area, grid));
+        let cubes: Vec<_> = area.cubes().map(|cube| grid.voxels(cube)).collect();
+        let tree = Tree::new(grid.blocks, &cubes);
         let mut list: Vec<Stay> = parts(recording)
             .into_par_iter()
             .flat_map_iter(|part| part_stays(recording, map, part, area, grid, &tree))
@@ -76,26 +90,71 @@ impl Stays {
             |index: &usize| *index == 0 || list[index - 1].brick() != list[*index].brick();
         let starts = (0..list.len()).into_par_iter().filter(is_first);
         let mut starts: Vec<usize> = starts.collect();
-        let bricks = starts.iter().map(|start| list[*start].brick()).collect();
         starts.push(list.len());
-        (
-            tree,
-            Stays {
-                list,
-                bricks,
-                starts,
-            },
-        )
+        let visited = starts.windows(2).map(|ends| Visited {
+            number: list[ends[0]].brick(),
+            first: ends[0]..ends[1],
+            later: Vec::new(),
+        });
+        let mut stays = Stays {
+            visited: visited.collect(),
+            indices: vec![None; tree.places.len()],
+            list,
+        };
+        for (index, brick) in (0..).zip(&stays.visited) {
+            stays.indices[brick.number] = Some(index);
+        }
+        (tree, stays)
     }
 
-    /// Returns the numbers of the bricks that someone was in, in order.
-    pub(crate) fn bricks(&self) -> &[usize] {
-        &self.bricks
+    /// Adds the stays in some captures, which have to come after all others.
+    ///
+    /// The area, the grid and the tree have to be the same as before.
+    pub(crate) fn grow(
+        &mut self,
+        recording: &Recording,
+        map: MapId,
+        captures: Range<usize>,
+        area: &Area,
+        grid: &Grid,
+        tree: &Tree,
+    ) {
+        let mut stays = part_stays(recording, map, captures, area, grid, tree);
+        // They come in the order in which they end.
+        stays.sort_unstable_by_key(|stay| stay.start);
+        for stay in stays {
+            let number = stay.brick();
+            let index = self.indices[number].get_or_insert_with(|| {
+                self.visited.push(Visited {
+                    number,
+                    first: 0..0,
+                    later: Vec::new(),
+                });
+                self.visited.len() as u32 - 1
+            });
+            self.visited[*index as usize].later.push(stay);
+        }
     }
 
-    /// Returns the stays in one of these bricks, in the order of time.
-    fn of(&self, index: usize) -> &[Stay] {
-        &self.list[self.starts[index]..self.starts[index + 1]]
+    /// Counts the bricks that someone was in.
+    pub(crate) fn len(&self) -> usize {
+        self.visited.len()
+    }
+
+    /// Returns the number of one of these bricks.
+    pub(crate) fn brick(&self, index: usize) -> usize {
+        self.visited[index].number
+    }
+
+    /// Returns which of these bricks has a number, unless nobody was there.
+    pub(crate) fn index(&self, brick: usize) -> Option<usize> {
+        self.indices[brick].map(|index| index as usize)
+    }
+
+    /// Returns the stays in one of these bricks, first those that were found at once.
+    fn of(&self, index: usize) -> [&[Stay]; 2] {
+        let brick = &self.visited[index];
+        [&self.list[brick.first.clone()], &brick.later]
     }
 
     /// Returns which stays in one of these bricks start in a time.
@@ -107,14 +166,15 @@ impl Stays {
         time: &Range<Moment>,
         last: &Range<usize>,
     ) -> Range<usize> {
-        let stays = self.of(index);
+        let [first, later] = self.of(index);
+        let get = |at: usize| first.get(at).or_else(|| later.get(at - first.len()));
         let find = |moment: Moment, last: usize| {
             let is_before = |stay: &Stay| stay.start < moment;
-            let (before, after) = stays.split_at(last);
+            let is_after_others = last == 0 || get(last - 1).is_some_and(is_before);
             // Nearly always nothing changed, and seeing that is faster than searching.
-            match before.last().is_none_or(is_before) && !after.first().is_some_and(is_before) {
+            match is_after_others && !get(last).is_some_and(is_before) {
                 true => last,
-                false => stays.partition_point(is_before),
+                false => first.partition_point(is_before) + later.partition_point(is_before),
             }
         };
         find(time.start, last.start)..find(time.end.max(time.start), last.end)
@@ -134,7 +194,11 @@ impl Stays {
         let is_chosen = |stay: &&Stay| {
             players.is_none_or(|players| players.get(stay.player.index()) == Some(&true))
         };
-        for stay in self.of(index)[stays].iter().filter(is_chosen) {
+        let [first, later] = self.of(index);
+        let split = |at: usize| (at.min(first.len()), at.saturating_sub(first.len()));
+        let (start, end) = (split(stays.start), split(stays.end));
+        let stays = [&first[start.0..end.0], &later[start.1..end.1]];
+        for stay in stays.into_iter().flatten().filter(is_chosen) {
             seconds[stay.voxel as usize % CUBE] += f32::from(stay.length) / UNITS;
         }
     }
@@ -165,61 +229,9 @@ fn pieces_inside(
     });
 }
 
-/// Is the lowest and the highest voxel in a brick with any time in it.
-type Visited = [IVec3; 2];
-
 /// Returns the brick that a voxel is in.
 fn brick_of(voxel: IVec3) -> IVec3 {
     voxel >> SIDE.ilog2()
-}
-
-fn widen(all: &mut Visited, [low, high]: Visited) {
-    *all = [all[0].min(low), all[1].max(high)];
-}
-
-/// Returns which voxels have any time in them, for each brick that has some.
-fn visited(recording: &Recording, map: MapId, area: &Area, grid: &Grid) -> Vec<Visited> {
-    let mut visits: Vec<Visited> = parts(recording)
-        .into_par_iter()
-        .flat_map_iter(|part| part_visits(recording, map, part, area, grid))
-        .collect();
-    let brick = |visited: &Visited| brick_of(visited[0]);
-    visits.par_sort_unstable_by_key(|visited| brick(visited).to_array());
-    // Sorting is faster than a map of bricks, because it runs in parallel.
-    let bricks = visits.chunk_by(|a, b| brick(a) == brick(b));
-    let merged = bricks.map(|visits| {
-        let mut all = visits[0];
-        for visited in visits {
-            widen(&mut all, *visited);
-        }
-        all
-    });
-    merged.collect()
-}
-
-/// Returns which voxels someone was in, each time that they came into a brick.
-fn part_visits(
-    recording: &Recording,
-    map: MapId,
-    part: Range<usize>,
-    area: &Area,
-    grid: &Grid,
-) -> Vec<Visited> {
-    let mut visits = Vec::new();
-    let mut last: Vec<Option<Visited>> = vec![None; recording.names().len()];
-    pieces_inside(recording, map, part, area, grid.voxel, |player, piece| {
-        let Some(piece) = piece else { return };
-        let voxel = grid.voxel(piece.middle);
-        let last = &mut last[player.index()];
-        match last {
-            Some(visited) if brick_of(visited[0]) == brick_of(voxel) => {
-                widen(visited, [voxel; 2]);
-            }
-            _ => visits.extend(last.replace([voxel; 2])),
-        }
-    });
-    visits.extend(last.into_iter().flatten());
-    visits
 }
 
 /// Is a stay that may still go on.
@@ -297,7 +309,7 @@ mod tests {
     /// Returns the seconds of a choice in all voxels.
     fn seconds(stays: &Stays, choice: &Choice) -> f32 {
         let mut brick = [0.0; CUBE];
-        let bricks = 0..stays.bricks().len();
+        let bricks = 0..stays.len();
         bricks
             .map(|index| {
                 let chosen = stays.within(index, &choice.time, &(0..0));
@@ -352,10 +364,10 @@ mod tests {
         let place = vec3(0.3, 0.3, 5.3);
         let voxel = grid.voxel(place);
         let brick = tree.find(voxel >> 3).unwrap();
-        let index_of_brick = stays.bricks().binary_search(&brick).unwrap();
+        let visited = stays.index(brick).unwrap();
         let mut seconds = [0.0; CUBE];
-        let all = 0..stays.of(index_of_brick).len();
-        stays.add_up(index_of_brick, all, None, &mut seconds);
+        let all = stays.within(visited, &(Moment::BEGIN..Moment::MAX), &(0..0));
+        stays.add_up(visited, all, None, &mut seconds);
         let at = index((voxel & 7).as_uvec3(), UVec3::splat(8)) as usize;
         assert!((seconds[at] - 20.0).abs() < 1e-2);
         assert!((seconds.iter().sum::<f32>() - 20.0).abs() < 1e-2);

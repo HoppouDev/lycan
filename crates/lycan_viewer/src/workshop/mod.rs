@@ -24,14 +24,8 @@ use self::summary::Ticket;
 use crate::recording::{MapChoice, Opened};
 use crate::settings::Detail;
 
-/// Is the least time between two builds for what happened meanwhile in the running game.
+/// Is the least time between two orders for what happened meanwhile in the running game.
 const GROWTH: Duration = Duration::from_secs(5);
-/// Is how many times longer that is than building takes, which leaves the processor to the game.
-pub(super) const REST: u32 = 10;
-/// Is the same while voxels are hidden, because only the view of everything needs the places then.
-///
-/// Finding them takes all cores, so this is still a few percent of one.
-const LONG_REST: u32 = 1000;
 
 /// Says which voxels to build.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,8 +74,6 @@ pub(crate) struct Workshop {
     news: Mutex<Receiver<(Option<u32>, News)>>,
     /// Is the last order and when it was given, which spares giving the same one again.
     last: Option<(Job, Instant)>,
-    /// Is how long to wait before anything is done again only because the game went on.
-    pause: Duration,
     /// Says whether the voxels of the last order are not finished yet.
     is_busy: bool,
     /// Counts how often a recording or another map was opened.
@@ -113,7 +105,6 @@ impl Workshop {
             orders,
             news: Mutex::new(news),
             last: None,
-            pause: GROWTH,
             is_busy: false,
             opening: 0,
         }
@@ -125,15 +116,18 @@ impl Workshop {
         let is_other = last.is_none_or(|(last, _)| last.order != order);
         let has_grown = last.is_none_or(|(last, time)| {
             // Nothing was built since the voxels were hidden, so they start with all there is.
-            let is_due = time.elapsed() >= self.pause || last.order.is_none() && order.is_some();
+            let is_due = time.elapsed() >= GROWTH || last.order.is_none() && order.is_some();
             is_due && !Arc::ptr_eq(&last.recording, &opened.recording)
         });
         if !is_other && !has_grown {
             return;
         }
+        // Nobody waits for voxels that only grow, or that are hidden.
+        let is_awaited = order.is_some() && (is_other || self.is_busy);
         let job = match last {
             Some((last, _)) if !has_grown => Job {
                 order,
+                is_awaited,
                 ..last.clone()
             },
             _ => Job {
@@ -143,12 +137,11 @@ impl Workshop {
                     .unwrap_or_default(),
                 map: opened.map,
                 order,
+                is_awaited,
                 opening: self.opening,
             },
         };
-        let is_sent = self.orders.send(job.clone()).is_ok();
-        // Nobody waits for voxels that only grow, or that are hidden.
-        self.is_busy = is_sent && job.order.is_some() && (is_other || self.is_busy);
+        self.is_busy = self.orders.send(job.clone()).is_ok() && is_awaited;
         self.last = Some((job, Instant::now()));
     }
 
@@ -169,13 +162,9 @@ impl Workshop {
         let news = self.news.get_mut().unwrap_or_else(PoisonError::into_inner);
         let is_current = |opening: Option<u32>| opening.is_none_or(|it| it == self.opening);
         let (opening, news) = news.try_iter().find(|(opening, _)| is_current(*opening))?;
-        if let (Some(_), Some((job, time))) = (opening, &self.last) {
-            let rest = if job.order.is_some() { REST } else { LONG_REST };
-            // Every other answer ends an order, also one that nothing could be built.
-            if job.order.is_none() || !matches!(news, News::Found(_)) {
-                self.is_busy = false;
-                self.pause = GROWTH.max(time.elapsed() * rest);
-            }
+        // Every other answer ends an order, also one that nothing could be built.
+        if opening.is_some() && !matches!(news, News::Found(_)) {
+            self.is_busy = false;
         }
         Some(news)
     }
@@ -212,7 +201,6 @@ mod tests {
             orders: mpsc::channel().0,
             news: Mutex::new(news),
             last: None,
-            pause: GROWTH,
             is_busy: false,
             opening: 0,
         };
@@ -279,7 +267,7 @@ mod tests {
             workshop.order(order, &opened);
             assert_eq!(workshop.is_busy(), is_shown);
         }
-        let jobs = ordered.try_iter().map(|job| job.order.is_some());
+        let jobs = ordered.try_iter().map(|job| job.is_awaited);
         assert_eq!(jobs.collect::<Vec<_>>(), [true, false, true, false]);
     }
 
