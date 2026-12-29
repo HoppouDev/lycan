@@ -8,6 +8,7 @@ use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
 use lycan_render::{Backdrop, Halved, Look, Rays, Rest, shake};
 
+use crate::settings::Settings;
 use crate::view::View;
 
 /// Is how long a frame may take in seconds before a moving camera gets half of the resolution.
@@ -19,7 +20,7 @@ const PACE: f32 = 0.1;
 /// Is less than the time between two frames, also on fast screens.
 const SOON: Duration = Duration::from_millis(5);
 
-/// Is the time between two pictures of a map while the camera rests, which are 30 in a second.
+/// Is the time between two pictures of a map on its beat, which are 30 in a second.
 pub(crate) const BEAT: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 /// Tells that something in the view changed, so that averaging has to start over.
@@ -105,9 +106,9 @@ impl Seen {
     }
 }
 
-/// Draws a view with a map on a steady beat, and any other until it can't get any smoother.
+/// Draws a view with a map with every refresh of the screen, and any other until it rests.
 ///
-/// While the camera moves, both are drawn with every refresh of the screen.
+/// `Settings::is_steady` draws a map on a beat instead, unless the camera moves.
 pub(crate) fn rest(
     camera: Single<
         (
@@ -123,7 +124,7 @@ pub(crate) fn rest(
         ),
         With<View>,
     >,
-    time: Res<Time<Real>>,
+    (time, settings): (Res<Time<Real>>, Res<Settings>),
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
     (mut motion, mut due): (ResMut<Motion>, Local<Duration>),
@@ -144,12 +145,12 @@ pub(crate) fn rest(
     let has_map = backdrop.version() > 0;
     let people = motion.next;
     let seen = Seen::new(&camera, transform, rays, *look, backdrop);
-    let is_moving = *last != seen && !motion.is_calm;
-    motion.has_beat = has_map && !is_moving;
+    let is_free = !motion.is_calm && (*last != seen || !settings.is_steady);
+    motion.has_beat = has_map && !is_free;
     if has_map {
         let now = time.elapsed();
         let is_due = *due <= now + SOON || last.size != seen.size;
-        if is_moving {
+        if is_free {
             *due = now + BEAT;
         } else if is_due {
             // Being late once must not slow it down, but nothing catches up after a pause.
@@ -157,7 +158,7 @@ pub(crate) fn rest(
         }
         motion.next = Some(due.saturating_sub(now));
         redraw.write(RequestRedraw);
-        if !is_due && !is_moving {
+        if !is_due && !is_free {
             camera.is_active = false;
             return;
         }

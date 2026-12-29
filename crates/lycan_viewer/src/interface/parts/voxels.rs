@@ -89,6 +89,7 @@ pub(super) fn show_settings(
     show.set_has_map(settings.has_map);
     show.set_cuts_trees(settings.cuts_trees);
     show.set_map_problem(reading.problem().into());
+    show.set_is_steady(settings.is_steady);
     show.set_is_calm(settings.is_calm);
 }
 

@@ -60,6 +60,7 @@ export enum Action {
     // Shows a weather from the list, of which the first one is that of the game.
     weather,
     // Draws less often while another window has the focus.
+    steady,
     calm,
     go-back,
 
@@ -305,6 +306,7 @@ export global Show {
     in-out property <int> weather;
     // Says why there is no map, or nothing.
     in property <string> map-problem;
+    in-out property <bool> is-steady;
     in-out property <bool> is-calm;
     in property <[string]> speeds;
     in property <int> speed;

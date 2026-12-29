@@ -106,7 +106,7 @@ fn people_far_away_are_drawn_less_often_than_near_ones() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn a_map_is_drawn_on_a_steady_beat_until_the_camera_moves() {
+fn a_map_is_drawn_with_every_refresh_unless_a_setting_or_the_focus_slows_it() {
     let people: Vec<_> = (0..400)
         .map(|i: u16| [(0, vec3(f32::from(i) * 0.02, 0.0, 0.0))])
         .collect();
@@ -130,14 +130,16 @@ fn a_map_is_drawn_on_a_steady_beat_until_the_camera_moves() {
         put_camera(world, Transform::from_xyz(seconds, 2.0, 15.0));
     };
     let beats = [
-        ("nothing", nothing, false, 60),
-        ("someone", walk, false, 60),
-        ("the camera", fly, false, 288),
-        ("someone", walk, false, 60),
-        ("someone", walk, true, 30),
-        ("the camera", fly, true, 30),
+        ("nothing", nothing, false, false, 288),
+        ("nothing", nothing, true, false, 60),
+        ("someone", walk, true, false, 60),
+        ("the camera", fly, true, false, 288),
+        ("someone", walk, true, false, 60),
+        ("someone", walk, false, true, 30),
+        ("the camera", fly, true, true, 30),
     ];
-    for (what, change, is_calm, expected) in beats {
+    for (what, change, is_steady, is_calm, expected) in beats {
+        stage.world().resource_mut::<Settings>().is_steady = is_steady;
         stage.world().resource_mut::<Motion>().is_calm = is_calm;
         let mut drawn: u32 = 0;
         // This is a screen with 144 Hz.

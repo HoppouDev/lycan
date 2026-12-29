@@ -97,6 +97,8 @@ pub(crate) struct Settings {
     pub(crate) weather: WeatherChoice,
     /// Shows mist with shafts of light, which the game only has with volumetric fog.
     pub(crate) has_mist: bool,
+    /// Draws a map 30 times in a second while the camera rests, and not with every refresh.
+    pub(crate) is_steady: bool,
     /// Draws at most 15 pictures in a second while another window has the focus.
     pub(crate) is_calm: bool,
 }
@@ -140,6 +142,7 @@ impl Default for Settings {
             cuts_trees: true,
             weather: WeatherChoice::default(),
             has_mist: true,
+            is_steady: false,
             is_calm: false,
         }
     }

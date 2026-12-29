@@ -38,7 +38,8 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 ### Rest
 
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
-With a map, the view is drawn 30 times in a second, and with every refresh of the screen while the camera moves.
+With a map, the view is drawn with every refresh of the screen, whatever moves.
+`Settings::is_steady` draws it only 30 times in a second while the camera rests.
 `camera::rest` keeps this `BEAT`, and the window waits for it in `Desk::plan`.
 Without one, the camera is off when nobody moves, and nothing in 3D is drawn at all, also while time goes on.
 People then only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
@@ -102,7 +103,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 
 - Never do slow work in a system, because the window stands still meanwhile.
   Give it to the threads in `workshop/`.
-- Draw nothing while nothing happens, except for the map on its beat.
+- Draw nothing while nothing happens, except for the map.
   Each changed property of the window draws all of it again, so round numbers to what a pixel can show.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
 - The running game needs the processor and the graphics card more, so the live view only adds what is new to voxels, on a quarter of the cores.

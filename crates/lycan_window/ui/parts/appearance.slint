@@ -233,6 +233,16 @@ export component Appearance inherits Card {
             }
 
             SwitchRow {
+                text: "30 fps while the camera rests";
+                tooltip: "Leaves more to the game, but people, water and leaves move less smoothly";
+                checked <=> Show.is-steady;
+
+                toggled => {
+                    Do.act(Action.steady, 0);
+                }
+            }
+
+            SwitchRow {
                 text: "15 fps in the background";
                 tooltip: "Leaves more to the game while another window has the focus";
                 checked <=> Show.is-calm;
