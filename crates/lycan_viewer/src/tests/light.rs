@@ -75,7 +75,8 @@ fn the_map_has_the_colors_of_the_game() {
         exposure: 1.319_508,
         brightness: 1.185,
         saturation: 1.04,
-        ..default()
+        exemption: 0.523,
+        exposure_exemption: 0.942_148_75,
     };
     let dirt = [0.217_09, 0.109_49, 0.033_42];
     let [sunny, shady] = [[183, 127, 63], [131, 72, 19]];
@@ -86,6 +87,11 @@ fn the_map_has_the_colors_of_the_game() {
     let lands = [
         (Land::of(&[ground]).lit(light, dirt), sunny),
         (Land::of(&[ground, cloud]).lit(light, dirt), shady),
+        // Characters keep about half of their own colors.
+        (
+            Land::of(&[ground, cloud]).lit(light, dirt).marked(),
+            [126, 77, 36],
+        ),
         // In the strongest wind, a plant only has its second color.
         (Land::of(&[ground]).lit(light, [1.0; 3]).windy(dirt), sunny),
     ];
@@ -102,6 +108,46 @@ fn the_map_has_the_colors_of_the_game() {
             .zip(expected)
             .all(|(one, other)| one.abs_diff(other) <= 2);
         assert!(is_same, "{color:?} is not {expected:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn marked_shapes_keep_their_colors_behind_whatever_light_goes_through() {
+    // Without any exposure, everything else is black.
+    let light = lycan_map::Light {
+        exposure: 0.0,
+        exemption: 1.0,
+        exposure_exemption: 1.0,
+        ..light()
+    };
+    // The shape is so deep in the mist that it hides more than 95% of it.
+    let bed = || Land::of(&[(Vec3::Y * -20.0, Vec3::splat(4.0), false)]).lit(light, [1.0; 3]);
+    let misty = lycan_map::Air {
+        sky_color: Vec3::splat(4.0),
+        mist: lycan_map::Mist {
+            strength: 100.0,
+            tint: Vec3::ONE,
+            sun: 0.0,
+        },
+        ..default()
+    };
+    let lands = [
+        (bed(), false),
+        (bed().marked(), true),
+        (bed().marked().in_air(&[("clear", misty)]), true),
+        (Land::pond().lit(light, [1.0; 3]).marked(), true),
+        (Land::window().lit(light, [1.0; 3]).marked(), true),
+    ];
+    for (number, (land, is_seen)) in lands.into_iter().enumerate() {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        world.insert_resource(land);
+        let eye = Transform::from_xyz(0.0, 24.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+        put_camera(world, eye);
+        let picture = take_last_picture(&mut stage);
+        let color = color_at(&picture, picture.size() / 2);
+        assert_eq!(color.green > 0.2, is_seen, "map {number} shows {color:?}");
     }
 }
 

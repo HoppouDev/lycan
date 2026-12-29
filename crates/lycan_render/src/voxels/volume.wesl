@@ -37,6 +37,8 @@ struct Rays {
     film: vec3<f32>,
     /// Is how much this frame counts in the picture of the map.
     share: f32,
+    /// Is how much of their own colors marked pixels keep, and the exposure of those.
+    own: vec2<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;

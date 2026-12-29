@@ -4,10 +4,11 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    AsBindGroup, BlendComponent, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
 
+use super::{blend, see_through};
 use crate::map::haze::HAZE;
 
 /// Is the water of a map.
@@ -133,6 +134,7 @@ impl Material for Water {
     ) -> Result<(), SpecializedMeshPipelineError> {
         // Whoever is under water sees its surface too.
         descriptor.primitive.cull_mode = None;
+        blend(descriptor, see_through(BlendComponent::REPLACE));
         Ok(())
     }
 }

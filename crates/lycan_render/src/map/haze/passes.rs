@@ -21,7 +21,7 @@ use bevy::render::render_resource::binding_types::{
     uniform_buffer, uniform_buffer_sized,
 };
 use bevy::render::render_resource::{
-    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
+    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
     CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites,
     ComputePassDescriptor, ComputePipelineDescriptor, FragmentState, PipelineCache,
     RenderPipelineDescriptor, SamplerBindingType, ShaderStages, StorageTextureAccess,
@@ -33,6 +33,7 @@ use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniform
 
 use super::{HAZE, Haze, SIZE};
 use crate::map::camera::MapView;
+use crate::map::materials::see_through;
 use crate::map::probes::BLACK;
 use crate::stroke::{Stroke, kept, paint};
 
@@ -90,7 +91,7 @@ pub(crate) fn prepare(
             shader: load_embedded_asset!(assets, "show.wesl"),
             targets: vec![Some(ColorTargetState {
                 format: TextureFormat::Rgba16Float,
-                blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                blend: Some(see_through(BlendComponent::OVER)),
                 write_mask: ColorWrites::ALL,
             })],
             ..default()

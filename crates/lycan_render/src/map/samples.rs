@@ -260,6 +260,11 @@ impl Land {
         })
     }
 
+    /// Returns the same map with shapes that keep more of their own colors in the end.
+    pub fn marked(self) -> Self {
+        self.with(|ready| ready.materials[0].is_exempt = true)
+    }
+
     /// Returns the same map with shapes that are plants, which get this color in the wind.
     pub fn windy(self, color: [f32; 3]) -> Self {
         self.with(|ready| {

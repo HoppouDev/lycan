@@ -50,6 +50,9 @@ With such a limit, the shadows of high trees would come and go whenever the came
 In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
 `shadows.rs` keeps the shadows until the camera, the sun or the map changes.
 
+Characters keep about half of their own colors, so their pixels have `MARK` as alpha, and `grade.wesl` looks for that.
+Whatever light goes through has to blend with `see_through` in `materials/mod.rs`, or the mark behind it gets lost.
+
 ## Air
 
 `Land` has the weather of its map, and `CurrentWeather` is the one that it shows.

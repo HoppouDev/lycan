@@ -65,4 +65,6 @@ pub struct Rays {
     pub film: Vec3,
     /// Is how much this frame counts in the picture of the map, which only the render world knows.
     pub share: f32,
+    /// Is how much of their own colors marked pixels of the map keep, and the exposure of those.
+    pub own: Vec2,
 }

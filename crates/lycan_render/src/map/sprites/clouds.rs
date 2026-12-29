@@ -15,6 +15,7 @@ use super::{COVERING, chance, sprites, squares};
 use crate::map::CurrentWeather;
 use crate::map::haze::HAZE;
 use crate::map::land::Land;
+use crate::map::materials::blend;
 
 /// Is the most clouds that there can be, because no weather of the game has more.
 const MOST: usize = 50;
@@ -236,10 +237,7 @@ impl Material for Cover {
         _: &MeshVertexBufferLayoutRef,
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        let targets = descriptor.fragment.iter_mut();
-        for target in targets.flat_map(|fragment| fragment.targets.iter_mut().flatten()) {
-            target.blend = Some(COVERING);
-        }
+        blend(descriptor, COVERING);
         Ok(())
     }
 }

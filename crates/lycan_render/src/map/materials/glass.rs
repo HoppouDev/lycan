@@ -1,10 +1,14 @@
 //! Has the material for glass on a map, whose shader is a port of that of the game.
 
-use bevy::pbr::Material;
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, BlendComponent, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
 
+use super::{blend, see_through};
 use crate::map::haze::HAZE;
 
 /// Is glass on a map.
@@ -65,5 +69,15 @@ impl Material for Glass {
     /// Lets Bevy draw everything else first, because the shader bends the picture of it.
     fn reads_view_transmission_texture(&self) -> bool {
         true
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        blend(descriptor, see_through(BlendComponent::REPLACE));
+        Ok(())
     }
 }

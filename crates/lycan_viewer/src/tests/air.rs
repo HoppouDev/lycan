@@ -191,9 +191,13 @@ fn rain_falls_without_being_blended_away() {
     };
     let kinds = [("clear", Air::default()), ("rain", rainy)];
     let mut stage = below(BLACK, &kinds);
-    // Drops are the only thing with any blue in front of a green sky.
-    let mut drops = |weather| {
+    // Drops are the only thing with any blue in front of a green sky or a black wall.
+    let mut drops = |weather, has_wall| {
         let world = stage.world();
+        let wall = (Vec3::X * 1000.0, Vec3::splat(1500.0), false);
+        let walls = if has_wall { &[wall][..] } else { &[] };
+        let land = Land::of(walls).lit(Light::default(), BLACK).marked();
+        world.insert_resource(land.in_air(&kinds));
         world.resource_mut::<Settings>().weather = weather;
         world.resource_mut::<Motion>().has_focus = true;
         let eye = Transform::from_xyz(0.0, 3.0, 0.0).looking_to(Vec3::X, Vec3::Y);
@@ -203,15 +207,26 @@ fn rain_falls_without_being_blended_away() {
         }
         let picture = take_picture(&mut stage);
         let size = picture.size();
-        let pixels = (0..size.y / 2).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
-        pixels
-            .filter(|pixel| color_at(&picture, *pixel).blue > 0.5)
-            .count()
+        let pixels = (0..size.y / 2).flat_map(|y| (1..size.x).map(move |x| uvec2(x, y)));
+        let blue = |pixel| color_at(&picture, pixel).blue;
+        let rain: Vec<_> = pixels.filter(|pixel| blue(*pixel) > 0.5).collect();
+        // Blending would make their sides soft.
+        let sides = rain.iter().map(|pixel| blue(*pixel - UVec2::X));
+        let (soft, sharp): (Vec<_>, Vec<_>) = sides
+            .filter(|side| *side <= 0.5)
+            .partition(|side| *side > 0.05);
+        (
+            rain.len(),
+            sharp.len() as f32 / (soft.len() + sharp.len()) as f32,
+        )
     };
-    assert_eq!(drops(WeatherChoice::Clear), 0);
-    let rain = drops(WeatherChoice::Rain);
-    // Hundreds of drops are in front of the camera, and most of them are a few pixels large.
-    assert!((1000..100_000).contains(&rain), "{rain} pixels show rain");
+    assert_eq!(drops(WeatherChoice::Clear, false).0, 0);
+    for has_wall in [false, true] {
+        let (rain, sharp) = drops(WeatherChoice::Rain, has_wall);
+        // Hundreds of drops are in front of the camera, and most of them are a few pixels large.
+        assert!((1000..100_000).contains(&rain), "{rain} pixels show rain");
+        assert!(sharp > 0.25, "{sharp} of the sides are sharp");
+    }
 }
 
 #[test]

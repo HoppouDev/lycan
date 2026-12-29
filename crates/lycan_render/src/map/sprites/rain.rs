@@ -14,6 +14,7 @@ use crate::map::CurrentWeather;
 use crate::map::haze::HAZE;
 use crate::map::heights::Heights;
 use crate::map::land::Land;
+use crate::map::materials::blend;
 
 /// Is how many drops there can be at once.
 const DROPS: u32 = 24_000;
@@ -168,10 +169,7 @@ impl Material for Fall {
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
-        let targets = descriptor.fragment.iter_mut();
-        for target in targets.flat_map(|fragment| fragment.targets.iter_mut().flatten()) {
-            target.blend = Some(FAST);
-        }
+        blend(descriptor, FAST);
         Ok(())
     }
 }

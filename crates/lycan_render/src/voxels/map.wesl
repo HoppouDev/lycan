@@ -1,7 +1,7 @@
 //! Blends each frame of the map into its picture.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import lycan_render::map::materials::grade::graded;
+import lycan_render::map::materials::grade::{LEAST_MARK, MARK, graded};
 import lycan_render::voxels::picture::{Drawn, depth_of_map, layer, map, on_map};
 import lycan_render::voxels::volume::rays;
 
@@ -9,12 +9,14 @@ import lycan_render::voxels::volume::rays;
 fn map_color(pixel: vec2<i32>) -> vec4<f32> {
     let color = textureLoad(map, on_map(pixel), 0);
     let is_there = f32(color.a > 0.0);
-    return vec4<f32>(graded(color.rgb, rays.film) * is_there, is_there);
+    let own = rays.own * f32(color.a >= LEAST_MARK);
+    return vec4<f32>(graded(color.rgb, rays.film, own) * is_there, is_there);
 }
 
 /// Returns how much of a pixel moves too fast to be blended, such as a drop of rain.
 fn haste(pixel: vec2<i32>) -> f32 {
-    let still = textureLoad(map, on_map(pixel), 0).a;
+    let alpha = textureLoad(map, on_map(pixel), 0).a;
+    let still = select(alpha, alpha / MARK, alpha > 1.0);
     return select(0.0, 1.0 - still, still > 0.0);
 }
 

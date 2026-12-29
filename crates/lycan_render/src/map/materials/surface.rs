@@ -4,11 +4,13 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, CompareFunction, Face, RenderPipelineDescriptor, ShaderType,
+    AsBindGroup, BlendState, CompareFunction, Face, RenderPipelineDescriptor, ShaderType,
     SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
 use lycan_map::{Bank, Kind, Plant};
+
+use super::{MARK, blend, see_through};
 
 const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
 /// Is brighter than anything that the picture can show, like the constant in `light.wesl`.
@@ -60,7 +62,7 @@ pub(crate) struct Surface {
 /// Those that a kind does not have are 0.
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 struct Look {
-    /// Is multiplied with the texture, and says how much it covers.
+    /// Is multiplied with the texture, and says how much it covers or that its pixels are marked.
     color: Vec4,
     /// Is how much a pixel of the texture has to cover to be seen at all.
     least: f32,
@@ -125,9 +127,14 @@ impl Surface {
     pub(crate) fn new(material: &lycan_map::Material, textures: &[Handle<Image>]) -> Self {
         let texture = |number: usize| Some(textures[number].clone());
         let bumps = material.bumps;
+        let mut color = Vec4::from_array(material.color);
+        // What light goes through needs its own alpha to blend.
+        if material.is_exempt && (material.cutout.is_some() || color.w >= 1.0) {
+            color.w = MARK;
+        }
         let mut surface = Surface {
             look: Look {
-                color: Vec4::from_array(material.color),
+                color,
                 least: material.cutout.unwrap_or(0.0),
                 roughness: material.roughness,
                 metalness: material.metalness,
@@ -319,11 +326,13 @@ impl Material for Surface {
             .vertex
             .shader_defs
             .contains(&"PREPASS_PIPELINE".into());
-        let blend = key.mesh_key & MeshPipelineKey::BLEND_RESERVED_BITS;
-        if let Some(depth) = &mut descriptor.depth_stencil
-            && !is_for_depth
-            && blend == MeshPipelineKey::BLEND_OPAQUE
-        {
+        if is_for_depth {
+            return Ok(());
+        }
+        let way = key.mesh_key & MeshPipelineKey::BLEND_RESERVED_BITS;
+        if way != MeshPipelineKey::BLEND_OPAQUE {
+            blend(descriptor, see_through(BlendState::ALPHA_BLENDING.color));
+        } else if let Some(depth) = &mut descriptor.depth_stencil {
             depth.depth_compare = Some(CompareFunction::Equal);
             depth.depth_write_enabled = Some(false);
         }

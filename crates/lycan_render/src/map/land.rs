@@ -78,6 +78,13 @@ impl Land {
         )
     }
 
+    /// Returns how much of their own colors marked pixels keep in the end, and the exposure of those.
+    pub fn own(&self) -> Vec2 {
+        let light = &self.light;
+        let exposure = light.exposure.lerp(1.0, light.exposure_exemption);
+        vec2(light.exemption, exposure)
+    }
+
     /// Returns the weather of the map, if it can have any.
     pub fn weather(&self) -> Option<&Weather> {
         self.weather.as_ref()

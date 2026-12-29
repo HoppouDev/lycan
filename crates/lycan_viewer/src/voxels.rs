@@ -77,6 +77,7 @@ pub(crate) fn show(
             least: f32::MAX,
             sun: land.sun(),
             film: land.film(),
+            own: land.own(),
             fog: FOG,
             ..shape
         };
@@ -86,6 +87,7 @@ pub(crate) fn show(
         least: level(settings.least),
         sun: land.sun(),
         film: land.film(),
+        own: land.own(),
         fog: FOG,
         deep: settings.reach as f32 * shape.voxel,
         ..shape
