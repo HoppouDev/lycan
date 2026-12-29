@@ -3,7 +3,7 @@
 use std::num::NonZero;
 use std::ops::ControlFlow;
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, LazyLock, PoisonError, RwLock};
+use std::sync::{Arc, LazyLock, PoisonError, RwLock, Weak};
 use std::thread::available_parallelism;
 use std::time::Instant;
 
@@ -42,8 +42,11 @@ pub(crate) struct Built {
     grid: Grid,
     /// Is how many bricks the textures have on each axis.
     bricks: UVec3,
-    /// Is only locked by the thread while it builds the next ones.
-    pub(crate) voxels: Arc<RwLock<Voxels>>,
+    /// Belongs to the thread, which only locks them while it adds something.
+    ///
+    /// It lets go of them before it builds all of them again, because both would take twice the
+    /// memory.
+    pub(crate) voxels: Weak<RwLock<Voxels>>,
 }
 
 impl Built {
@@ -142,7 +145,7 @@ impl Shape {
             build,
             grid: *voxels.grid(),
             bricks: voxels.bricks(),
-            voxels: Arc::clone(&self.voxels),
+            voxels: Arc::downgrade(&self.voxels),
         }
     }
 }
@@ -291,13 +294,14 @@ mod tests {
                 News::Built(built) => Some(built),
                 _ => None,
             });
-            let voxels = built.unwrap().voxels;
+            let link = built.unwrap().voxels;
+            let voxels = link.upgrade().unwrap();
             let levels = [HERE, THERE].map(|place| voxels.read().unwrap().level(place));
-            (voxels, levels)
+            (link, levels)
         };
         let (voxels, [before, _]) = build(100);
         let (grown, [here, there]) = build(200);
-        assert!(Arc::ptr_eq(&voxels, &grown), "everything was built again");
+        assert!(voxels.ptr_eq(&grown), "everything was built again");
         assert!(here > before && before > 0.0, "{before} became {here}");
         assert!(there <= 0.0, "nobody was there before");
 
@@ -306,7 +310,8 @@ mod tests {
             .map(build)
             .skip_while(|(_, [_, there])| *there <= 0.0);
         let (fresh, _) = later.next().unwrap();
-        assert!(!Arc::ptr_eq(&voxels, &fresh));
+        assert!(!voxels.ptr_eq(&fresh));
+        assert_eq!(voxels.strong_count(), 0, "the old ones still take memory");
         assert!(
             start.elapsed() < Duration::from_secs(20),
             "this takes too long"

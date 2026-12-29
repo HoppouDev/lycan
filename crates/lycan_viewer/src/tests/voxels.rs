@@ -1,6 +1,6 @@
 //! Checks that voxels look like the time that was calculated.
 
-use std::sync::Arc;
+use std::sync::Weak;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -42,7 +42,8 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     let world = stage.world();
     let mut view = world.query_filtered::<(&Camera, &GlobalTransform, &Rays), With<View>>();
     let (camera, transform, rays) = view.single(world).unwrap();
-    let voxels = world.resource::<Built>().voxels.read().unwrap();
+    let voxels = world.resource::<Built>().voxels.upgrade().unwrap();
+    let voxels = voxels.read().unwrap();
     let back = colors::color(colors::NIGHT).to_srgba();
     let is_drawn = |pixel: UVec2| {
         let color = color_at(&picture, pixel);
@@ -194,7 +195,7 @@ fn voxels_are_only_built_while_they_are_shown_and_the_map_needs_none() {
     for _ in 0..2 {
         stage.world().resource_mut::<Settings>().has_voxels = true;
         run_until(&mut stage, |world| world.contains_resource::<Built>());
-        let voxels = Arc::downgrade(&stage.world().resource::<Built>().voxels);
+        let voxels = Weak::clone(&stage.world().resource::<Built>().voxels);
         stage.world().resource_mut::<Settings>().has_voxels = false;
         // Threads let go of them a bit later.
         run_until(&mut stage, |_| voxels.strong_count() == 0);

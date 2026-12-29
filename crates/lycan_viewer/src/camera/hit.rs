@@ -28,8 +28,8 @@ pub(super) fn middle(
     rays: &Rays,
 ) -> Option<f32> {
     let (eye, forward) = (transform.translation, transform.forward());
-    let voxels = match built {
-        Some(built) => (built.voxels.try_read().ok()?).hit(eye, *forward, rays.least),
+    let voxels = match built.and_then(|built| built.voxels.upgrade()) {
+        Some(voxels) => (voxels.try_read().ok()?).hit(eye, *forward, rays.least),
         None => None,
     };
     let hit = nearest(voxels, terrain.hit(Ray3d::new(eye, forward)));
@@ -75,7 +75,8 @@ pub(super) fn anchor(
     terrain: &mut Terrain,
 ) -> Option<DVec3> {
     let ray = camera.viewport_to_world(transform, mouse).ok()?;
-    let voxels = built.and_then(|built| built.voxels.try_read().ok());
+    let voxels = built.and_then(|built| built.voxels.upgrade());
+    let voxels = voxels.as_ref().and_then(|voxels| voxels.try_read().ok());
     let hit = voxels.and_then(|voxels| voxels.hit(ray.origin, *ray.direction, rays.least));
     let hit = nearest(hit, terrain.hit(ray));
     let to_view = transform.affine().inverse();
