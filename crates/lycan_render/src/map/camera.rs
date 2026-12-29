@@ -19,7 +19,7 @@ use super::characters::Rig;
 use super::haze::Haze;
 use super::land::Land;
 use super::probes;
-use super::{CAST_LAYER, MAP_LAYER, Scenery};
+use super::{CAST_LAYER, MAP_LAYER, SUNS_LAYER, Scenery};
 use crate::rest::{Halved, Rest};
 
 /// Is how far away the map can be seen in meters, which is much more than its size.
@@ -293,11 +293,20 @@ fn resize(images: &mut Assets<Image>, picture: &ImageRenderTarget, size: UVec2) 
 /// Draws maps only for views that need a new picture of them, and characters for all while there are any.
 pub(super) fn rest(
     views: Query<(&Camera, &Rest, &Backdrop, &TemporalJitter), Without<MapView>>,
-    mut cameras: Query<(&ChildOf, &mut Camera, &mut TemporalJitter, Has<CastView>), With<MapView>>,
+    mut cameras: Query<
+        (
+            &ChildOf,
+            &mut Camera,
+            &mut TemporalJitter,
+            &mut RenderLayers,
+            Has<CastView>,
+        ),
+        With<MapView>,
+    >,
     characters: Query<&InheritedVisibility, With<Rig>>,
 ) {
     let has_cast = characters.iter().any(|visibility| visibility.get());
-    for (ChildOf(view), mut camera, mut jitter, is_cast) in &mut cameras {
+    for (ChildOf(view), mut camera, mut jitter, mut layers, is_cast) in &mut cameras {
         let Ok((view, rest, backdrop, own)) = views.get(*view) else {
             continue;
         };
@@ -306,6 +315,11 @@ pub(super) fn rest(
                 true => has_cast,
                 false => rest.needs_map && backdrop.version > 0,
             };
+        let layer = if is_cast { CAST_LAYER } else { MAP_LAYER };
+        layers.set_if_neq(match is_cast || has_cast && rest.has_shadows {
+            true => RenderLayers::from_layers(&[layer, SUNS_LAYER]),
+            false => RenderLayers::layer(layer),
+        });
         // Characters are averaged with the view, and the map with its voxels.
         if is_cast {
             jitter.offset = own.offset;

@@ -4,11 +4,17 @@ use std::{env, fs};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::pbr::{ShadowView, ViewLightEntities};
 use bevy::prelude::*;
+use bevy::render::RenderApp;
 use lycan_map::Light;
-use lycan_render::{Cast, Character, Costumes, Land};
+use lycan_render::{Backdrop, Cast, Character, Costumes, Land};
 
-use super::{color_at, difference, open_with_someone_at, put_camera, run_until, take_last_picture};
+use super::{
+    color_at, difference, open_with_someone_at, put_camera, run_until, take_last_picture,
+    take_picture,
+};
+use crate::camera::Motion;
 use crate::picture::TakePicture;
 use crate::settings::{PictureSize, Settings};
 use crate::status::Status;
@@ -144,6 +150,8 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
     world.resource_mut::<Cast>().show(costumes);
     let outfit = "top=sleeve".to_owned();
     let someone = world.spawn(Character { outfit }).id();
+    // The map only gets their shadows while it goes on.
+    world.resource_mut::<Motion>().has_focus = true;
     let mut shoot = |change: &dyn Fn(&mut World), eye: Vec3, places: &[Vec3]| {
         let world = stage.world();
         change(world);
@@ -151,7 +159,10 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
             world,
             Transform::from_translation(eye).looking_to(Vec3::NEG_Y, Vec3::NEG_Z),
         );
-        let picture = take_last_picture(&mut stage);
+        for _ in 0..60 {
+            stage.update();
+        }
+        let picture = take_picture(&mut stage);
         let world = stage.world();
         let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
         let (camera, transform) = view.single(world).unwrap();
@@ -256,4 +267,86 @@ fn characters_shine_through_walls_and_are_in_saved_pictures() {
     stage.world().despawn(someone);
     let empty = red(&take_last_picture(&mut stage));
     assert!(empty < 0.05, "the hand stays, {empty}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn only_the_shadows_of_people_are_drawn_again_when_they_walk() {
+    let ground = (Vec3::ZERO, vec3(20.0, 0.1, 20.0), false);
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(Land::of(&[ground]).lit(super::light(), [0.5; 3]));
+    let costumes = Box::new(Costumes::sample());
+    world.resource_mut::<Cast>().show(costumes);
+    let someone = world.spawn(Character::default()).id();
+    world.resource_mut::<Motion>().has_focus = true;
+    let eye = Transform::from_xyz(0.0, 8.0, 0.0);
+    put_camera(world, eye.looking_to(Vec3::NEG_Y, Vec3::NEG_Z));
+    for _ in 0..60 {
+        stage.update();
+    }
+    let version = |world: &mut World| {
+        let mut views = world.query::<&Backdrop>();
+        views.single(world).unwrap().version()
+    };
+    let before = version(stage.world());
+    // The first sun is that of the map, and the second one that of people.
+    let mut drawn = [0; 2];
+    for step in 1..=30 {
+        let mut place = stage.world().get_mut::<Transform>(someone).unwrap();
+        place.translation.x = step as f32 * 0.1;
+        stage.update();
+        let render = stage.app().sub_app_mut(RenderApp).world_mut();
+        let mut views = render.query::<&ViewLightEntities>();
+        let lights = views.iter(render).flat_map(|view| &view.lights);
+        let parts: Vec<_> = lights.copied().collect();
+        let mut names = render.query::<&ShadowView>();
+        for part in names.iter_many(render, parts) {
+            drawn[usize::from(part.unwrap().pass_name.contains("light_1"))] += 1;
+        }
+    }
+    assert_eq!(version(stage.world()), before);
+    assert_eq!(drawn[0], 0, "the shadows of the map are drawn again");
+    // The first frames of the program can still be on their way.
+    assert!((50..=60).contains(&drawn[1]), "{} were drawn", drawn[1]);
+
+    let shadows = |picture: &Image, world: &mut World| {
+        let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+        let (camera, transform) = view.single(world).unwrap();
+        let places = [
+            vec3(-3.0, 0.05, 2.0),
+            vec3(-0.26, 0.05, 0.0),
+            vec3(2.74, 0.05, 0.0),
+        ];
+        let [ground, old, new] = places
+            .map(|place| camera.world_to_viewport(transform, place).unwrap())
+            .map(|pixel| color_at(picture, pixel.as_uvec2()).green);
+        [old, new].map(|color| color < ground - 0.1)
+    };
+    for _ in 0..30 {
+        stage.update();
+    }
+    let picture = take_picture(&mut stage);
+    assert_eq!(shadows(&picture, stage.world()), [false, true]);
+    // People go on without the focus, so the map can't wait for them to rest.
+    stage.world().resource_mut::<Motion>().has_focus = false;
+    for step in 1..=10 {
+        let mut place = stage.world().get_mut::<Transform>(someone).unwrap();
+        place.translation.x = 3.0 + step as f32 * 0.5;
+        stage.update();
+    }
+    let left = take_picture(&mut stage);
+    stage.world().despawn(someone);
+    stage.world().resource_mut::<Motion>().has_focus = true;
+    for _ in 0..60 {
+        stage.update();
+    }
+    let empty = take_picture(&mut stage);
+    // This is where the shadow was last.
+    let mut view = (stage.world()).query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(stage.world()).unwrap();
+    let pixel = camera.world_to_viewport(transform, vec3(2.74, 0.05, 0.0));
+    let pixel = pixel.unwrap().as_uvec2();
+    let rest = difference(color_at(&left, pixel), color_at(&empty, pixel));
+    assert!(rest < 0.02, "{rest} of the shadow stays");
 }

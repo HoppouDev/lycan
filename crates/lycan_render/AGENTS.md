@@ -48,7 +48,9 @@ Everything toward the sun throws a shadow, however far away it is.
 The game limits that by what the camera sees, so some places that are sunny there are shady here.
 With such a limit, the shadows of high trees would come and go whenever the camera turns.
 In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
-`shadows.rs` keeps the shadows until the camera, the sun or the map changes.
+`shadows.rs` keeps each layer of the shadows until the camera, its sun or what throws them changes.
+Characters have a sun of their own, the `CastSun`, so that only their shadows are drawn again when they move.
+It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
 
 Those shadows miss what is thinner than a few centimeters, or as close as that to what is behind it, such as hair before a face.
 `contact.wesl` finds these in the depth of the picture like the game does, but only for solid surfaces that the sun reaches, because nothing else is in that depth.
@@ -100,6 +102,8 @@ Characters have a camera of their own, the `CastView`, because the picture of th
 It draws them with the light, the haze and the shaders of the map whenever the view draws.
 `show_cast` in `voxels/map.wesl` then puts them into the view, where they shine through like all people.
 
+Their shadows are only on the map while `Rest::has_shadows` says so, because they would stay behind on a map that is not drawn again.
+
 A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters with the next update.
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
 Its `Rig` then has an entity for each bone, and turning those is all that a pose needs.
@@ -136,7 +140,7 @@ Nothing uses them yet, and they depend on no physics engine.
 - Never change materials to move something, because Bevy then prepares all of their copies again.
 - Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
 - Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
-- Never move anything on the map that throws a shadow, because the shadows are kept.
+- Never move anything on the map that throws a shadow, because the shadows are kept, unless it is a character.
   Only the bones of characters may move, because `characters::notice` has everything drawn again.
 - Give each new pass a span, or its time is missing in the benchmark.
 

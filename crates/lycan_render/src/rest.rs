@@ -33,6 +33,8 @@ pub struct Rest {
     pub needs_map: bool,
     /// Says whether time goes on for the map, which then looks different in each frame.
     pub is_live: bool,
+    /// Says whether characters throw shadows onto the map, which only follow them while it is drawn.
+    pub has_shadows: bool,
 }
 
 impl Rest {
@@ -44,6 +46,7 @@ impl Rest {
             missing: Arc::new(AtomicU32::new(voxel_frames)),
             needs_map: true,
             is_live: false,
+            has_shadows: true,
         }
     }
 

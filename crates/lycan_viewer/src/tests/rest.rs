@@ -145,6 +145,8 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     // These frames only count while the voxels are not drawn.
     assert!(frame > 80, "the voxels are drawn again until frame {frame}");
     stage.world().resource_mut::<Motion>().has_focus = false;
+    // One more picture is without the shadows of people.
+    stage.update();
     stage.update();
     assert!(!is_map_drawn(&mut stage), "it goes on without the focus");
 }

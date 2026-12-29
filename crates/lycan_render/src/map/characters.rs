@@ -15,8 +15,10 @@ use lycan_map::{Bone, Joint, Physique, Piece, Swing, Wardrobe};
 use lycan_recording::METERS;
 
 use super::CAST_LAYER;
-use super::land::{Coat, Land, Stock};
+use super::land::{Coat, FRESH, Stock};
+use super::light::CastSun;
 use super::ready::{image, mesh};
+use super::shadows::Version;
 
 /// Is someone who looks as in the game, and stands on the place of this entity.
 ///
@@ -134,6 +136,8 @@ pub struct Cast {
     /// Is a wardrobe that nobody uses yet.
     next: Option<Box<Costumes>>,
     shared: Option<Shared>,
+    /// Is for how many more frames something may be missing, because not everything arrives at once.
+    fresh: u32,
 }
 
 /// Is a wardrobe that Bevy has.
@@ -313,7 +317,6 @@ fn swing(commands: &mut Commands, piece: &Piece, bones: &[Entity]) {
 pub(super) fn dress(
     mut commands: Commands,
     mut cast: ResMut<Cast>,
-    mut land: ResMut<Land>,
     mut stock: Stock,
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     mut characters: Query<(Entity, Ref<Character>, Option<&mut Rig>)>,
@@ -329,20 +332,22 @@ pub(super) fn dress(
     let Some(body) = shared.wardrobe.pieces.first() else {
         return;
     };
+    let mut is_dressed = false;
     for (entity, character, rig) in &mut characters {
         let outfit = &character.outfit;
         match rig {
             Some(mut rig) if !is_new => {
                 if character.is_changed() {
+                    is_dressed = true;
                     let worn = shared.dress(&mut commands, &mut stock, &rig, body, outfit);
                     for old in mem::replace(&mut rig.worn, worn) {
                         // Some hang on others, which are gone already.
                         commands.entity(old).try_despawn();
                     }
-                    land.bypass_change_detection().refresh();
                 }
             }
             old => {
+                is_dressed = true;
                 if let Some(old) = old {
                     commands.entity(old.root).despawn();
                 }
@@ -352,11 +357,15 @@ pub(super) fn dress(
             }
         }
     }
+    if is_dressed {
+        cast.fresh = FRESH;
+    }
 }
 
-/// Lets the map show characters that came, moved or left.
+/// Lets the shadows of characters follow those that came, moved, dressed or left.
 pub(super) fn notice(
-    mut land: ResMut<Land>,
+    mut cast: ResMut<Cast>,
+    mut suns: Query<&mut Version, With<CastSun>>,
     moved: Query<
         (),
         (
@@ -366,8 +375,14 @@ pub(super) fn notice(
     >,
     mut left: RemovedComponents<Moving>,
 ) {
-    if left.read().count() > 0 || !moved.is_empty() {
-        land.bypass_change_detection().refresh();
+    let is_fresh = cast.fresh > 0;
+    if is_fresh {
+        cast.fresh -= 1;
+    }
+    if left.read().count() > 0 || is_fresh || !moved.is_empty() {
+        for mut version in &mut suns {
+            version.0 += 1;
+        }
     }
 }
 
@@ -381,8 +396,7 @@ mod tests {
     /// Returns a program without a window that only dresses characters.
     fn program() -> App {
         let mut app = App::new();
-        app.init_resource::<Land>()
-            .init_resource::<Cast>()
+        app.init_resource::<Cast>()
             .init_resource::<Assets<Image>>()
             .init_resource::<Assets<Mesh>>()
             .init_resource::<Assets<SkinnedMeshInverseBindposes>>()

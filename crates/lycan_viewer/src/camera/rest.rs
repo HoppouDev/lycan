@@ -6,7 +6,7 @@ use bevy::anti_alias::fxaa::Fxaa;
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
-use lycan_render::{Backdrop, Halved, Look, Rays, Rest, shake};
+use lycan_render::{Backdrop, Cast, Halved, Look, Rays, Rest, shake};
 
 use crate::view::View;
 use crate::weather::Outlook;
@@ -108,14 +108,14 @@ pub(crate) fn rest(
     time: Res<Time<Real>>,
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
-    (motion, outlook): (Res<Motion>, Res<Outlook>),
+    (motion, outlook, cast): (Res<Motion>, Res<Outlook>, Res<Cast>),
     mut last: Local<Seen>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let (mut camera, rays, mut rest, mut jitter, transform, look, mut halved, mut edges, backdrop) =
         camera.into_inner();
     let seen = Seen::new(&camera, transform, rays, *look, backdrop);
-    let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0);
+    let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0) || cast.is_changed();
     let is_new = std::mem::replace(&mut *last, seen) != seen;
     if !is_new {
         *pace = Pace::default();
@@ -133,14 +133,20 @@ pub(crate) fn rest(
     let is_different = is_moved || is_stirred;
     let is_live = motion.has_focus || outlook.is_changing();
     rest.is_live = is_live && backdrop.version() > 0;
+    // One more picture of the map ends the shadows of people, who go on without them.
+    let had_shadows = std::mem::replace(&mut rest.has_shadows, is_live);
+    let loses_shadows = had_shadows && !is_live;
     let left = match is_different || motion.next.is_some() {
         true => rest.start_over(),
         false => rest.go_on(),
     };
     let needs_voxels = rest.needs_map;
-    rest.needs_map |= is_moved || rest.is_live;
-    let is_active =
-        is_different || rest.is_live || needs_voxels || motion.next.is_none() && left > 0;
+    rest.needs_map |= is_moved || rest.is_live || loses_shadows;
+    let is_active = is_different
+        || loses_shadows
+        || rest.is_live
+        || needs_voxels
+        || motion.next.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;
     }

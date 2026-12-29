@@ -26,8 +26,8 @@ use super::sprites::clouds::{self, Cover};
 use super::sprites::rain::{self, Fall};
 use super::{MAP_LAYER, Scenery};
 
-/// Is how many frames after a map came its picture may still miss something.
-const FRESH: u32 = 3;
+/// Is how many frames after a map or clothes came the picture may still miss something.
+pub(super) const FRESH: u32 = 3;
 
 /// Is the map that is shown.
 #[derive(Debug, Default, Resource)]
@@ -89,13 +89,6 @@ impl Land {
     /// Returns the weather of the map, if it can have any.
     pub fn weather(&self) -> Option<&Weather> {
         self.weather.as_ref()
-    }
-
-    /// Lets the picture and the shadows show what else has changed.
-    pub(super) fn refresh(&mut self) {
-        if self.root.is_some() {
-            self.fresh = FRESH;
-        }
     }
 
     /// Returns whether a place is where one can walk.

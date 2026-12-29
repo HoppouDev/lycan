@@ -49,6 +49,7 @@ While voxels grow, as in the running game, they are not averaged, because their 
 Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
 Nothing spawns characters yet, because people are still capsules.
 While the window has the focus or the weather changes, `Rest::is_live` lets the map go on.
+When that ends, the map is drawn once more without the shadows of people.
 `clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
 `weather::follow` alone decides on the weather, and gives it to the renderer as a `Change`.

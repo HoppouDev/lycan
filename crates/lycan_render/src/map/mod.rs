@@ -37,6 +37,8 @@ use self::sprites::rain::{self, Fall};
 const MAP_LAYER: usize = 2;
 /// Keeps characters apart from the map, whose picture stays the same while they move.
 const CAST_LAYER: usize = 3;
+/// Is the layer of cameras that see the shadows of both the map and the characters.
+const SUNS_LAYER: usize = 4;
 
 /// Is how much of the map is shown.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
