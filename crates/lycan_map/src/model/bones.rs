@@ -134,7 +134,7 @@ pub(super) fn find(bones: &[Bone], name: &Value) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::f32::consts::FRAC_PI_2;
 
     use serde_json::{Value as Json, json};
@@ -144,8 +144,20 @@ mod tests {
     use crate::model::buffer::tests::square;
     use crate::resource::tests::{Packing, file};
 
-    /// Writes a square with an arm to its right, which a mesh and a model count in another order.
     fn model(parents: [i32; 2], names: [&str; 2], packing: Packing) -> Resource {
+        Resource::new(compile(parents, names, packing, &["a.vmat"], &[])).unwrap()
+    }
+
+    /// Writes a square with an arm to its right, which a mesh and a model count in another order.
+    ///
+    /// It has the square once for each material.
+    pub(crate) fn compile(
+        parents: [i32; 2],
+        names: [&str; 2],
+        packing: Packing,
+        materials: &[&str],
+        others: &[(&str, &[u8])],
+    ) -> Vec<u8> {
         let turn = Quat::from_rotation_z(FRAC_PI_2).to_array();
         let data = json!({ "m_modelSkeleton": {
             "m_boneName": ["root", "arm"], "m_nParent": parents,
@@ -155,11 +167,14 @@ mod tests {
         let bone = |name: &str, rows: [f32; 12]| -> Json {
             json!({ "m_boneName": name, "m_invBindPose": rows })
         };
-        let mesh = json!({
-            "m_sceneObjects": [{ "m_drawCalls": [{
+        let calls = materials.iter().map(|material| -> Json {
+            json!({
                 "m_vertexBuffers": [{ "m_hBuffer": 0 }], "m_indexBuffer": { "m_hBuffer": 0 },
-                "m_nIndexCount": 6, "m_material": "a.vmat",
-            }] }],
+                "m_nIndexCount": 6, "m_material": material,
+            })
+        });
+        let mesh = json!({
+            "m_sceneObjects": [{ "m_drawCalls": calls.collect::<Vec<_>>() }],
             "m_skeleton": { "m_bones": [
                 bone(names[0], [0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]),
                 bone(names[1], [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
@@ -176,7 +191,7 @@ mod tests {
             ("MBUF", square(packing, [0, 1, 3, 0, 3, 2])),
         ];
         let blocks = blocks.each_ref().map(|(name, block)| (*name, &**block));
-        Resource::new(file(&blocks, b"")).unwrap()
+        file(&[&blocks, others].concat(), b"")
     }
 
     /// Returns where the bones hold the corners of the only mesh.

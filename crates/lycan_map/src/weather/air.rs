@@ -4,7 +4,7 @@ use glam::{Vec3, Vec4, Vec4Swizzles};
 use serde_json::Value;
 
 use crate::error::Error;
-use crate::json::numbers;
+use crate::json::{number, numbers};
 
 /// Is what one sees of the weather at a moment. All colors are linear.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -97,14 +97,6 @@ impl Air {
             rain: number(self.rain, other.rain),
         }
     }
-}
-
-/// Reads a number that has to be there.
-pub(super) fn number(values: &Value, name: &'static str) -> Result<f32, Error> {
-    let number = values[name].as_f64().map(|number| number as f32);
-    number
-        .filter(|number| number.is_finite())
-        .ok_or(Error::Missing(name))
 }
 
 /// Reads a color that has to be there, without its alpha.

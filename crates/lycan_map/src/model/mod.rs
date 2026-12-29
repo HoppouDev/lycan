@@ -1,9 +1,7 @@
 //! Reads the meshes of models.
 
-#[cfg_attr(not(test), expect(dead_code, reason = "characters are not read yet"))]
 pub(crate) mod bones;
 mod buffer;
-#[cfg_attr(not(test), expect(dead_code, reason = "characters are not read yet"))]
 pub(crate) mod physics;
 
 use heatel::kv3::Value;

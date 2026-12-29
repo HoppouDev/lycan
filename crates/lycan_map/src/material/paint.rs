@@ -323,8 +323,9 @@ mod tests {
             panic!("{:?} is no skin", known.kind);
         };
         assert_eq!((skin.ambience, skin.weight), (0.75, 1.0));
-        assert_eq!((skin.mask, skin.covers), (1, [None; 2]));
-        assert_eq!(textures[1], ("b.vtex".to_owned(), Content::Numbers));
+        assert_eq!(skin.covers, [None; 2]);
+        let mask = ("b.vtex".to_owned(), Content::Numbers);
+        assert_eq!(textures[skin.mask], mask);
         let broken = body.with(&mut |name, _| (name != "b.vtex").then_some(0));
         assert_eq!(broken.kind, Kind::Plain);
     }
@@ -350,14 +351,12 @@ mod tests {
             mouth: tile("mouth"),
             eyebrows: tile("eyebrows"),
         };
-        let face = read_with("face", &settings, Some(&pictures)).unwrap();
+        let paint = read_with("face", &settings, Some(&pictures));
+        let paint = paint.unwrap().material;
         // It has no holes, because it is see-through.
-        assert_eq!(
-            (face.material.cutout, face.material.casts_shadow),
-            (None, false)
-        );
+        assert_eq!((paint.cutout, paint.casts_shadow), (None, false));
         let mut numbers = Vec::new();
-        let known = face.material.with(&mut |name, content| {
+        let known = paint.with(&mut |name, content| {
             numbers.extend((content == Content::Numbers).then(|| name.clone()));
             Some(name.len())
         });
@@ -371,6 +370,9 @@ mod tests {
             (5, 8)
         );
         assert_eq!(face.pictures.irises.corner, [0.25, 0.5]);
+        // Without one of them, it is nowhere to be seen.
+        let broken = paint.with(&mut |name, _| (name != "mouth").then_some(0));
+        assert_eq!((broken.kind, broken.color[3]), (Kind::Plain, 0.0));
     }
 
     #[test]

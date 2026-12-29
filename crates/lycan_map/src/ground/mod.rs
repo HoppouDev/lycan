@@ -92,8 +92,7 @@ impl<T> Ground<T> {
 impl Ground<String> {
     /// Reads the ground, whose corner is at a place on the map.
     pub(crate) fn open(folders: &Folders, name: &str, place: Affine3A) -> Result<Self, Error> {
-        let path = folders.path(name).ok_or(Error::Missing("ground"))?;
-        let file = Resource::open(&path)?;
+        let file = folders.open(name, "ground")?;
         let json = file.json()?;
         let number = |name: &'static str| {
             let number = json[name].as_f64().ok_or(Error::Missing(name))?;

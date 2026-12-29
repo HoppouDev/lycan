@@ -1,6 +1,6 @@
 # lycan_map
 
-This library reads the maps of the game from the workshop files that Steam keeps, so that a program can draw them.
+This library reads the maps and characters of the game from the workshop files that Steam keeps, so that a program can draw them.
 
 The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole project, and [STYLE.md](../../STYLE.md) the style.
 
@@ -22,13 +22,15 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `ground/` | Reads the painted ground, and gives it fewer triangles |
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
+| `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
 | `error.rs` | Says why a file can't be used |
 
 ## Rules
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-- An update of the game can change any file, so leave out what is broken and name it in `Map::problems`.
+  Only one needs those of the game, because it puts on everything that they have: `cargo test -p lycan_map -- --ignored`.
+- An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.
   Places in files are counted from where they are written, so add `offset_of!` of their field.
@@ -41,6 +43,9 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Whatever moves is no part of a map, such as animals.
-  So `model::read` leaves out bones, and only `model::bones` and `model::physics` read what moves.
+  So `model::read` leaves out bones, and only `character/` reads them, with `model::bones` and `model::physics`.
   `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.
+- Everyone shares one `Wardrobe`, and an `Outfit` only has the numbers of its pieces and their colored materials.
+  Pieces keep their own places of bones, because some were made for a slightly different body.
+- Values of physics are those of the files, in inches, kilograms and seconds, and belong to no physics engine.
 - The rule in `weather/clock.rs` has to stay exactly like in the game, with all its overflows, or the weather is another one.

@@ -3,6 +3,8 @@
 use glam::{Affine3A, Quat, Vec3};
 use serde_json::Value;
 
+use crate::error::Error;
+
 /// Returns the values of a list, or none for anything else.
 pub(crate) fn list(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
@@ -11,6 +13,19 @@ pub(crate) fn list(value: &Value) -> &[Value] {
 /// Returns the name of a file, which older files have without its id.
 pub(crate) fn path(value: &Value) -> Option<&str> {
     value["Path"].as_str().or(value.as_str())
+}
+
+/// Returns the name of a texture, which is either a file or made from a picture.
+pub(crate) fn texture(value: &Value) -> Option<&str> {
+    value["compiled"].as_str().or_else(|| path(value))
+}
+
+/// Reads a number that has to be there.
+pub(crate) fn number(values: &Value, name: &'static str) -> Result<f32, Error> {
+    let number = values[name].as_f64().map(|number| number as f32);
+    number
+        .filter(|number| number.is_finite())
+        .ok_or(Error::Missing(name))
 }
 
 /// Reads numbers with commas in between.

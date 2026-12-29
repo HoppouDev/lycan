@@ -1,10 +1,12 @@
-//! Reads maps of the game from the workshop files that Steam keeps on this computer.
+//! Reads maps and characters of the game from the workshop files that Steam keeps on this computer.
 //!
 //! [`Map::open`] returns meshes, textures and where they stand, without knowing how to draw them.
+//! [`Wardrobe::open`] returns everything of which characters are made, and dresses them.
 //! All places are in inches with z up, like in recordings.
 
 #![forbid(unsafe_code)]
 
+mod character;
 mod cut;
 mod error;
 mod folders;
@@ -25,6 +27,9 @@ mod shape;
 mod texture;
 mod weather;
 
+pub use crate::character::{
+    Lean, Outfit, Pace, Physique, Piece, Skinned, Swim, Swing, Trigger, Walk, Wardrobe, Worn,
+};
 pub use crate::cut::Area;
 pub use crate::error::Error;
 pub use crate::ground::{Ground, Layer};
@@ -36,7 +41,7 @@ pub use crate::material::{
 };
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::model::bones::{Bind, Bone};
-pub use crate::model::physics::{Body, Collider, Drive, Joint, Solid, Surface};
+pub use crate::model::physics::{Body, Collider, Drive, Joint, Limb, Ragdoll, Solid, Surface};
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};

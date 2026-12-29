@@ -14,8 +14,8 @@ pub(super) struct Settings(Value);
 
 impl Settings {
     pub(super) fn open(folders: &Folders, name: &str) -> Result<Self, Error> {
-        let path = folders.path(name).ok_or(Error::Missing("material"))?;
-        Ok(Settings(kv3::read(Resource::open(&path)?.block("DATA")?)?))
+        let file = folders.open(name, "material")?;
+        Ok(Settings(kv3::read(file.block("DATA")?)?))
     }
 
     /// Returns the name of the shader without its folder and its ending.

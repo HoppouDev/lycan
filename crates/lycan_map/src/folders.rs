@@ -5,6 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::error::Error;
+use crate::resource::Resource;
+
 /// Is the number of the game at Steam, which names the folder with its workshop items.
 const GAME: &str = "590830";
 /// Are the folders of the game itself, from which maps can use materials.
@@ -56,6 +59,11 @@ impl Folders {
         let name = compiled(name);
         let paths = self.folders.iter().map(|folder| folder.join(&name));
         paths.into_iter().find(|path| path.is_file())
+    }
+
+    /// Opens a file by its name, whose kind is in the error when it is missing.
+    pub(crate) fn open(&self, name: &str, kind: &'static str) -> Result<Resource, Error> {
+        Resource::open(&self.path(name).ok_or(Error::Missing(kind))?)
     }
 
     /// Returns folders that only consist of this one.

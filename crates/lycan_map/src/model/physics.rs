@@ -87,11 +87,9 @@ pub struct Collider {
     pub surface: Surface,
 }
 
-/// Is a part of a character that falls over, which moves with a bone.
+/// Says how something reacts to forces, and what others can touch of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Body {
-    /// Is the number of the bone, from which all places here are seen.
-    pub bone: usize,
     /// Are what others can touch of it.
     pub colliders: Vec<Collider>,
     /// Is its mass in kilograms, or nothing if it follows from its size and surface.
@@ -108,14 +106,23 @@ pub struct Body {
     pub gravity: f32,
 }
 
-/// Is a joint between two bodies, which can bend in all directions and twist.
+/// Is a part of a character that falls over, which moves with a bone.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limb {
+    /// Is the number of the bone.
+    pub bone: usize,
+    /// Is its body, whose places are seen from the bone.
+    pub body: Body,
+}
+
+/// Is a joint between two limbs, which can bend in all directions and twist.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Joint {
-    /// Are the numbers of both bodies.
-    pub bodies: [usize; 2],
-    /// Are where the joint is, seen from the bone of each body.
+    /// Are the numbers of both limbs.
+    pub limbs: [usize; 2],
+    /// Are where the joint is, seen from the bone of each limb.
     pub places: [Vec3; 2],
-    /// Are how the joint is turned, seen from the bone of each body.
+    /// Are how the joint is turned, seen from the bone of each limb.
     ///
     /// It twists around the z axis of these.
     pub turns: [Quat; 2],
@@ -125,7 +132,7 @@ pub struct Joint {
     pub twist: Option<[f32; 2]>,
     /// Is what moves it, or slows it.
     pub drive: Drive,
-    /// Says whether its bodies touch each other.
+    /// Says whether its limbs touch each other.
     pub collides: bool,
     /// Is the force that breaks it, unless nothing does.
     pub break_force: Option<f32>,
@@ -161,11 +168,13 @@ impl Drive {
     const FRICTION: f32 = 0.5;
 }
 
-/// Says how a model falls over.
+/// Says how a character falls over.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Ragdoll {
-    pub(crate) bodies: Vec<Body>,
-    pub(crate) joints: Vec<Joint>,
+pub struct Ragdoll {
+    /// Are the parts that fall.
+    pub limbs: Vec<Limb>,
+    /// Hold them together.
+    pub joints: Vec<Joint>,
 }
 
 /// Reads how a model with these bones falls over, and names what is left out.
@@ -182,7 +191,7 @@ pub(crate) fn read(
         problem("surface");
     }
     let names = list(&data, "m_boneNames").iter();
-    let bodies = names.zip(list(&data, "m_parts")).map(|(name, part)| {
+    let limbs = names.zip(list(&data, "m_parts")).map(|(name, part)| {
         let shapes = part.get("m_rnShape")?;
         let others = ["m_spheres", "m_hulls", "m_meshes"];
         if others
@@ -191,25 +200,28 @@ pub(crate) fn read(
         {
             problem("shape");
         }
-        body(part, find(bones, name)?, surface)
+        Some(Limb {
+            bone: find(bones, name)?,
+            body: body(part, surface)?,
+        })
     });
-    let bodies: Option<Vec<Body>> = bodies.collect();
-    let bodies = bodies.ok_or(Error::Unknown("body"))?;
+    let limbs: Option<Vec<Limb>> = limbs.collect();
+    let limbs = limbs.ok_or(Error::Unknown("body"))?;
     let mut joints = Vec::new();
     for one in list(&data, "m_joints") {
         match one.get("m_nType").and_then(Value::as_u64) {
             // The game makes the same joint of these three types.
             Some(1 | 4 | 10) => {
-                joints.push(joint(one, bodies.len()).ok_or(Error::Unknown("joint"))?);
+                joints.push(joint(one, limbs.len()).ok_or(Error::Unknown("joint"))?);
             }
             _ => problem("joint"),
         }
     }
-    Ok(Ragdoll { bodies, joints })
+    Ok(Ragdoll { limbs, joints })
 }
 
-/// Reads a body that moves with a bone.
-fn body(part: &Value, bone: usize, surface: Surface) -> Option<Body> {
+/// Reads the body of a limb.
+fn body(part: &Value, surface: Surface) -> Option<Body> {
     let colliders = list(part.get("m_rnShape")?, "m_capsules").iter();
     let colliders = colliders.map(|capsule| {
         let capsule = capsule.get("m_Capsule")?;
@@ -224,7 +236,6 @@ fn body(part: &Value, bone: usize, surface: Surface) -> Option<Body> {
     let given = |value: f32| (value != 0.0).then_some(value);
     let has_center = part.get("m_bOverrideMassCenter")?.as_bool()?;
     Some(Body {
-        bone,
         colliders: colliders.collect::<Option<_>>()?,
         mass: given(float(part, "m_flMass")?),
         mass_center: match has_center {
@@ -238,9 +249,9 @@ fn body(part: &Value, bone: usize, surface: Surface) -> Option<Body> {
     })
 }
 
-/// Reads a joint between two of this many bodies.
-fn joint(joint: &Value, bodies: usize) -> Option<Joint> {
-    let body = |name| number(joint, name).filter(|body| *body < bodies);
+/// Reads a joint between two of this many limbs.
+fn joint(joint: &Value, limbs: usize) -> Option<Joint> {
+    let limb = |name| number(joint, name).filter(|limb| *limb < limbs);
     let is = |name| joint.get(name)?.as_bool();
     let limit = |name| {
         let limit = joint.get(name)?;
@@ -271,7 +282,7 @@ fn joint(joint: &Value, bodies: usize) -> Option<Joint> {
     let strength = |name| Some(Some(float(joint, name)?).filter(|strength| *strength > 0.0));
     let [_, swing] = limit("m_SwingLimit")?;
     Some(Joint {
-        bodies: [body("m_nBody1")?, body("m_nBody2")?],
+        limbs: [limb("m_nBody1")?, limb("m_nBody2")?],
         places: [first.0, second.0],
         turns: [first.1, second.1],
         swing: is("m_bEnableSwingLimit")?.then_some(swing),
@@ -284,7 +295,7 @@ fn joint(joint: &Value, bodies: usize) -> Option<Joint> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use serde_json::{Value as Json, json};
 
     use super::*;
@@ -320,15 +331,19 @@ mod tests {
         })
     }
 
-    /// Returns a ragdoll with two bodies on two bones, and the names of its problems.
-    fn ragdoll(change: impl Fn(&mut Json)) -> (Result<Ragdoll, Error>, Vec<String>) {
+    /// Writes a ragdoll with two bodies on two bones.
+    pub(crate) fn compile(change: impl Fn(&mut Json)) -> Vec<u8> {
         let mut data = json!({
             "m_boneNames": ["arm", "root"], "m_parts": [part(0.0), part(3.0)],
             "m_joints": [joint()], "m_surfacePropertyHashes": [DEFAULT],
         });
         change(&mut data);
-        let block = write(&data, Packing::Packed);
-        let file = Resource::new(file(&[("PHYS", &block)], b"")).unwrap();
+        write(&data, Packing::Packed)
+    }
+
+    /// Returns this ragdoll, and the names of its problems.
+    fn ragdoll(change: impl Fn(&mut Json)) -> (Result<Ragdoll, Error>, Vec<String>) {
+        let file = Resource::new(file(&[("PHYS", &compile(change))], b"")).unwrap();
         let bones = ["root", "arm"].map(|name| Bone {
             name: name.to_owned(),
             parent: None,
@@ -352,7 +367,6 @@ mod tests {
         };
         // The first body has no mass, center or inertia of its own.
         let arm = Body {
-            bone: 1,
             colliders: vec![capsule],
             mass: None,
             mass_center: None,
@@ -362,13 +376,19 @@ mod tests {
             gravity: 0.5,
         };
         let root = Body {
-            bone: 0,
             mass: Some(3.0),
             mass_center: Some(Vec3::new(1.0, 2.0, 3.0)),
             inertia: 3.0,
             ..arm.clone()
         };
-        assert_eq!(ragdoll.unwrap().bodies, [arm, root]);
+        let limbs = [
+            Limb { bone: 1, body: arm },
+            Limb {
+                bone: 0,
+                body: root,
+            },
+        ];
+        assert_eq!(ragdoll.unwrap().limbs, limbs);
         assert!(problems.is_empty(), "{problems:?}");
     }
 
@@ -383,7 +403,7 @@ mod tests {
             ragdoll.unwrap().joints[0]
         };
         let expected = Joint {
-            bodies: [0, 1],
+            limbs: [0, 1],
             places: [Vec3::new(4.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 5.0)],
             turns: [Quat::from_xyzw(0.0, 0.0, 1.0, 0.0), Quat::IDENTITY],
             swing: Some(0.5),
@@ -423,7 +443,7 @@ mod tests {
             data["m_surfacePropertyHashes"] = json!([DEFAULT, 1]);
         });
         let ragdoll = ragdoll.unwrap();
-        assert_eq!((ragdoll.bodies.len(), ragdoll.joints.len()), (2, 1));
+        assert_eq!((ragdoll.limbs.len(), ragdoll.joints.len()), (2, 1));
         let expected = ["surface", "shape", "joint"]
             .map(|what| format!("ragdoll: the {what} has an unknown form"));
         assert_eq!(problems, expected);

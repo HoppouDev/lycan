@@ -16,10 +16,9 @@ use crate::model;
 use crate::names::Names;
 use crate::pieces::{Group, arrange, thinner};
 use crate::probe::Probe;
-use crate::resource::Resource;
 use crate::scene::{Object, Scene};
 use crate::shape::{Placement, Shape};
-use crate::texture::{Content, Layout, Texture};
+use crate::texture::{self, Content, Layout, Texture};
 use crate::weather::Weather;
 
 /// Is how many inches are left over the highest ground, which is enough for a person with a name.
@@ -120,10 +119,7 @@ impl Map {
         let models: Vec<_> = models.into_iter().collect();
         let read: Vec<Result<Vec<model::Part>, Error>> = models
             .par_iter()
-            .map(|((name, _), _)| {
-                let path = folders.path(name).ok_or(Error::Missing("model"))?;
-                model::read(&Resource::open(&path)?)
-            })
+            .map(|((name, _), _)| model::read(&folders.open(name, "model")?))
             .collect();
         let mut parts = Vec::new();
         for (((name, material), places), read) in models.into_iter().zip(read) {
@@ -207,21 +203,8 @@ impl Map {
 
     /// Reads all textures, and removes those that are broken from their materials.
     fn read_textures(&mut self, folders: &Folders, names: &[(String, Content)]) {
-        let read: Vec<_> = names
-            .par_iter()
-            .map(|(name, content)| {
-                let path = folders.path(name).ok_or(Error::Missing("texture"))?;
-                Texture::read(&Resource::open(&path)?, *content, MOST)
-            })
-            .collect();
-        let mut numbers = Vec::with_capacity(names.len());
-        for ((name, _), texture) in names.iter().zip(read) {
-            let texture = self.check(name, texture);
-            numbers.push(texture.map(|texture| {
-                self.textures.push(texture);
-                self.textures.len() - 1
-            }));
-        }
+        let (textures, numbers) = texture::read_all(folders, names, MOST, &mut self.problems);
+        self.textures = textures;
         let cube = |texture: usize| {
             let texture = numbers[texture]?;
             (self.textures[texture].pixels().layout == Layout::Cube).then_some(texture)

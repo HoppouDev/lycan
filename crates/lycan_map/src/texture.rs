@@ -5,9 +5,11 @@ use std::mem::offset_of;
 
 use bytemuck::{CheckedBitPattern, NoUninit, Pod, Zeroable, checked};
 use png::{BitDepth, ColorType};
+use rayon::prelude::*;
 use ruzstd::decoding::StreamingDecoder;
 
 use crate::error::Error;
+use crate::folders::Folders;
 use crate::resource::{Resource, list_at, read_at};
 
 /// Is how many pixels each side of a packed square has.
@@ -248,6 +250,27 @@ impl Texture {
     }
 }
 
+/// Reads textures by their names, and returns the number of each one unless it is broken.
+pub(crate) fn read_all(
+    folders: &Folders,
+    names: &[(String, Content)],
+    most: u32,
+    problems: &mut Vec<String>,
+) -> (Vec<Texture>, Vec<Option<usize>>) {
+    let read: Vec<_> = names
+        .par_iter()
+        .map(|(name, content)| Texture::read(&folders.open(name, "texture")?, *content, most))
+        .collect();
+    let mut textures = Vec::with_capacity(names.len());
+    let numbers = names.iter().zip(read).map(|((name, _), texture)| {
+        let texture = texture.map_err(|e: Error| problems.push(format!("{name}: {e}")));
+        textures.push(texture.ok()?);
+        Some(textures.len() - 1)
+    });
+    let numbers = numbers.collect();
+    (textures, numbers)
+}
+
 /// Returns the average color of a texture, which is linear.
 pub(crate) fn average(file: &Resource) -> Result<[f32; 3], Error> {
     let [red, green, blue, _] = read_at::<Head>(file.block("DATA")?, 0)?.average;
@@ -390,7 +413,7 @@ pub(crate) mod tests {
     }
 
     /// Writes a texture whose sizes have the number of their level as color.
-    fn write(side: u16, levels: u8, form: Form) -> Vec<u8> {
+    pub(crate) fn write(side: u16, levels: u8, form: Form) -> Vec<u8> {
         let pictures = (0..levels).map(|level| {
             let side = usize::from(side >> level).max(1);
             let picture = vec![level; side * side * 4];

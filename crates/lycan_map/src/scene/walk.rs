@@ -11,7 +11,6 @@ use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, path, transform};
 use crate::probe::Probe;
-use crate::resource::Resource;
 
 /// Are the components that show a model which never moves.
 const SHOWN: [&str; 3] = [
@@ -110,8 +109,8 @@ impl<'a> Walk<'a> {
             return known.clone();
         }
         let read = || {
-            let path = self.folders.path(name).ok_or(Error::Missing("file"))?;
-            Ok::<_, Error>(Resource::open(&path)?.json()?["RootObject"].take())
+            let file = self.folders.open(name, "file")?;
+            Ok::<_, Error>(file.json()?["RootObject"].take())
         };
         let root = match read() {
             Ok(root) => Some(root),

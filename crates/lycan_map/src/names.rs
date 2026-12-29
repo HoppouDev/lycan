@@ -20,6 +20,14 @@ pub(crate) struct Names {
 }
 
 impl Names {
+    /// Creates an empty list for materials of which some are faces with these pictures.
+    pub(crate) fn with_face(face: Option<Pictures<String>>) -> Self {
+        Names {
+            face,
+            ..Names::default()
+        }
+    }
+
     /// Returns the number of a texture.
     pub(crate) fn texture(&mut self, name: &str, content: Content) -> usize {
         let mut known = self.textures.iter();

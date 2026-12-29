@@ -3,13 +3,12 @@
 use glam::{Affine3A, Vec3};
 use serde_json::Value;
 
-use super::air::{Air, color, number};
+use super::air::{Air, color};
 use super::clock::Clock;
 use super::{Clouds, Preset, Rain, Weather};
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::{list, numbers, path};
-use crate::resource::Resource;
+use crate::json::{list, number, numbers, path, texture};
 
 /// Has the components of a scene that belong to its weather.
 #[derive(Debug, Default)]
@@ -78,8 +77,7 @@ impl Found {
         let mut chances = Vec::new();
         for weather in list(&manager["Weather"]) {
             let name = path(weather).ok_or(Error::Missing("weather"))?;
-            let file = folders.path(name).ok_or(Error::Missing("weather"))?;
-            let json = Resource::open(&file)?.json()?;
+            let json = folders.open(name, "weather")?.json()?;
             kinds.push(Preset {
                 name: json["Name"].as_str().unwrap_or_default().to_owned(),
                 air: Air::read(&json["Params"], sun, sky)?,
@@ -135,11 +133,10 @@ fn mist(bounds: &Value, place: Affine3A) -> Option<[Vec3; 2]> {
     low.cmplt(high).all().then_some([low, high])
 }
 
-/// Returns the texture of a sprite, which is either a file or made from a picture.
+/// Returns the texture of a sprite.
 fn picture(component: &Value) -> Option<&str> {
     let animations = &component["Sprite"]["data"]["Animations"];
-    let texture = &animations[0]["Frames"][0]["Texture"];
-    texture["compiled"].as_str().or_else(|| path(texture))
+    texture(&animations[0]["Frames"][0]["Texture"])
 }
 
 #[cfg(test)]

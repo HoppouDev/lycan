@@ -137,8 +137,13 @@ impl Default for Material<String> {
 impl<T> Material<T> {
     /// Replaces all textures, and leaves out what needs one without a replacement.
     pub(crate) fn with<U>(&self, find: &mut impl FnMut(&T, Content) -> Option<U>) -> Material<U> {
+        let kind = self.kind.with(find);
         Material {
-            color: self.color,
+            color: match (&self.kind, &kind) {
+                // A face without its pictures would hide the head behind it.
+                (Kind::Face(_), None) => [0.0; 4],
+                _ => self.color,
+            },
             texture: self
                 .texture
                 .as_ref()
@@ -171,7 +176,7 @@ impl<T> Material<T> {
             }),
             brightest: self.brightest,
             is_exempt: self.is_exempt,
-            kind: self.kind.with(find).unwrap_or(Kind::Plain),
+            kind: kind.unwrap_or(Kind::Plain),
         }
     }
 }

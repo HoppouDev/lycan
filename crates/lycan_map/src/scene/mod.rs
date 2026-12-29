@@ -13,7 +13,6 @@ use crate::folders::Folders;
 use crate::json::{list, numbers};
 use crate::light::Light;
 use crate::probe::Probe;
-use crate::resource::Resource;
 use crate::weather::Found;
 
 /// Is how many objects before another one are compared with it, because twins share a parent.
@@ -54,8 +53,7 @@ impl Scene {
         map: &str,
         problems: &mut Vec<String>,
     ) -> Result<Self, Error> {
-        let path = folders.path(&format!("scenes/{map}.scene"));
-        let file = Resource::open(&path.ok_or(Error::Missing("scene"))?)?;
+        let file = folders.open(&format!("scenes/{map}.scene"), "scene")?;
         let json = file.json()?;
         let mut scene = Scene {
             bounds: bounds(&json["SceneProperties"]["NavMesh"]),

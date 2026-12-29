@@ -10,7 +10,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 | Module | Job |
 | --- | --- |
 | [lycan](crates/lycan/AGENTS.md) | Reads the running game and records it |
-| [lycan_map](crates/lycan_map/AGENTS.md) | Reads the maps of the game from the files that Steam keeps |
+| [lycan_map](crates/lycan_map/AGENTS.md) | Reads the maps and characters of the game from the files that Steam keeps |
 | [lycan_recording](crates/lycan_recording/AGENTS.md) | Describes and loads recordings |
 | [lycan_render](crates/lycan_render/AGENTS.md) | Draws voxels and the map with its own shaders |
 | [lycan_viewer](crates/lycan_viewer/AGENTS.md) | Is the program, with the 3D view, the live view and everything that happens in the window |
@@ -51,7 +51,7 @@ sh scripts/check-comments.sh
 
 The last two only see files that git tracks, so add new ones first.
 CI also runs `prek run --all-files`, which formats Markdown and TOML, and `cog check`.
-Some tests need a graphics card or the running game, and the `AGENTS.md` of their module has the command.
+Some tests need a graphics card, the files of the game or the running game, and the `AGENTS.md` of their module has the command.
 
 ## Commits
 
