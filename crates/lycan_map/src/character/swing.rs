@@ -1,9 +1,10 @@
 //! Reads how bones swing that no pose moves, such as those of ears, hair and skirts.
 
-use glam::{Quat, Vec3};
+use glam::{EulerRot, Quat, Vec3};
 use serde_json::Value;
 
 use super::prefab::{Object, Prefab};
+use crate::animation::Placed;
 use crate::error::Error;
 use crate::json::{self, number, numbers};
 use crate::model::bones::Bone;
@@ -12,6 +13,10 @@ use crate::model::bones::Bone;
 const SWINGING: &str = "Sandbox.Shared.JiggleBones.JiggleBoneCustom";
 /// Is how much faster than the real time these components let theirs run.
 const HASTE: f32 = 16.0;
+/// Is how many steps of a weight are in each real second, like frames of the game.
+pub const STEPS: u32 = 60;
+/// Is after how many steps a weight hangs still that starts somewhere.
+const SETTLED: u32 = 3 * STEPS;
 
 /// Says how a bone swings while a character moves.
 ///
@@ -53,7 +58,93 @@ pub struct Lean {
     pub share: f32,
 }
 
+/// Is the weight of a bone that swings, in inches with z up on the map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weight {
+    place: Vec3,
+    speed: Vec3,
+    /// Is where the bone would be now if it did not swing.
+    bone: Placed,
+    /// Is where the whole character is.
+    root: Vec3,
+}
+
+impl Weight {
+    /// Creates a weight that hangs still.
+    #[must_use]
+    pub fn new(swing: &Swing, bone: Placed, root: Vec3) -> Self {
+        let mut weight = Weight {
+            place: swing.ends(&bone)[1],
+            speed: Vec3::ZERO,
+            bone,
+            root,
+        };
+        weight.follow(swing, bone, root, SETTLED);
+        weight
+    }
+
+    /// Goes on for so many steps, in which the bone and the character get to a new place.
+    ///
+    /// The bone is where it would be if it did not swing.
+    pub fn follow(&mut self, swing: &Swing, bone: Placed, root: Vec3, steps: u32) {
+        let seconds = swing.haste / STEPS as f32;
+        let (from, way) = (self.bone, (root - self.root) * swing.calm);
+        for step in 1..=steps {
+            let share = step as f32 / steps as f32;
+            let [_, still] = swing.ends(&from.toward(&bone, share));
+            self.place += way / steps as f32;
+            let away = self.place - still;
+            self.speed -= away * swing.stiffness / swing.mass * seconds;
+            self.speed *= (-swing.damping * seconds).exp();
+            self.speed += Vec3::NEG_Z * swing.gravity * seconds;
+            self.place += self.speed * seconds;
+            self.place = still + (self.place - still).clamp_length_max(swing.radius);
+        }
+        if steps > 0 {
+            (self.bone, self.root) = (bone, root);
+        }
+    }
+}
+
+impl Lean {
+    /// Returns how a bone turns on the map with the legs, which are seen from the bone that they hang on.
+    #[must_use]
+    pub fn turn(&self, legs: [Quat; 2], parent: Quat) -> Quat {
+        let pitch = |leg: Quat| leg.to_euler(EulerRot::ZYX).1;
+        let [first, other] = legs;
+        let leg = if pitch(other) < pitch(first) {
+            other
+        } else {
+            first
+        };
+        let turn = Quat::IDENTITY.slerp((leg * self.rest.conjugate()).normalize(), self.share);
+        parent * turn * parent.conjugate()
+    }
+}
+
 impl Swing {
+    /// Returns where a bone is on the map that would be at `bone`, and also turns by `lean`.
+    #[must_use]
+    pub fn swung(&self, weight: &Weight, bone: Placed, lean: Quat) -> Placed {
+        let [middle, still] = self.ends(&bone);
+        let from = (still - middle).try_normalize();
+        let to = (weight.place - middle).try_normalize();
+        let turn = from.zip(to);
+        let turn = turn.map_or(Quat::IDENTITY, |(from, to)| {
+            Quat::from_rotation_arc(from, to)
+        });
+        let turn = turn * lean;
+        Placed {
+            place: middle + turn * (bone.place - middle),
+            turn: (turn * bone.turn).normalize(),
+        }
+    }
+
+    /// Returns the place around which a bone turns, and that of its weight if it hung still without falling.
+    fn ends(&self, bone: &Placed) -> [Vec3; 2] {
+        [self.start, self.end].map(|end| bone.place + bone.turn * end)
+    }
+
     /// Reads how the bones of a model swing, which have the names of the objects in its prefab.
     ///
     /// Some dresses still have objects for bones of another one, which move nothing.
@@ -99,6 +190,9 @@ impl Swing {
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::FRAC_PI_2;
+
+    use glam::vec3;
     use serde_json::json;
 
     use super::*;
@@ -154,5 +248,80 @@ mod tests {
             ..skirt
         };
         assert_eq!(read(&json!({ "go": "left" })).unwrap(), [skirt]);
+    }
+
+    const EAR: Swing = Swing {
+        bone: 0,
+        start: Vec3::ZERO,
+        end: Vec3::new(0.0, 0.0, 10.0),
+        haste: 16.0,
+        stiffness: 0.5,
+        damping: 0.5,
+        radius: 4.0,
+        mass: 1.0,
+        gravity: 1.0,
+        calm: 0.0,
+        lean: None,
+    };
+
+    fn at(place: Vec3) -> Placed {
+        Placed {
+            place,
+            turn: Quat::IDENTITY,
+        }
+    }
+
+    #[test]
+    fn a_weight_comes_to_rest_where_its_spring_holds_it() {
+        let weight = Weight::new(&EAR, at(Vec3::X), Vec3::ZERO);
+        // There, the damped pull of the spring in each step is as much as the weight falls.
+        let away = weight.place - vec3(1.0, 0.0, 10.0 - 2.0 * (8.0_f32 / 60.0).exp());
+        assert!(away.length() < 1e-3, "{weight:?}");
+        assert!(weight.speed.length() < 0.2, "{weight:?}");
+        let swung = EAR.swung(&weight, at(Vec3::X), Quat::IDENTITY);
+        assert!(swung.turn.angle_between(Quat::IDENTITY) < 1e-3);
+    }
+
+    #[test]
+    fn a_weight_stays_behind_but_never_leaves_its_radius() {
+        let mut weight = Weight::new(&EAR, at(Vec3::ZERO), Vec3::ZERO);
+        for step in 1..200 {
+            let place = Vec3::X * step as f32 * 3.0;
+            weight.follow(&EAR, at(place), place, 1);
+            let away = weight.place - (place + EAR.end);
+            assert!(away.length() < EAR.radius + 1e-3, "{away} at {step}");
+            assert!(away.x < 0.0, "{away} at {step}");
+        }
+        let swung = EAR.swung(&weight, at(Vec3::ZERO), Quat::IDENTITY);
+        assert_eq!(swung.place, Vec3::ZERO);
+    }
+
+    #[test]
+    fn a_calm_bone_ignores_that_the_character_moves() {
+        let calm = Swing { calm: 1.0, ..EAR };
+        let mut weight = Weight::new(&calm, at(Vec3::ZERO), Vec3::ZERO);
+        let before = weight.place;
+        let place = Vec3::X * 100.0;
+        weight.follow(&calm, at(place), place, 5);
+        assert!((weight.place - place).distance(before) < 0.1, "{weight:?}");
+    }
+
+    #[test]
+    fn a_skirt_follows_the_leg_that_is_further_up() {
+        let rest = Quat::from_rotation_y(FRAC_PI_2);
+        let lean = Lean {
+            legs: [0, 1],
+            rest,
+            share: 0.5,
+        };
+        let raised = Quat::from_rotation_y(FRAC_PI_2 - 1.0);
+        for legs in [[rest, raised], [raised, rest]] {
+            let turn = lean.turn(legs, Quat::IDENTITY);
+            assert!(turn.angle_between(Quat::from_rotation_y(-0.5)) < 1e-3);
+        }
+        let parent = Quat::from_rotation_z(FRAC_PI_2);
+        let turn = lean.turn([raised, rest], parent);
+        assert!(turn.angle_between(Quat::from_rotation_x(0.5)) < 1e-3);
+        assert!(lean.turn([rest; 2], parent).angle_between(Quat::IDENTITY) < 1e-2);
     }
 }

@@ -56,7 +56,7 @@ pub(super) struct Cover {
 
 impl Placed {
     /// Returns what is a share of the way from here to another place.
-    pub(super) fn toward(&self, other: &Self, share: f32) -> Self {
+    pub(crate) fn toward(&self, other: &Self, share: f32) -> Self {
         Placed {
             place: self.place.lerp(other.place, share),
             turn: self.turn.slerp(other.turn, share).normalize(),

@@ -108,7 +108,7 @@ Clothes follow the bones of the body with the same names, and only bring the bon
 A new outfit replaces the clothes with those bones, so the pose stays.
 
 `Moves` on the character, and `Falls`, `Links` and `Swings` on its bones have the physics values of the game.
-Nothing uses them yet, and they depend on no physics engine.
+They depend on no physics engine, and only `Swings` is used so far, by whoever moves the bones.
 
 ## Files
 

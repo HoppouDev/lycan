@@ -12,7 +12,7 @@ use self::outfit::{Dye, Element, pictures};
 pub use self::outfit::{Outfit, Worn};
 pub use self::physique::{Pace, Physique, Swim, Trigger, Walk};
 use self::prefab::Prefab;
-pub use self::swing::{Lean, Swing};
+pub use self::swing::{Lean, STEPS, Swing, Weight};
 use crate::animation::Animations;
 use crate::error::Error;
 use crate::folders::Folders;

@@ -90,7 +90,12 @@ impl Plugin for ViewerPlugin {
                         .chain()
                         .run_if(not(any_with_component::<Painter>)),
                     figures::watch::watch,
-                    (figures::move_figures, figures::act::act).chain(),
+                    (
+                        figures::move_figures,
+                        figures::act::act,
+                        figures::swing::swing,
+                    )
+                        .chain(),
                     figures::hide,
                     (
                         camera::make_room,

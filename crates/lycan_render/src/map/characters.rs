@@ -12,7 +12,7 @@ use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
-use lycan_map::{Animations, Bone, Joint, Physique, Piece, Swing, Wardrobe};
+use lycan_map::{Animations, Bone, Joint, Physique, Piece, Placed, Swing, Wardrobe, Weight};
 use lycan_recording::METERS;
 
 use super::MAP_LAYER;
@@ -70,6 +70,10 @@ pub struct Swings {
     pub swing: Swing,
     /// Are the bones of both legs with which it turns, if it does.
     pub legs: Option<[Entity; 2]>,
+    /// Is where the bone is while it does not swing, seen from the one that it hangs on.
+    pub rest: Placed,
+    /// Is missing until the bone starts to swing.
+    pub weight: Option<Weight>,
 }
 
 /// Marks bones that move meshes.
@@ -326,6 +330,11 @@ fn swing(commands: &mut Commands, piece: &Piece, bones: &[Entity]) {
         let swing = Swings {
             swing: *swing,
             legs,
+            rest: Placed {
+                place: piece.bones[swing.bone].place,
+                turn: piece.bones[swing.bone].turn,
+            },
+            weight: None,
         };
         commands.entity(bones[swing.swing.bone]).insert(swing);
     }

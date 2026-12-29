@@ -30,7 +30,8 @@ mod weather;
 
 pub use crate::animation::{Actor, Animations, Placed, Pose, Value};
 pub use crate::character::{
-    Lean, Outfit, Pace, Physique, Piece, Skinned, Swim, Swing, Trigger, Walk, Wardrobe, Worn,
+    Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Swim, Swing, Trigger, Walk, Wardrobe,
+    Weight, Worn,
 };
 pub use crate::cut::Area;
 pub use crate::error::Error;

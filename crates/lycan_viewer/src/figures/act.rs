@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_map::{Actor, Animations, Pose, Value};
+use lycan_map::{Actor, Animations, Pose, STEPS, Value};
 use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
 use lycan_render::{Cast, Land, Rig};
@@ -31,8 +31,10 @@ pub(crate) struct Act {
     pose: Pose,
     /// Says whether something happened since the last step.
     has_news: bool,
-    /// Says whether the bones are not in this pose yet.
-    is_new: bool,
+    /// Says whether the pose is another one than in the last frame.
+    pub(super) is_new: bool,
+    /// Is how many steps swinging bones have to go on in this frame, unless they start over.
+    pub(super) swings: Option<u32>,
 }
 
 /// Has everything that says how people move.
@@ -52,7 +54,12 @@ impl Act {
         let is_known = script.motions.knows(player);
         let last = self.at.filter(|at| (start..=now).contains(at));
         let last = last.filter(|_| is_known != self.guess.is_some());
+        // Both have to be counted from the same start, so that no step gets lost.
+        let steps = |at: Duration| at.as_millis() * u128::from(STEPS) / 1000;
+        let passed = last.map(|last| u32::try_from(steps(now) - steps(last)));
+        self.swings = passed.and_then(Result::ok);
         if last == Some(now) {
+            self.is_new = false;
             return;
         }
         let from = last.unwrap_or_else(|| {
@@ -171,8 +178,8 @@ pub(crate) fn act(
         }
         act.go_to(playback.moment, figure.0, script);
     });
-    for (_, rig, mut act) in &mut figures {
-        if !std::mem::take(&mut act.is_new) {
+    for (_, rig, act) in &figures {
+        if !act.is_new {
             continue;
         }
         for (bone, placed) in rig.bones.iter().zip(&act.pose) {

@@ -51,6 +51,7 @@ While voxels grow, as in the running game, they are not averaged, because their 
 Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
 Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, and `act.rs` moves it by playing the animations of the game up to the shown moment.
 After a jump in time it starts 8 seconds earlier, so the same moment always looks the same.
+`swing.rs` then lets ears, hair and skirts swing, which only depends on the last frames.
 People of whom only places are known move as `playback/guess.rs` guesses.
 They are capsules while there is no wardrobe, such as in other games.
 `Rest::is_live` lets the map go on for as long as there is one.
