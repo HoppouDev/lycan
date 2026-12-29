@@ -204,7 +204,10 @@ impl Wardrobe {
             let elements = list(&component["Elements"]).iter().filter_map(path);
             elements.map(move |name| (name, Element::read(folders, slot, name)))
         });
-        let elements = keep(&mut problems, elements.collect());
+        let mut elements = keep(&mut problems, elements.collect());
+        let faces = list(&face["PossibleOverrides"]).iter().filter_map(path);
+        let faces = faces.map(|name| (name, Element::read_face(folders, name)));
+        elements.extend(keep(&mut problems, faces.collect()).into_iter().flatten());
         let dyes = player.all(DYES).map(|(object, component)| {
             let name = object.value["Name"].as_str().unwrap_or_default();
             (name, Dye::read(&player, component))
@@ -459,6 +462,8 @@ mod tests {
                 let face = json!({ "Layer": layer, "FaceAnimations": [animation] });
                 closet.text(&format!("{layer}_{tile}.fac"), &face);
             }
+            let smug = json!({ "Elements": [{ "Path": "Eye_7.fac" }] });
+            closet.text("smug.fo", &smug);
             closet
         }
 
@@ -509,7 +514,7 @@ mod tests {
         };
         json!({ "RootObject": { "Name": "player", "Components": [
             { "__type": CLIMBING, "ClimbOrigin": { "go": "origin" } },
-            { "__type": FACE, "Layers": layers, "TargetRenderer": { "go": "body", "component_id": "shown" } },
+            { "__type": FACE, "Layers": layers, "PossibleOverrides": [{ "Path": "smug.fo" }], "TargetRenderer": { "go": "body", "component_id": "shown" } },
         ], "Children": [
             { "__guid": "body", "Position": "0,0,2", "Components": [
                 { "__type": SHOWN, "__guid": "shown", "Model": { "Path": "body.vmdl" } },
@@ -560,8 +565,10 @@ mod tests {
     #[test]
     fn an_outfit_has_its_pieces_colors_and_face() {
         let wardrobe = Closet::new("outfit").open();
-        let outfit =
-            wardrobe.dress("hair=bob bot=coat hair_color=#ff8000 eye=Eye_7 eye_color=#00ff00");
+        let outfit = wardrobe.dress(
+            "hair=bob bot=coat hair_color=#ff8000 eye=Eye_7 eye_color=#00ff00",
+            "",
+        );
         assert!(outfit.problems.is_empty(), "{:?}", outfit.problems);
         let pieces: Vec<_> = outfit.worn.iter().map(|worn| worn.piece).collect();
         assert_eq!(pieces, [0, 1, 2]);
@@ -597,10 +604,32 @@ mod tests {
     }
 
     #[test]
+    fn a_face_only_replaces_what_it_has() {
+        let wardrobe = Closet::new("face").open();
+        let face = |outfit, face| {
+            let outfit = wardrobe.dress(outfit, face);
+            let Kind::Face(face) = &outfit.worn[0].materials[1].kind else {
+                panic!("{outfit:?} has no face");
+            };
+            face.pictures
+        };
+        let (own, other) = (face("", ""), face("eye=Eye_7", ""));
+        assert_ne!(own, other);
+        // It counts more than the eyes of the outfit, and leaves the mouth as it is.
+        for outfit in ["", "eye=Eye_0"] {
+            assert_eq!(face(outfit, "smug"), other);
+        }
+        assert_eq!(face("", "unknown"), own);
+    }
+
+    #[test]
     fn unknown_parts_of_an_outfit_are_left_out() {
         let wardrobe = Closet::new("unknown").open();
-        let outfit = wardrobe.dress("hair=long hat=bob shoes eye_color=#12 hair_color=#gggggg =");
-        assert_eq!(outfit.worn, wardrobe.dress("").worn);
+        let outfit = wardrobe.dress(
+            "hair=long hat=bob shoes eye_color=#12 hair_color=#gggggg =",
+            "",
+        );
+        assert_eq!(outfit.worn, wardrobe.dress("", "").worn);
         assert_eq!(outfit.worn.len(), 1);
         let parts = [
             "hair=long",
@@ -639,7 +668,7 @@ mod tests {
             );
         }
         // Its face can't be seen, but the rest of its body can.
-        let body = &wardrobe.dress("").worn[0].materials;
+        let body = &wardrobe.dress("", "").worn[0].materials;
         assert_eq!([body[0].color[3], body[1].color[3]], [1.0, 0.0]);
         closet.write("body.vmdl", b"broken");
         let folders = Folders::only(closet.0.clone());
@@ -661,8 +690,16 @@ mod tests {
             .skip(1)
             .map(|piece| (&piece.slot, &piece.name));
         let faces = wardrobe.elements.iter().map(|element| element.names());
+        let (emotes, faces): (Vec<_>, Vec<_>) = faces.partition(|(slot, _)| *slot == "emotes");
+        // A smile is also the first mouth of the game.
+        let outfit = "mouth=mouth_5";
+        let own = wardrobe.dress(outfit, "").worn;
+        assert!(emotes.len() > 10, "{emotes:?}");
+        for (_, name) in emotes {
+            assert_ne!(wardrobe.dress(outfit, name).worn, own, "{name}");
+        }
         for (slot, name) in items.chain(faces) {
-            let outfit = wardrobe.dress(&format!("{slot}={name}"));
+            let outfit = wardrobe.dress(&format!("{slot}={name}"), "");
             assert!(outfit.problems.is_empty(), "{:?}", outfit.problems);
             assert!(!outfit.worn.last().unwrap().materials.is_empty(), "{name}");
         }

@@ -12,7 +12,7 @@ use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
-use lycan_map::{Animations, Bone, Joint, Physique, Piece, Placed, Swing, Wardrobe, Weight};
+use lycan_map::{Animations, Bone, Joint, Kind, Physique, Piece, Placed, Swing, Wardrobe, Weight};
 use lycan_recording::METERS;
 
 use super::MAP_LAYER;
@@ -29,6 +29,8 @@ use super::ready::{image, mesh};
 pub struct Character {
     /// Is what they wear, as recordings describe it.
     pub outfit: String,
+    /// Is the name of the face that they make for a while, and empty for their own.
+    pub face: String,
 }
 
 /// Has the bones of a character, which are in inches with z up, and keep their pose in a new outfit.
@@ -42,8 +44,12 @@ pub struct Rig {
     pub attachments: Vec<Entity>,
     /// Has everything of the character below it.
     root: Entity,
+    /// Is what they wear now.
+    outfit: String,
     /// Is everything that goes away with the outfit.
     worn: Vec<Entity>,
+    /// Are the parts of it that show a face.
+    faces: Vec<Entity>,
 }
 
 /// Says how a character moves as a whole.
@@ -234,26 +240,28 @@ impl Shared {
             bones,
             attachments,
             root,
+            outfit: String::new(),
             worn: Vec::new(),
+            faces: Vec::new(),
         }
     }
 
-    /// Puts an outfit on, and returns everything that belongs to it.
+    /// Puts an outfit on, in place of the one before.
     fn dress(
         &self,
         commands: &mut Commands,
         stock: &mut Stock,
-        rig: &Rig,
+        rig: &mut Rig,
         body: &Piece,
-        outfit: &str,
-    ) -> Vec<Entity> {
+        character: &Character,
+    ) {
         let known = body.bones.iter().zip(&rig.bones);
         let known: HashMap<_, _> = known.map(|(bone, on)| (&*bone.name, *on)).collect();
-        let outfit = self.wardrobe.dress(outfit);
+        let outfit = self.wardrobe.dress(&character.outfit, &character.face);
         for problem in &outfit.problems {
             warn!("A part of an outfit is missing: {problem}");
         }
-        let mut worn = Vec::new();
+        let (mut worn, mut faces) = (Vec::new(), Vec::new());
         for one in outfit.worn {
             let piece = &self.wardrobe.pieces[one.piece];
             let bones = hang(commands, &piece.bones, rig.root, |name| {
@@ -283,7 +291,10 @@ impl Shared {
                     }
                     match stock.coat(material, &self.images) {
                         Coat::Surface { material, .. } => part.insert(material),
-                        Coat::Face(face) => part.insert(face),
+                        Coat::Face(face) => {
+                            faces.push(part.id());
+                            part.insert(face)
+                        }
                         Coat::Glass(glass) => part.insert(glass),
                         Coat::Water(water) => part.insert(water),
                     };
@@ -291,7 +302,30 @@ impl Shared {
                 }
             }
         }
-        worn
+        for old in mem::replace(&mut rig.worn, worn) {
+            // Some hang on others, which are gone already.
+            commands.entity(old).try_despawn();
+        }
+        rig.faces = faces;
+        rig.outfit.clone_from(&character.outfit);
+    }
+
+    /// Shows another face, while everything else stays the same.
+    fn make_face(
+        &self,
+        commands: &mut Commands,
+        stock: &mut Stock,
+        rig: &Rig,
+        character: &Character,
+    ) {
+        let outfit = self.wardrobe.dress(&character.outfit, &character.face);
+        let materials = outfit.worn.iter().flat_map(|one| &one.materials);
+        let faces = materials.filter(|material| matches!(material.kind, Kind::Face(_)));
+        for (part, face) in rig.faces.iter().zip(faces) {
+            if let Coat::Face(face) = stock.coat(face, &self.images) {
+                commands.entity(*part).insert(face);
+            }
+        }
     }
 }
 
@@ -367,17 +401,17 @@ pub(super) fn dress(
     };
     let mut is_dressed = false;
     for (entity, character, rig) in &mut characters {
-        let outfit = &character.outfit;
         match rig {
             Some(mut rig) if !is_new => {
-                if character.is_changed() {
-                    is_dressed = true;
-                    let worn = shared.dress(&mut commands, &mut stock, &rig, body, outfit);
-                    for old in mem::replace(&mut rig.worn, worn) {
-                        // Some hang on others, which are gone already.
-                        commands.entity(old).try_despawn();
-                    }
+                if !character.is_changed() {
+                    continue;
                 }
+                if rig.outfit == character.outfit {
+                    shared.make_face(&mut commands, &mut stock, &rig, &character);
+                    continue;
+                }
+                is_dressed = true;
+                shared.dress(&mut commands, &mut stock, &mut rig, body, &character);
             }
             old => {
                 is_dressed = true;
@@ -385,7 +419,7 @@ pub(super) fn dress(
                     commands.entity(old.root).despawn();
                 }
                 let mut rig = shared.rig(&mut commands, entity, body);
-                rig.worn = shared.dress(&mut commands, &mut stock, &rig, body, outfit);
+                shared.dress(&mut commands, &mut stock, &mut rig, body, &character);
                 commands.entity(entity).insert(rig);
             }
         }
@@ -459,6 +493,7 @@ mod tests {
         let mut app = program();
         app.world_mut().spawn(Character {
             outfit: "top=sleeve".to_owned(),
+            ..default()
         });
         app.update();
         assert_eq!(named(&mut app, "arm"), None, "there is no wardrobe yet");
@@ -502,6 +537,37 @@ mod tests {
             assert!(!app.world().resource::<Cast>().is_ready());
             assert_eq!(named(&mut app, "arm"), None);
             assert!(!app.world().entity(character).contains::<Rig>());
+        }
+    }
+
+    #[test]
+    fn a_face_changes_without_new_clothes() {
+        let mut app = program();
+        let mut costumes = Costumes::faced();
+        costumes.images.push(Image::default());
+        let mut cast = app.world_mut().resource_mut::<Cast>();
+        cast.show(Box::new(costumes));
+        let outfit = "top=sleeve".to_owned();
+        let character = Character {
+            outfit,
+            ..default()
+        };
+        let character = app.world_mut().spawn(character).id();
+        app.update();
+        let worn = |app: &App| app.world().get::<Rig>(character).unwrap().worn.clone();
+        let shown = |app: &App| {
+            let faces = &app.world().get::<Rig>(character).unwrap().faces;
+            assert_eq!(faces.len(), 1);
+            let face = app.world().get::<MeshMaterial3d<Face>>(faces[0]);
+            face.unwrap().0.clone()
+        };
+        let (clothes, own) = (worn(&app), shown(&app));
+        for face in ["smug", ""] {
+            let mut character = app.world_mut().get_mut::<Character>(character).unwrap();
+            face.clone_into(&mut character.face);
+            app.update();
+            assert_eq!(worn(&app), clothes);
+            assert_ne!(shown(&app), own);
         }
     }
 

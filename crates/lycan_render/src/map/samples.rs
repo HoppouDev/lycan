@@ -357,34 +357,7 @@ impl Land {
         self.with(|ready| {
             let sheet = ready.images.len();
             ready.images.push(faces());
-            let [eyes, eye_mask, irises, extra, mouth, eyebrows] = FACE.map(|tile| {
-                let corner = [tile % 4, tile / 4].map(|at| at as f32 / 4.0);
-                lycan_map::Tile {
-                    sheet,
-                    corner,
-                    size: [0.25; 2],
-                }
-            });
-            let face = lycan_map::Material {
-                casts_shadow: false,
-                kind: lycan_map::Kind::Face(Box::new(lycan_map::Face {
-                    pictures: lycan_map::Pictures {
-                        eyes,
-                        eye_mask,
-                        irises,
-                        extra,
-                        mouth,
-                        eyebrows,
-                    },
-                    iris_color: [0.0, 0.0, 1.0],
-                    eyebrow_color: [0.0, 1.0, 0.0],
-                    extra_color: [1.0, 0.0, 0.0],
-                    extra_weight: 999.0,
-                    threshold: 0.5,
-                    smoothness: 1.0,
-                })),
-                ..surface()
-            };
+            let face = drawn(sheet);
             let lens = lycan_map::Material {
                 color: [1.0, 0.0, 0.0, 0.4],
                 casts_shadow: false,
@@ -487,7 +460,52 @@ fn cube(bone: usize, middle: Vec3) -> Skinned {
     }
 }
 
+/// Returns the material of a face whose pictures are on this sheet.
+fn drawn(sheet: usize) -> lycan_map::Material {
+    let [eyes, eye_mask, irises, extra, mouth, eyebrows] = FACE.map(|tile| {
+        let corner = [tile % 4, tile / 4].map(|at| at as f32 / 4.0);
+        lycan_map::Tile {
+            sheet,
+            corner,
+            size: [0.25; 2],
+        }
+    });
+    lycan_map::Material {
+        casts_shadow: false,
+        kind: lycan_map::Kind::Face(Box::new(lycan_map::Face {
+            pictures: lycan_map::Pictures {
+                eyes,
+                eye_mask,
+                irises,
+                extra,
+                mouth,
+                eyebrows,
+            },
+            iris_color: [0.0, 0.0, 1.0],
+            eyebrow_color: [0.0, 1.0, 0.0],
+            extra_color: [1.0, 0.0, 0.0],
+            extra_weight: 999.0,
+            threshold: 0.5,
+            smoothness: 1.0,
+        })),
+        ..surface()
+    }
+}
+
 impl Costumes {
+    /// Returns a body that only has a face, and can wear `top=sleeve` like the other one.
+    ///
+    /// Its only picture is still missing.
+    #[cfg(test)]
+    pub(super) fn faced() -> Self {
+        let body = vec![bone("arm", None, Vec3::ZERO)];
+        let body = Piece::new("", "", body, vec![cube(0, Vec3::ZERO)]);
+        let bones = vec![bone("arm", None, Vec3::ZERO)];
+        let sleeve = Piece::new("top", "sleeve", bones, vec![cube(0, Vec3::X)]);
+        let wardrobe = Wardrobe::new(vec![(body, vec![drawn(0)]), (sleeve, vec![surface()])]);
+        Costumes::new(wardrobe)
+    }
+
     /// Returns a body with a red hand 1.5 m to the east of its shoulder, which is 2 m high.
     ///
     /// It moves with [`Animations::sample`], which can turn its hand.

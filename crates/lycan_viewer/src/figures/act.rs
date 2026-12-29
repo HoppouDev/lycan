@@ -1,12 +1,13 @@
 //! Lets characters move like in the game, by playing its animations up to the shown moment.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
 use lycan_map::{Actor, Animations, Pose, STEPS, Value};
-use lycan_recording::motion::{Motion, Setting};
+use lycan_recording::motion::{FACE, Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
-use lycan_render::{Cast, Land, Rig};
+use lycan_render::{Cast, Character, Land, Rig};
 
 use super::Figure;
 use crate::playback::guess::{APART, Guess};
@@ -29,6 +30,8 @@ pub(crate) struct Act {
     /// Is how they seem to move, if nothing else is known.
     guess: Option<Guess>,
     pose: Pose,
+    /// Is the name of the face that they make, and empty for their own.
+    face: Arc<str>,
     /// Says whether something happened since the last step.
     has_news: bool,
     /// Says whether the pose is another one than in the last frame.
@@ -65,6 +68,7 @@ impl Act {
         let from = last.unwrap_or_else(|| {
             self.actor = Actor::new(script.animations);
             self.guess = (!is_known).then(Guess::default);
+            self.face = Arc::default();
             for motion in script.motions.at(player, time(start)) {
                 self.apply(motion, script.animations);
             }
@@ -127,6 +131,10 @@ impl Act {
     fn apply(&mut self, motion: Motion, animations: &Animations) {
         self.has_news = true;
         match motion {
+            Motion::Value {
+                name,
+                value: Setting::Text(face),
+            } if *name == *FACE => self.face = face,
             Motion::Value { name, value } => {
                 let value = match value {
                     Setting::Number(number) => Value::Number(number),
@@ -158,7 +166,7 @@ pub(crate) fn act(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
     (cast, land): (Res<Cast>, Res<Land>),
-    mut figures: Query<(&Figure, Ref<Rig>, &mut Act)>,
+    mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character)>,
     mut bones: Query<&mut Transform>,
 ) {
     let (Some(opened), Some(animations)) = (opened, cast.animations()) else {
@@ -171,16 +179,22 @@ pub(crate) fn act(
         motions: &motions,
         land: &land,
     };
-    figures.par_iter_mut().for_each(|(figure, rig, mut act)| {
-        if rig.is_added() {
-            // These may be other animations than before.
-            *act = Act::default();
-        }
-        act.go_to(playback.moment, figure.0, script);
-    });
-    for (_, rig, act) in &figures {
+    figures
+        .par_iter_mut()
+        .for_each(|(figure, rig, mut act, _)| {
+            if rig.is_added() {
+                // These may be other animations than before.
+                *act = Act::default();
+            }
+            act.go_to(playback.moment, figure.0, script);
+        });
+    for (_, rig, act, mut character) in &mut figures {
         if !act.is_new {
             continue;
+        }
+        // A change would show the face again.
+        if character.face != *act.face {
+            (*act.face).clone_into(&mut character.face);
         }
         for (bone, placed) in rig.bones.iter().zip(&act.pose) {
             if let Ok(mut bone) = bones.get_mut(*bone) {
@@ -193,7 +207,6 @@ pub(crate) fn act(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::Arc;
 
     use lycan_map::Bone;
     use lycan_recording::MapId;
@@ -275,6 +288,24 @@ mod tests {
         let back = turns(&mut act, &motions, [9000, 5709]);
         assert_near(&[back[1]], &[played[173]]);
         assert_near(&[back[1]], &[0.709 * 90.0]);
+    }
+
+    #[test]
+    fn a_face_stays_until_there_is_another_one() {
+        let mut motions = Motions::default();
+        for (moment, name) in [(5000, "smug"), (6000, "")] {
+            let face = Motion::Value {
+                name: FACE.into(),
+                value: Setting::Text(name.into()),
+            };
+            let time = UnixTime::from_millis(BEGIN + moment);
+            motions.add(PlayerId::YOU, time, vec![face]);
+        }
+        let mut act = Act::default();
+        for (moment, face) in [(4000, ""), (5500, "smug"), (7000, ""), (5500, "smug")] {
+            turns(&mut act, &motions, [moment]);
+            assert_eq!(&*act.face, face, "at {moment}");
+        }
     }
 
     #[test]

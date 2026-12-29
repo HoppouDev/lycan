@@ -53,6 +53,7 @@ Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, a
 After a jump in time it starts 8 seconds earlier, so the same moment always looks the same.
 `swing.rs` then lets ears, hair and skirts swing, which only depends on the last frames.
 People of whom only places are known move as `playback/guess.rs` guesses.
+Recordings say which face someone makes, so there are no rules for that either.
 They are capsules while there is no wardrobe, such as in other games.
 `Rest::is_live` lets the map go on for as long as there is one.
 `clock.rs` stops the clock of wind and water while a picture is saved, which averages many frames.

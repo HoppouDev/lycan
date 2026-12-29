@@ -132,7 +132,10 @@ pub(crate) fn move_figures(
         let outfit = outfit.to_owned();
         let mut figure = commands.spawn((
             Figure(someone.player),
-            Character { outfit },
+            Character {
+                outfit,
+                ..default()
+            },
             stand(someone),
             RenderLayers::layer(VIEW_LAYER),
             // Bevy doesn't know that the middle of the view is not in the middle of the picture.

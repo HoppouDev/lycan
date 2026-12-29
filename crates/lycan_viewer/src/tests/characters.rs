@@ -158,7 +158,12 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
     let costumes = Box::new(Costumes::sample());
     world.resource_mut::<Cast>().show(costumes);
     let outfit = "top=sleeve".to_owned();
-    let someone = world.spawn(Character { outfit }).id();
+    let someone = world
+        .spawn(Character {
+            outfit,
+            ..default()
+        })
+        .id();
     let mut shoot = |change: &dyn Fn(&mut World), eye: Vec3, places: &[Vec3]| {
         let world = stage.world();
         change(world);

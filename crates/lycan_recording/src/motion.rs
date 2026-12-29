@@ -5,6 +5,11 @@ use std::time::Duration;
 
 use crate::change::{Change, Channel};
 
+/// Is the value with the name of the face that someone makes, which is empty for their own.
+///
+/// The game does not count it as a value of its animations.
+pub const FACE: &str = "face";
+
 /// Counts the parts of a degree that a tilt has in a file.
 const TENTHS: f32 = 10.0;
 

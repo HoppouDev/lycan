@@ -7,7 +7,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use lycan_recording::motion::{Motion, Setting};
+use lycan_recording::motion::{FACE, Motion, Setting};
 use mat::{Addr, Memory, Ptr64};
 
 use super::{Look, stored};
@@ -278,6 +278,13 @@ impl Motions {
             let number = rounded(animation.get(field)?, step);
             values.push((name.to_owned(), Setting::Number(number)));
         }
+        let face = look.follow(mouse, "FaceAnimationController")?;
+        let face: Ptr64 = face.get("_faceOverride")?;
+        let face = match face.is_null() {
+            true => String::new(),
+            false => look.text(&look.read(face)?, "ResourceName")?,
+        };
+        values.push((FACE.to_owned(), Setting::Text(face.into())));
         Ok(values)
     }
 

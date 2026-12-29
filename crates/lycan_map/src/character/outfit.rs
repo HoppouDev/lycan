@@ -46,6 +46,9 @@ pub(super) struct Element<T = usize> {
     mask: Option<Tile<T>>,
 }
 
+/// Is the part of an outfit that has faces of emotes, which no recording names.
+const EMOTES: &str = "emotes";
+
 /// Is a color that an outfit can have.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Dye {
@@ -98,7 +101,29 @@ impl Element<String> {
     }
 }
 
+impl Element<String> {
+    /// Reads the pictures that a face puts in place of others while someone makes it.
+    pub(super) fn read_face(folders: &Folders, name: &str) -> Result<Vec<Self>, Error> {
+        let file = folders.open(name, "face")?.json()?;
+        let pictures = list(&file["Elements"]).iter().filter_map(path);
+        let pictures = pictures.map(|picture| Element::read(folders, EMOTES, picture));
+        let mut pictures = pictures.collect::<Result<Vec<_>, _>>()?;
+        let file_name = name.rsplit('/').next().unwrap_or(name);
+        for picture in &mut pictures {
+            file_name
+                .trim_end_matches(".fo")
+                .clone_into(&mut picture.name);
+        }
+        Ok(pictures)
+    }
+}
+
 impl<T> Element<T> {
+    /// Returns whether it belongs to the face with this name that someone can make.
+    fn is_of(&self, face: &str) -> bool {
+        self.slot == EMOTES && self.name == face
+    }
+
     /// Returns the part of an outfit that it is for, and its name there.
     #[cfg(test)]
     pub(super) fn names(&self) -> (&String, &String) {
@@ -188,11 +213,13 @@ impl Wardrobe {
     ///
     /// That is a text such as `hair=hair_2 hair_color=#4f3621`.
     /// Clothes that it does not name are not worn, but everyone has the first face and colors of the game without others.
+    /// `face` is the name of one that they make for a while, such as `smug`, and changes nothing if it is unknown.
     #[must_use]
-    pub fn dress(&self, outfit: &str) -> Outfit {
+    pub fn dress(&self, outfit: &str, face: &str) -> Outfit {
         let mut problems = Vec::new();
         let mut pieces = vec![0];
-        let mut elements = Vec::new();
+        let made = self.elements.iter().filter(|element| element.is_of(face));
+        let mut elements: Vec<_> = made.collect();
         let mut colors: Vec<_> = self.dyes.iter().map(|dye| dye.default).collect();
         for part in outfit.split_whitespace() {
             let (slot, item) = part.split_once('=').unwrap_or_default();
