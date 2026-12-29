@@ -1,7 +1,7 @@
 //! Shows the voxels as a solid shape with light and shadow.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import lycan_render::voxels::picture::{COVER, Drawn, NOTHING, backdrop_depth, depth_of_map, distance_of, figures, layer, layer_depth, on_backdrop, over_map};
+import lycan_render::voxels::picture::{Drawn, NOTHING, backdrop_depth, depth_of_map, distance_of, layer, layer_depth, on_backdrop, over_map};
 import lycan_render::voxels::rays::{MOST_STEPS, PAST, Ray, next, range, ray, sight_aside};
 import lycan_render::voxels::volume::{Brick, color, level, level_in, level_near, rays, unpack, view};
 
@@ -182,7 +182,5 @@ fn show_surface(in: FullscreenVertexOutput) -> Drawn {
             depth = max(depth, solid_depth(clamp(pixel + vec2<i32>(i % 3, i / 3) - 1, vec2<i32>(0), last)));
         }
     }
-    // Someone behind the surface shines through, because people often stand in it.
-    let cover = select(1.0, COVER, textureLoad(figures, pixel, 0) > 0.0);
-    return Drawn(lit * cover, depth);
+    return Drawn(lit, depth);
 }

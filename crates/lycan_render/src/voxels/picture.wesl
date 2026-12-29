@@ -17,9 +17,6 @@ import lycan_render::voxels::volume::view;
 /// Is the distance of a ray that hits nothing.
 const NOTHING: f32 = 1e9;
 
-/// Is how much of a figure the surface or the map hides.
-const COVER: f32 = 0.6;
-
 struct Drawn {
     @location(0) color: vec4<f32>,
     @builtin(frag_depth) depth: f32,

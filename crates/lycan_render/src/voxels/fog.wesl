@@ -1,7 +1,7 @@
 //! Shows the voxels as a glow that can be seen through.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import lycan_render::voxels::picture::{COVER, Drawn, backdrop_depth, depth_of_map, distance_of, figures, layer, on_backdrop, over_map};
+import lycan_render::voxels::picture::{Drawn, backdrop_depth, depth_of_map, distance_of, figures, layer, on_backdrop, over_map};
 import lycan_render::voxels::rays::{MOST_STEPS, PAST, Sight, first_share, next, sight, sight_aside};
 import lycan_render::voxels::volume::{color, level_in, rays, view};
 
@@ -105,9 +105,7 @@ fn show_fog(in: FullscreenVertexOutput) -> Drawn {
     if depth > 0.0 && depth >= behind {
         return Drawn(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
     }
-    // Someone behind the map shines through, or nobody would know that they are there.
-    let cover = select(1.0, COVER, depth > 0.0);
-    return Drawn(over_map(textureLoad(layer, pixel, 0), pixel) * cover, behind);
+    return Drawn(over_map(textureLoad(layer, pixel, 0), pixel), behind);
 }
 
 /// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.

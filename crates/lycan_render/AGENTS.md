@@ -21,7 +21,7 @@ Otherwise the last picture of the map stays until the view changes.
 Rays jump over everything that is empty or below the least level, by what `jumps.rs` in [lycan_volume](../lycan_volume/AGENTS.md) packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
-Rays end where the map is, and people behind it shine through as they do behind the surface.
+Rays end where the map is, and people behind it or behind the surface are hidden.
 
 ## Map
 
@@ -98,9 +98,9 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 
 ## Characters
 
-Characters have a camera of their own, the `CastView`, because the picture of the map would hide them in voxels and behind walls.
+Characters have a camera of their own, the `CastView`, because the picture of the map is not drawn again while they move.
 It draws them with the light, the haze and the shaders of the map whenever the view draws.
-`show_cast` in `voxels/map.wesl` then puts them into the view, where they shine through like all people.
+`show_cast` in `voxels/map.wesl` then puts them into the view with their depth, so that voxels and walls in front hide them.
 
 Their shadows are only on the map while `Rest::has_shadows` says so, because they would stay behind on a map that is not drawn again.
 

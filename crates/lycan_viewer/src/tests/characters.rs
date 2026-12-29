@@ -230,7 +230,7 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn characters_shine_through_walls_and_are_in_saved_pictures() {
+fn walls_hide_characters_who_are_in_saved_pictures() {
     let wall = (Vec3::Z * 3.0, vec3(20.0, 20.0, 0.5), false);
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
@@ -244,7 +244,11 @@ fn characters_shine_through_walls_and_are_in_saved_pictures() {
         color.red - color.green
     };
     let behind = red(&take_last_picture(&mut stage));
-    assert!(behind > 0.1, "the wall hides the hand, {behind}");
+    assert!(behind < 0.02, "the hand shines through the wall, {behind}");
+    let mut place = stage.world().get_mut::<Transform>(someone).unwrap();
+    place.translation.z = 4.0;
+    let before_wall = red(&take_last_picture(&mut stage));
+    assert!(before_wall > 0.3, "the hand is not there, {before_wall}");
 
     // Pictures go to the folder in which the program runs.
     let folder = env::temp_dir().join(format!("lycan-picture-{}", std::process::id()));
@@ -270,11 +274,14 @@ fn characters_shine_through_walls_and_are_in_saved_pictures() {
         RenderAssetUsages::all(),
     );
     let saved = red(&saved.unwrap());
-    assert!((saved - behind).abs() < 0.05, "{saved} is not {behind}");
+    assert!(
+        (saved - before_wall).abs() < 0.05,
+        "{saved} is not {before_wall}"
+    );
 
     stage.world().resource_mut::<Settings>().has_map = false;
     let bare = red(&take_last_picture(&mut stage));
-    assert!(bare > behind + 0.1, "{bare} without the wall, not {behind}");
+    assert!(bare > 0.3, "the hand is gone without the map, {bare}");
     stage.world().despawn(someone);
     let empty = red(&take_last_picture(&mut stage));
     assert!(empty < 0.05, "the hand stays, {empty}");

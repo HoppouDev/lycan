@@ -202,7 +202,7 @@ pub(crate) fn draw(
     let map = map.and_then(|backdrop| sources.drawn_by(backdrop.camera));
     let cast = backdrop.and_then(|backdrop| sources.drawn_by(backdrop.cast));
     let device = context.render_device();
-    // Characters shine through, and without any of them the other figures do.
+    // The voxels end where characters are, and without any of them where the other figures are.
     let group = cast
         .map(|[_, figures]| figures)
         .or_else(|| prepass.depth_only_view())

@@ -16,7 +16,7 @@ use crate::view::View;
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
+fn the_map_hides_fog_and_people_until_it_is_hidden() {
     let mut stage = open_with_someone_at(Vec3::Y);
     // Time is at the feet, and their body is above.
     let eye = Transform::from_translation(vec3(0.0, 1.0, 9.0)).looking_to(Vec3::NEG_Z, Vec3::Y);
@@ -35,6 +35,7 @@ fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
     let without = shoot(gone, None, true);
     let wall = shoot(gone, Some(Land::of(&wall)), true);
     let person = shoot(there, None, true);
+    let visible = shoot(there, None, false);
     let hidden = shoot(gone, None, false);
 
     let middle = |picture: &Image| color_at(picture, picture.size() / 2);
@@ -47,7 +48,9 @@ fn the_map_hides_fog_and_lets_people_shine_through_until_it_is_hidden() {
     let body = camera.world_to_viewport(transform, Vec3::Y * 1.8);
     let body = |picture: &Image| color_at(picture, body.unwrap().as_uvec2());
     let shine = difference(body(&person), body(&wall));
-    assert!(shine > 0.05, "nobody shines through");
+    assert!(shine < 0.02, "someone shines through the wall by {shine}");
+    let shown = difference(body(&visible), body(&hidden));
+    assert!(shown > 0.05, "nobody is there without the wall");
     let change = largest_difference(&without, &hidden);
     assert!(change < 0.02, "a hidden map changes a pixel by {change}");
 }
