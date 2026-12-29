@@ -29,10 +29,10 @@ use bevy::render::render_resource::{
 };
 use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::texture::GpuImage;
-use bevy::render::view::{ExtractedView, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
+use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 
 use super::{HAZE, Haze, SIZE};
-use crate::map::camera::{CastView, MapView};
+use crate::map::camera::MapView;
 use crate::map::materials::see_through;
 use crate::map::probes::BLACK;
 use crate::stroke::{Stroke, kept, paint};
@@ -178,15 +178,7 @@ impl Sources<'_> {
     }
 }
 
-/// Is all that the haze depends on, but the map and its light.
-#[derive(Debug, PartialEq)]
-pub(crate) struct Filled {
-    eye: Mat4,
-    clip: Mat4,
-    haze: Haze,
-}
-
-/// Fills the picture of the haze for a camera, unless the map already did that for its characters.
+/// Fills the picture of the haze for a camera of the map.
 pub(crate) fn fill(
     view: ViewQuery<(
         &MapView,
@@ -198,28 +190,13 @@ pub(crate) fn fill(
             &RenderViewLightProbes<EnvironmentMapLight>,
         ),
         &DynamicUniformIndex<Haze>,
-        (&ExtractedView, &Haze, Has<CastView>),
     )>,
-    mut last: Local<Option<Filled>>,
     sources: Sources,
     (lights, probes): (Res<LightMeta>, Res<LightProbesBuffer>),
     samplers: Res<ShadowSamplers>,
     mut context: RenderContext,
 ) {
-    let (map, view, light, shadows, (probe, around), index, (seen, haze, is_cast)) =
-        view.into_inner();
-    let filled = Filled {
-        eye: seen.world_from_view.to_matrix(),
-        clip: seen.clip_from_view,
-        // Only the pass that shows it looks at the sky.
-        haze: Haze {
-            has_sky: 0,
-            ..*haze
-        },
-    };
-    if is_cast && last.as_ref() == Some(&filled) {
-        return;
-    }
+    let (map, view, light, shadows, (probe, around), index) = view.into_inner();
     let cache = &sources.cache;
     let (Some(pass), Some([haze, sky])) = (&sources.pass, sources.pictures(map)) else {
         return;
@@ -291,7 +268,6 @@ pub(crate) fn fill(
     let [columns, rows] = [SIZE.width, SIZE.height].map(|side| side.div_ceil(GROUP));
     filling.dispatch_workgroups(columns, rows, 1);
     span.end(&mut filling);
-    *last = Some(filled);
 }
 
 /// Puts haze over everything that a camera of the map has drawn so far, and the sky behind it.

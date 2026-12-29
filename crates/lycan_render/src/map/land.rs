@@ -91,18 +91,23 @@ impl Land {
         self.weather.as_ref()
     }
 
+    /// Returns whether there is a map, which may also be hidden.
+    pub fn is_there(&self) -> bool {
+        self.root.is_some()
+    }
+
     /// Returns whether a place is where one can walk.
     pub(super) fn contains(&self, place: Vec3) -> bool {
         place.cmpge(self.low).all() && place.cmple(self.high).all()
     }
 
-    /// Returns a number that changes whenever the map looks different, and is 0 when nothing shows.
+    /// Returns a number that changes whenever the map looks different, and is 0 without a map.
     pub(super) fn version(&self, scenery: Scenery) -> u32 {
-        // The same map looks different with and without its trees.
+        // A hidden map still has characters, and looks different with and without its trees.
         match scenery {
-            Scenery::Hidden => 0,
-            Scenery::Cut => (self.version * 2).saturating_sub(1),
-            Scenery::Whole => self.version * 2,
+            Scenery::Hidden => (self.version * 3).saturating_sub(2),
+            Scenery::Cut => (self.version * 3).saturating_sub(1),
+            Scenery::Whole => self.version * 3,
         }
     }
 }

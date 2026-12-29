@@ -16,9 +16,10 @@ use bevy::render::render_resource::PollType;
 use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
 pub use lycan_render::Look;
+use lycan_render::{Rest, STILL};
 
-use crate::camera::{EYES, FOLLOW_DISTANCE, Motion, Move, Pilot, SIDE, Stir};
-use crate::map::Reading;
+use crate::camera::{BEAT, EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE};
+use crate::map::{Fitting, Reading};
 use crate::opening::Open;
 use crate::people::Crowd;
 use crate::playback::Playback;
@@ -36,8 +37,6 @@ const VIEW: UVec2 = UVec2::new(2560, 1412);
 const FAR: f32 = 60.0;
 /// Is how far the camera turns with each frame in radians, which shows the same but is a movement.
 const TURN: f32 = 1e-4;
-/// Is the time for each frame, after which the camera never counts as slow and keeps its resolution.
-const FRAME: Duration = Duration::from_millis(10);
 /// Is how many frames pass until the time of one has come back from the graphics card.
 const LATE: u32 = 3;
 /// Is enough frames for the shaders to be ready and the camera to stop.
@@ -127,6 +126,11 @@ impl Scene {
             costs: Costs::default(),
         };
         scene.draw(WARM_UP);
+        // People need their wardrobe, which is only read once someone is there.
+        while scene.stage.world().resource::<Fitting>().is_going_on() {
+            scene.draw(1);
+        }
+        scene.draw(WARM_UP);
         scene
     }
 
@@ -172,22 +176,23 @@ impl Scene {
         self.measure(frames, Self::turn)
     }
 
-    /// Draws frames in which only people move, and returns how long their voxels took.
+    /// Draws frames in which people walk on, and returns how long they took.
     pub fn move_people(&mut self, frames: u32) -> Duration {
         // The voxels have to be finished first, which does not happen again for people.
         self.settle();
-        self.measure(frames, |scene| {
-            scene.stage.world().resource_mut::<Stir>().0 = true;
-        })
+        let start = self.stage.world().resource::<Playback>().moment;
+        let taken = self.measure(frames, |scene| {
+            scene.stage.world().resource_mut::<Playback>().moment += BEAT;
+        });
+        // All cases show the same moment.
+        self.stage.world().resource_mut::<Playback>().moment = start;
+        taken
     }
 
-    /// Draws frames in which only the map moves, and returns how long they took.
+    /// Draws frames in which only water and wind move, and returns how long they took.
     pub fn move_map(&mut self, frames: u32) -> Duration {
         self.settle();
-        self.stage.world().resource_mut::<Motion>().has_focus = true;
-        let taken = self.measure(frames, |_| ());
-        self.stage.world().resource_mut::<Motion>().has_focus = false;
-        taken
+        self.measure(frames, |_| ())
     }
 
     /// Stops the camera, draws until nothing changes any more, and returns the time for the voxels.
@@ -217,9 +222,16 @@ impl Scene {
         text
     }
 
-    /// Draws until nothing changes any more and the time of the last frame came in.
+    /// Draws until the voxels are finished and the time of the last frame came in.
     fn settle(&mut self) {
-        while self.is_active() {
+        let world = self.stage.world();
+        let mut view = world.query_filtered::<&Rest, With<View>>();
+        let frames = view.single(world).map_or(0, |rest| rest.voxel_frames);
+        // With a map, the view never rests.
+        for _ in 0..=frames + STILL {
+            if !self.is_active() {
+                break;
+            }
             self.draw(1);
         }
         self.draw(LATE);
@@ -249,7 +261,8 @@ impl Scene {
     fn draw(&mut self, frames: u32) {
         for _ in 0..frames {
             let start = Instant::now();
-            self.stage.pass(FRAME);
+            // Each of these draws the view, and the camera never counts as slow.
+            self.stage.pass(BEAT);
             self.now.processor += start.elapsed();
             self.now.frames += 1;
             let device = self.stage.world().resource::<RenderDevice>();

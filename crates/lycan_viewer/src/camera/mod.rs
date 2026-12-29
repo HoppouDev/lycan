@@ -17,5 +17,5 @@ pub(crate) use self::hit::middle;
 pub(crate) use self::mouse::{Click, SLIP, Touch, steer};
 pub(crate) use self::pilot::{Move, Pilot, glide, plan};
 pub(crate) use self::pose::SIDE;
-pub(crate) use self::rest::{Motion, Stir, rest};
+pub(crate) use self::rest::{BEAT, Motion, Stir, rest};
 pub(crate) use self::room::{Room, make_room};

@@ -1,7 +1,7 @@
 //! Shows the voxels as a solid shape with light and shadow.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import lycan_render::voxels::picture::{Drawn, NOTHING, backdrop_depth, depth_of_map, distance_of, layer, layer_depth, on_backdrop, over_map};
+import lycan_render::voxels::picture::{Drawn, NOTHING, backdrop, backdrop_depth, layer, layer_depth, on_backdrop, over_map};
 import lycan_render::voxels::rays::{MOST_STEPS, PAST, Ray, next, range, ray, sight_aside};
 import lycan_render::voxels::volume::{Brick, color, level, level_in, level_near, rays, unpack, view};
 
@@ -145,10 +145,9 @@ fn come_out(ray: Ray, start: f32, end: f32) -> f32 {
 @fragment
 fn surface(in: FullscreenVertexOutput) -> Drawn {
     let sight = sight_aside(in.position.xy);
-    let behind = depth_of_map(vec2<i32>(in.position.xy));
-    let end = min(sight.end, distance_of(behind) / sight.away);
-    let start = come_out(sight.ray, sight.start, end);
-    let hit = march(sight.ray, start, end, STEP);
+    // The map can't end it, because people on it move while this stays.
+    let start = come_out(sight.ray, sight.start, sight.end);
+    let hit = march(sight.ray, start, sight.end, STEP);
     if hit.at == NOTHING {
         // This counts for the average as well, which makes edges smooth.
         return Drawn(vec4<f32>(0.0), 0.0);
@@ -166,11 +165,15 @@ fn solid_depth(pixel: vec2<i32>) -> f32 {
     return max(textureLoad(layer_depth, pixel, 0), textureLoad(backdrop_depth, on_backdrop(pixel), 0));
 }
 
-/// Shows the surface where no figure is in front of it.
+/// Shows the surface where neither the map nor a figure is in front of it.
 @fragment
 fn show_surface(in: FullscreenVertexOutput) -> Drawn {
     let pixel = vec2<i32>(in.position.xy);
-    let lit = over_map(textureLoad(layer, pixel, 0), pixel);
+    let map = on_backdrop(pixel);
+    var lit = over_map(textureLoad(layer, pixel, 0), pixel);
+    if textureLoad(backdrop_depth, map, 0) > textureLoad(layer_depth, pixel, 0) {
+        lit = textureLoad(backdrop, map, 0);
+    }
     if lit.a == 0.0 {
         discard;
     }

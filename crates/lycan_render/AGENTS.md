@@ -9,11 +9,12 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 `layer.rs` keeps the voxels and the map as two pictures, because sending rays takes far longer than everything else.
 Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
-People are drawn in front of both pictures, and averaged once the voxels are finished.
+Trails and capsules are drawn in front of both pictures, and averaged once the voxels are finished if there is no map.
 
 `Rest` tells how far a view has come, and the program that uses this library calls `Rest::go_on` for each frame.
 `Rest::is_live` lets the map go on, with water that flows and plants that sway.
-It is then drawn with every refresh of the screen, and each frame is blended into the last ones where nothing moved away.
+Each frame is then blended into the last ones where nothing moved away, except for what is as fast as rain.
+Nothing may average the finished view again, because that would take the rain away.
 Otherwise the last picture of the map stays until the view changes.
 
 ## Voxels
@@ -21,13 +22,15 @@ Otherwise the last picture of the map stays until the view changes.
 Rays jump over everything that is empty or below the least level, by what `jumps.rs` in [lycan_volume](../lycan_volume/AGENTS.md) packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
-Rays end where the map is, and people behind it or behind the surface are hidden.
+Characters are part of the map and move, so voxels must not depend on where it is after their first frame.
+The surface ignores the map until it is shown, and fog ends where the map was in that first frame.
+`show_fog` calculates it anew for pixels where the map is somewhere else by now.
 
 ## Map
 
 A thread turns a map into `Ready`, and `Land::show` puts it into the world with the next update.
-Each camera has two others below it with exactly the same projection and size, one for the map and one for characters.
-That for the map only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
+Each camera has a second one below it that draws only the map, with exactly the same projection and size.
+It only draws when `Rest::needs_map` says so, and the voxels wait for its picture.
 
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
 Moss is a third of all triangles, so each copy stands there once per form in `Shape::forms`, and its `VisibilityRange` picks the one for its distance.
@@ -48,8 +51,7 @@ Everything toward the sun throws a shadow, however far away it is.
 The game limits that by what the camera sees, so some places that are sunny there are shady here.
 With such a limit, the shadows of high trees would come and go whenever the camera turns.
 In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
-`shadows.rs` keeps each layer of the shadows until the camera, its sun or what throws them changes.
-Characters have a sun of their own, the `CastSun`, so that only their shadows are drawn again when they move.
+`shadows.rs` keeps the shadows until the camera, the map or `Backdrop::cast` changes, which counts how often characters moved.
 It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
 
 Those shadows miss what is thinner than a few centimeters, or as close as that to what is behind it, such as hair before a face.
@@ -98,12 +100,6 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 
 ## Characters
 
-Characters have a camera of their own, the `CastView`, because the picture of the map is not drawn again while they move.
-It draws them with the light, the haze and the shaders of the map whenever the view draws.
-`show_cast` in `voxels/map.wesl` then puts them into the view with their depth, so that voxels and walls in front hide them.
-
-Their shadows are only on the map while `Rest::has_shadows` says so, because they would stay behind on a map that is not drawn again.
-
 A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters with the next update.
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
 Its `Rig` then has an entity for each bone, and turning those is all that a pose needs.
@@ -140,8 +136,8 @@ Nothing uses them yet, and they depend on no physics engine.
 - Never change materials to move something, because Bevy then prepares all of their copies again.
 - Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
 - Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
-- Never move anything on the map that throws a shadow, because the shadows are kept.
-  Only characters may move, because `characters::notice` has their shadows drawn again.
+- Never move anything on the map that throws a shadow, except for characters, because the shadows are kept.
+  `characters::notice` has them drawn again, without changing the version of the map, which would start the voxels over.
 - Give each new pass a span, or its time is missing in the benchmark.
 
 The tests that need a graphics card and the benchmark are in [lycan_viewer](../lycan_viewer/AGENTS.md).

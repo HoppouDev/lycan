@@ -29,8 +29,8 @@ pub use self::rays::{Look, Rays};
 /// Has everything that the passes of all views read.
 #[derive(SystemParam)]
 pub(crate) struct Sources<'w, 's> {
-    /// Has the cameras of maps and characters, which are only extracted when they draw.
-    cameras: Query<
+    /// Has the cameras of maps, which are only extracted when they draw.
+    maps: Query<
         'w,
         's,
         (
@@ -47,10 +47,10 @@ pub(crate) struct Sources<'w, 's> {
 }
 
 impl Sources<'_, '_> {
-    /// Returns the picture of the map or of the characters in this frame and its depth, if this camera drew.
-    fn drawn_by(&self, camera: Entity) -> Option<[&TextureView; 2]> {
-        let mut cameras = self.cameras.iter();
-        let (_, target, depth) = cameras.find(|(own, ..)| own.id() == camera)?;
+    /// Returns the picture of the map in this frame and its depth, if the map was drawn.
+    fn map_of(&self, backdrop: &Backdrop) -> Option<[&TextureView; 2]> {
+        let mut maps = self.maps.iter();
+        let (_, target, depth) = maps.find(|(map, ..)| map.id() == backdrop.camera)?;
         // It has no water, so that whoever is in the water can be seen.
         Some([target.main_texture_view(), depth.depth_only_view()?])
     }
@@ -199,15 +199,19 @@ pub(crate) fn draw(
         return;
     };
     let map = backdrop.filter(|_| layer.has_map());
-    let map = map.and_then(|backdrop| sources.drawn_by(backdrop.camera));
-    let cast = backdrop.and_then(|backdrop| sources.drawn_by(backdrop.cast));
+    let map = map.and_then(|backdrop| sources.map_of(backdrop));
     let device = context.render_device();
-    // The voxels end where characters are, and without any of them where the other figures are.
-    let group = cast
-        .map(|[_, figures]| figures)
-        .or_else(|| prepass.depth_only_view())
-        .and_then(|figures| sources.bind(device, &pass, figures, map));
-    let Some(group) = group else {
+    let group = prepass.depth_only_view().and_then(|figures| {
+        let kept = map.map(|[map, _]| [map, &layer.depth]);
+        let voxels = match look {
+            Look::Fog => kept,
+            // Nothing may read a picture that is drawn.
+            Look::Surface | Look::Flat => map,
+        };
+        let all = sources.bind(device, &pass, figures, map)?;
+        Some((all, sources.bind(device, &pass, figures, voxels)?))
+    });
+    let Some((group, voxels)) = group else {
         return;
     };
     let group = (&group, &[view.offset, index.index()][..]);
@@ -225,34 +229,24 @@ pub(crate) fn draw(
     // Without the picture of the map, this frame would have to be drawn again.
     if map.is_some() || !layer.has_map() {
         if layer.frames <= rest.voxel_frames {
+            if layer.frames == 0 && map.is_some() {
+                layer.keep_map(&mut context);
+            }
+            let canvas = Canvas {
+                group: (&voxels, group.1),
+                ..canvas
+            };
             canvas.draw_voxels(&mut context, *look);
             layer.frames += 1;
         }
         layer.go_on();
     }
-    // Parts of the map or of characters are missing until all of their shaders are ready.
-    let is_waiting = cache.waiting_pipelines().next().is_some();
-    if map.is_some() && is_waiting {
+    // Parts of the map are missing until all of its shaders are ready.
+    if map.is_some() && cache.waiting_pipelines().next().is_some() {
         layer.start_over();
     }
-    rest.tell(match cast.is_some() && is_waiting {
-        true => 0,
-        false => layer.frames,
-    });
+    rest.tell(layer.frames);
 
-    if let Some([characters, _]) = cast {
-        let characters = pass.bind_before(context.render_device(), cache, characters);
-        let stroke = Stroke {
-            name: "characters",
-            pipelines: &[pipelines.show_cast],
-            before: Some(&characters),
-            onto: target.get_color_attachment(),
-            depth: Some(depth.get_attachment(StoreOp::Store)),
-            size: layer.pixels(),
-            share: 1.0,
-        };
-        paint(&mut context, group, stroke);
-    }
     let finished = pass.finish(context.render_device(), cache, &layer);
     let stroke = Stroke {
         name: "voxels",

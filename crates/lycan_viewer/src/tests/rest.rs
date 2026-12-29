@@ -1,24 +1,22 @@
 //! Checks that only what changes is drawn again.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use lycan_map::Air;
 use lycan_recording::samples::recording;
-use lycan_render::{CastView, CurrentWeather, Land, MapView, Rest, STILL};
+use lycan_render::{CurrentWeather, Land, MapView, STILL};
 
 use super::{
-    PATIENCE, VIEW, color_at, difference, is_drawing, light, open, open_walk, open_with_someone_at,
+    VIEW, color_at, difference, draw, is_drawing, light, open, open_walk, open_with_someone_at,
     put_camera, run_until, take_picture,
 };
-use crate::camera::Motion;
 use crate::playback::Playback;
 use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
 use crate::status::Status;
-use crate::view::View;
 use crate::workshop::Built;
 
 #[test]
@@ -107,7 +105,7 @@ fn people_far_away_are_drawn_less_often_than_near_ones() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
+fn a_map_is_drawn_30_times_in_a_second_whatever_moves() {
     let people: Vec<_> = (0..400)
         .map(|i: u16| [(0, vec3(f32::from(i) * 0.02, 0.0, 0.0))])
         .collect();
@@ -117,43 +115,40 @@ fn the_map_is_only_drawn_again_with_the_focus_while_people_move() {
     run_until(&mut stage, |world| !is_drawing(world));
     let shapes = [(Vec3::ZERO, Vec3::splat(4.0), false)];
     stage.world().insert_resource(Land::of(&shapes));
+    draw(&mut stage, 60);
     let is_map_drawn = |stage: &mut Stage| {
         let world = stage.world();
-        let mut maps = world.query_filtered::<&Camera, (With<MapView>, Without<CastView>)>();
+        let mut maps = world.query_filtered::<&Camera, With<MapView>>();
         maps.single(world).unwrap().is_active
     };
-    stage.update();
-    stage.update();
-    assert!(is_map_drawn(&mut stage), "a new map is not drawn");
-    run_until(&mut stage, |world| !is_drawing(world));
-    let mut drawn = 0;
-    for step in 1..100 {
-        stage.world().resource_mut::<Playback>().moment = Duration::from_millis(100) * step;
-        stage.update();
-        drawn += u32::from(is_drawing(stage.world()));
-        assert!(!is_map_drawn(&mut stage), "it is drawn after step {step}");
+    let nothing: fn(&mut World, f32) = |_, _| ();
+    let walk: fn(&mut World, f32) = |world, seconds| {
+        world.resource_mut::<Playback>().moment = Duration::from_secs_f32(seconds);
+    };
+    let fly: fn(&mut World, f32) = |world, seconds| {
+        put_camera(world, Transform::from_xyz(seconds, 2.0, 15.0));
+    };
+    for (what, change) in [("nothing", nothing), ("someone", walk), ("the camera", fly)] {
+        let mut drawn = 0;
+        // This is a screen with 144 Hz.
+        for frame in 0..288_u16 {
+            let passed = Duration::from_secs(1) / 144;
+            change(stage.world(), f32::from(frame) / 144.0);
+            stage.pass(passed);
+            let is_drawn = is_map_drawn(&mut stage);
+            assert_eq!(is_drawn, is_drawing(stage.world()), "both are not together");
+            drawn += u32::from(is_drawn);
+        }
+        assert!(
+            (59..=61).contains(&drawn),
+            "it is drawn {drawn} times in 2 s while {what} moves"
+        );
     }
-    assert!(drawn > 50, "people are only drawn in {drawn} frames");
-
-    stage.world().resource_mut::<Motion>().has_focus = true;
-    for step in 1..100 {
-        stage.update();
-        assert!(is_map_drawn(&mut stage), "it is not drawn in frame {step}");
-    }
-    let mut view = stage.world().query_filtered::<&Rest, With<View>>();
-    let frame = view.single(stage.world()).unwrap().frame;
-    // These frames only count while the voxels are not drawn.
-    assert!(frame > 80, "the voxels are drawn again until frame {frame}");
-    stage.world().resource_mut::<Motion>().has_focus = false;
-    // One more picture is without the shadows of people.
-    stage.update();
-    stage.update();
-    assert!(!is_map_drawn(&mut stage), "it goes on without the focus");
 }
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn another_weather_wakes_a_view_that_rests() {
+fn a_picked_weather_shows_at_once() {
     let mut stage = open_with_someone_at(Vec3::ZERO);
     let foggy = Air {
         sky_color: Vec3::ONE,
@@ -163,13 +158,9 @@ fn another_weather_wakes_a_view_that_rests() {
     let land = Land::of(&shapes).in_air(&[("clear", Air::default()), ("fog", foggy)]);
     stage.world().insert_resource(land);
     stage.world().resource_mut::<Settings>().weather = WeatherChoice::Clear;
-    let start = Instant::now();
-    while stage.update() {
-        assert!(start.elapsed() < PATIENCE, "the view never rests");
-    }
+    draw(&mut stage, 60);
     stage.world().resource_mut::<Settings>().weather = WeatherChoice::Fog;
-    stage.update();
-    assert!(is_drawing(stage.world()), "the view still rests");
+    draw(&mut stage, 1);
     let shown = stage.world().resource::<CurrentWeather>().0;
     assert_eq!((shown.from, shown.to), (1, 1), "another weather shows too");
 }
@@ -183,14 +174,13 @@ fn shadows_are_only_drawn_again_when_they_change() {
     let crown = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), true);
     let land = Land::of(&[ground, crown]).lit(light(), [0.1; 3]);
     stage.world().insert_resource(land);
-    stage.world().resource_mut::<Motion>().has_focus = true;
     let eye = Transform::from_xyz(0.0, 12.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
     let mut shoot = |cuts_trees, eye| {
         stage.world().resource_mut::<Settings>().cuts_trees = cuts_trees;
         put_camera(stage.world(), eye);
         let mut drawn = 0;
         for _ in 0..60 {
-            stage.update();
+            draw(&mut stage, 1);
             let render = stage.app().sub_app_mut(RenderApp).world_mut();
             let mut parts = render.query::<&ViewLightEntities>();
             drawn += parts

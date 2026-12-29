@@ -14,11 +14,10 @@ use bevy::prelude::*;
 use lycan_map::{Bone, Joint, Physique, Piece, Swing, Wardrobe};
 use lycan_recording::METERS;
 
-use super::CAST_LAYER;
+use super::MAP_LAYER;
+use super::camera::Backdrop;
 use super::land::{Coat, FRESH, Stock};
-use super::light::CastSun;
 use super::ready::{image, mesh};
-use super::shadows::Version;
 
 /// Is someone who looks as in the game, and stands on the place of this entity.
 ///
@@ -136,6 +135,8 @@ pub struct Cast {
     /// Is a wardrobe that nobody uses yet.
     next: Option<Box<Costumes>>,
     shared: Option<Shared>,
+    /// Counts what their shadows depend on.
+    version: u32,
     /// Is for how many more frames something may be missing, because not everything arrives at once.
     fresh: u32,
 }
@@ -156,7 +157,7 @@ impl Cast {
 
     /// Forgets the wardrobe, so that nobody has a body until there is another one.
     pub fn clear(&mut self) {
-        *self = Cast::default();
+        (self.next, self.shared) = (None, None);
     }
 
     /// Returns whether characters have bodies.
@@ -264,7 +265,7 @@ impl Shared {
                             joints: joints.clone(),
                         },
                         DynamicSkinnedMeshBounds,
-                        RenderLayers::layer(CAST_LAYER),
+                        RenderLayers::layer(MAP_LAYER),
                         ChildOf(rig.root),
                     ));
                     if !(piece.casts_shadow && material.casts_shadow) {
@@ -379,10 +380,10 @@ pub(super) fn dress(
     }
 }
 
-/// Lets the shadows of characters follow those that came, moved, dressed or left.
+/// Lets shadows follow characters that came, moved, dressed or left.
 pub(super) fn notice(
     mut cast: ResMut<Cast>,
-    mut suns: Query<&mut Version, With<CastSun>>,
+    mut backdrops: Query<&mut Backdrop>,
     moved: Query<
         (),
         (
@@ -393,12 +394,13 @@ pub(super) fn notice(
     mut left: RemovedComponents<Moving>,
 ) {
     let is_fresh = cast.fresh > 0;
-    if is_fresh {
-        cast.fresh -= 1;
-    }
     if left.read().count() > 0 || is_fresh || !moved.is_empty() {
-        for mut version in &mut suns {
-            version.0 += 1;
+        cast.version += 1;
+        cast.fresh = cast.fresh.saturating_sub(1);
+    }
+    for mut backdrop in &mut backdrops {
+        if backdrop.cast != cast.version {
+            backdrop.cast = cast.version;
         }
     }
 }

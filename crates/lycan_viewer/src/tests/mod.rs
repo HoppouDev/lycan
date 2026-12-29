@@ -19,9 +19,9 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use lycan_map::Light;
 use lycan_recording::MapId;
 use lycan_recording::samples::recording;
-use lycan_render::{Look, Rest, STILL};
+use lycan_render::{Land, Look, Rest, STILL};
 
-use crate::camera::{Pilot, Stir};
+use crate::camera::{BEAT, Pilot, Stir};
 use crate::map::Reading;
 use crate::opening::Open;
 use crate::settings::Settings;
@@ -63,6 +63,13 @@ fn put_camera(world: &mut World, eye: Transform) {
     *view.single_mut(world).unwrap() = eye;
 }
 
+/// Draws a view with a map this many times, which it does on a steady beat.
+fn draw(stage: &mut Stage, frames: u32) {
+    for _ in 0..frames {
+        stage.pass(BEAT);
+    }
+}
+
 /// Takes a picture of the view.
 fn take_picture(stage: &mut Stage) -> Image {
     let world = stage.world();
@@ -75,6 +82,10 @@ fn take_picture(stage: &mut Stage) -> Image {
             commands.insert_resource(Picture(shot.image.clone()));
         },
     );
+    // A view that waits for its next beat would leave the picture empty.
+    if stage.world().resource::<Land>().is_there() {
+        draw(stage, 1);
+    }
     run_until(stage, |world| world.contains_resource::<Picture>());
     stage.world().remove_resource::<Picture>().unwrap().0
 }
@@ -138,6 +149,11 @@ fn take_last_picture(stage: &mut Stage) -> Image {
     // Changes only reach the view after some updates.
     for _ in 0..5 {
         stage.update();
+    }
+    // A map never rests, but its voxels do.
+    if stage.world().resource::<Land>().is_there() {
+        draw(stage, 2 * STILL + 60);
+        return take_picture(stage);
     }
     run_until(stage, |world| !is_drawing(world));
     // Only a view that is drawn can be taken, and people alone don't change the rest.

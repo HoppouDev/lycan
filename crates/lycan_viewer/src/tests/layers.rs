@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
 use bevy::render::occlusion_culling::OcclusionCulling;
-use lycan_render::{CastView, Land, Look, MapView, colors};
+use lycan_render::{Land, Look, MapView, colors};
 
 use super::{
-    color_at, difference, largest_difference, open_with_someone_at, put_camera, take_last_picture,
+    color_at, difference, draw, largest_difference, open_with_someone_at, put_camera,
+    take_last_picture,
 };
 use crate::playback::Playback;
 use crate::settings::Settings;
@@ -121,7 +122,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
     stage.world().insert_resource(Land::of(&shapes));
     let mut shoot = |is_culled: bool| {
         let world = stage.world();
-        let mut maps = world.query_filtered::<Entity, (With<MapView>, Without<CastView>)>();
+        let mut maps = world.query_filtered::<Entity, With<MapView>>();
         let map = maps.single(world).unwrap();
         if !is_culled {
             world.entity_mut(map).remove::<OcclusionCulling>();
@@ -129,7 +130,7 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
         // What was hidden in the last frame decides, so the camera has to stay for some.
         let eye = Transform::from_xyz(0.0, 0.0, 15.0).looking_to(Vec3::NEG_Z, Vec3::Y);
         put_camera(world, eye.with_translation(eye.translation + Vec3::X));
-        stage.update();
+        draw(&mut stage, 1);
         put_camera(stage.world(), eye);
         let start = Instant::now();
         let picture = take_last_picture(&mut stage);

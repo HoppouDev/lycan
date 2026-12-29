@@ -1,7 +1,7 @@
 //! Shows the voxels as a glow that can be seen through.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import lycan_render::voxels::picture::{Drawn, backdrop_depth, depth_of_map, distance_of, figures, layer, on_backdrop, over_map};
+import lycan_render::voxels::picture::{Drawn, backdrop_depth, depth_of_map, distance_of, figures, layer, layer_depth, on_backdrop, over_map};
 import lycan_render::voxels::rays::{MOST_STEPS, PAST, Sight, first_share, next, sight, sight_aside};
 import lycan_render::voxels::volume::{color, level_in, rays, view};
 
@@ -17,6 +17,8 @@ const SAME_OF_2: f32 = 8.0 / 255.0;
 ///
 /// With more, the pixel needs a ray of its own.
 const SAME_DISTANCE: f32 = 0.1;
+/// Is how far something on the map can move in meters before the fog in front of it is another one.
+const MOVED: f32 = 0.3;
 
 /// Returns the fog at a pixel by the rays around it, unless they differ too much.
 ///
@@ -104,6 +106,13 @@ fn show_fog(in: FullscreenVertexOutput) -> Drawn {
     let behind = textureLoad(backdrop_depth, on_backdrop(pixel), 0);
     if depth > 0.0 && depth >= behind {
         return Drawn(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
+    }
+    // The fog ends where the map was in its first frame, but people on it go on.
+    let last = textureLoad(layer_depth, pixel, 0);
+    let distance = distance_of(behind);
+    if abs(distance - distance_of(last)) > MOVED {
+        let deep = select(rays.deep, 0.0, behind > last);
+        return Drawn(over_map(glow(sight(in.uv), 0.5, distance + deep), pixel), behind);
     }
     return Drawn(over_map(textureLoad(layer, pixel, 0), pixel), behind);
 }

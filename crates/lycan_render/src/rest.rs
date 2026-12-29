@@ -16,8 +16,6 @@ pub const STILL: u32 = 16;
 ///
 /// Nothing is behind it from there.
 pub const HIGH: f32 = 2000.0;
-/// Is after how many frames those of a map that moves look at the same places again.
-const LOOP: u32 = 256;
 
 /// Is how far a view has come to rest.
 #[derive(Clone, Component, Debug, ExtractComponent)]
@@ -33,8 +31,6 @@ pub struct Rest {
     pub needs_map: bool,
     /// Says whether time goes on for the map, which then looks different in each frame.
     pub is_live: bool,
-    /// Says whether characters throw shadows onto the map, which only follow them while it is drawn.
-    pub has_shadows: bool,
 }
 
 impl Rest {
@@ -46,7 +42,6 @@ impl Rest {
             missing: Arc::new(AtomicU32::new(voxel_frames)),
             needs_map: true,
             is_live: false,
-            has_shadows: true,
         }
     }
 
@@ -59,8 +54,6 @@ impl Rest {
     pub fn go_on(&mut self) -> u32 {
         let missing = self.take_missing();
         self.frame = match missing {
-            // Each frame of a map that moves looks at another place.
-            0 if self.is_live => self.frame % LOOP + 1,
             0 => (self.frame + 1).min(STILL),
             _ => 0,
         };
@@ -158,19 +151,6 @@ mod tests {
         assert_eq!(rest.frame, STILL);
         assert_eq!(rest.start_over(), STILL);
         assert_eq!(rest.frame, 0);
-    }
-
-    #[test]
-    fn frames_go_on_while_the_map_moves() {
-        let mut rest = Rest::new(0);
-        rest.is_live = true;
-        for _ in 0..=STILL {
-            rest.go_on();
-        }
-        assert_eq!(rest.frame, STILL + 1);
-        rest.is_live = false;
-        assert_eq!(rest.go_on(), 0);
-        assert_eq!(rest.frame, STILL);
     }
 
     #[test]

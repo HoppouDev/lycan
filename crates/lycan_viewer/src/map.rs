@@ -137,11 +137,18 @@ fn receive(mut reading: ResMut<Reading>, mut land: ResMut<Land>) {
 
 /// Is the wardrobe that a thread reads, or that was read last.
 #[derive(Debug, Default, Resource)]
-struct Fitting {
+pub(crate) struct Fitting {
     /// Is the name of its map.
     name: String,
     /// Is only there while the wardrobe is read, and is never locked for long.
     news: Option<Mutex<Receiver<Costumes>>>,
+}
+
+impl Fitting {
+    /// Returns whether the wardrobe is not there yet.
+    pub(crate) fn is_going_on(&self) -> bool {
+        self.news.is_some()
+    }
 }
 
 /// Reads the wardrobe of the map once there are characters, because it needs much memory.

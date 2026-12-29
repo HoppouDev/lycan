@@ -3,31 +3,12 @@
 //! Recordings don't have it yet, so it comes from the clock, as it does in the game.
 
 use bevy::prelude::*;
-use lycan_map::{Air, Change, DEW_GROUPS, Weather};
+use lycan_map::{Change, Weather};
 use lycan_render::{CurrentWeather, HasMist, Land};
 
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::settings::{Settings, WeatherChoice};
-
-/// Is after how many frames that are blended into the last ones nothing is left of those.
-const BLENDED: u32 = 96;
-
-/// Is what the air looked like last, and whether the picture still has a part of what was before.
-#[derive(Debug, Default, Resource)]
-pub(crate) struct Outlook {
-    air: Air,
-    dew: [f32; DEW_GROUPS],
-    /// Is how many frames still differ from the last ones.
-    left: u32,
-}
-
-impl Outlook {
-    /// Returns whether the map changes with the weather, even while nothing else moves on it.
-    pub(crate) fn is_changing(&self) -> bool {
-        self.left > 0
-    }
-}
 
 /// Returns the weather that the user picked, or the one of the game, which is `real`.
 fn shown(choice: WeatherChoice, weather: &Weather, real: Change) -> Change {
@@ -46,29 +27,22 @@ pub(crate) fn follow(
     settings: Res<Settings>,
     opened: Option<Res<Opened>>,
     playback: Res<Playback>,
-    mut outlook: ResMut<Outlook>,
     (mut current, mut has_mist): (ResMut<CurrentWeather>, ResMut<HasMist>),
 ) {
     let (Some(weather), Some(opened)) = (land.weather(), opened) else {
-        *outlook = Outlook::default();
         return;
     };
     let real = weather.at(opened.time(playback.moment.into()).since_epoch());
     let next = shown(settings.weather, weather, real);
     current.set_if_neq(CurrentWeather(next));
-    let (air, dew) = (weather.air(&next), weather.dew(&next));
-    let is_same_mist = !has_mist.set_if_neq(HasMist(settings.has_mist));
-    let is_same_air = (outlook.air, outlook.dew) == (air, dew);
-    outlook.left = match is_same_mist && is_same_air {
-        true => outlook.left.saturating_sub(1),
-        false => BLENDED,
-    };
-    (outlook.air, outlook.dew) = (air, dew);
+    has_mist.set_if_neq(HasMist(settings.has_mist));
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    use lycan_map::Air;
 
     use super::*;
 

@@ -10,7 +10,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_recording::{METERS, PlayerId};
 use lycan_render::colors::color;
-use lycan_render::{Cast, Character};
+use lycan_render::{Cast, Character, Land};
 
 use crate::camera::{Followed, Stir};
 use crate::people::{BLUE, CORAL, Chosen, Crowd, WHITE};
@@ -90,11 +90,12 @@ pub(crate) fn move_figures(
     crowd: Res<Crowd>,
     chosen: Res<Chosen>,
     shapes: Res<Shapes>,
-    (cast, mut had_bodies): (Res<Cast>, Local<bool>),
+    (cast, land, mut had_bodies): (Res<Cast>, Res<Land>, Local<bool>),
     mut figures: Query<(Entity, &Figure, &mut Transform, &mut Character)>,
     mut stir: ResMut<Stir>,
 ) {
-    let has_bodies = cast.is_ready();
+    // Only the camera of a map draws characters.
+    let has_bodies = cast.is_ready() && land.is_there();
     let is_other = std::mem::replace(&mut *had_bodies, has_bodies) != has_bodies;
     if !crowd.is_changed() && !chosen.is_changed() && !is_other {
         return;

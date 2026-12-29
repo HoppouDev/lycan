@@ -7,11 +7,8 @@ use lycan_map::{Air, Distance, Light, Mist};
 use lycan_recording::METERS;
 use lycan_render::Land;
 
-use super::{
-    color_at, is_drawing, open_with_someone_at, put_camera, run_until, take_last_picture,
-    take_picture,
-};
-use crate::camera::{Motion, Move};
+use super::{color_at, draw, open_with_someone_at, put_camera, take_last_picture, take_picture};
+use crate::camera::Move;
 use crate::playback::Playback;
 use crate::settings::{Settings, WeatherChoice};
 use crate::stage::Stage;
@@ -41,12 +38,9 @@ fn in_rain(light: Vec3) -> Stage {
         ..default()
     };
     let mut stage = below(BLACK, &[("rain", rainy)]);
-    stage.world().resource_mut::<Motion>().has_focus = true;
     let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::X, Vec3::Y);
     put_camera(stage.world(), eye);
-    for _ in 0..60 {
-        stage.update();
-    }
+    draw(&mut stage, 60);
     stage
 }
 
@@ -97,7 +91,7 @@ fn haze_takes_its_color_from_the_sky_and_does_not_cover_it() {
 #[ignore = "needs a graphics card"]
 fn there_is_no_haze_from_above() {
     let mut stage = below(BLACK, &[("clear", hazy())]);
-    run_until(&mut stage, |world| !is_drawing(world));
+    draw(&mut stage, 60);
     stage.world().write_message(Move::Above);
     let picture = take_last_picture(&mut stage);
     let middle = color_at(&picture, picture.size() / 2);
@@ -131,7 +125,7 @@ fn mist_shows_the_light_of_the_sun() {
 
 #[test]
 #[ignore = "needs a graphics card"]
-fn another_weather_changes_the_light_without_the_focus() {
+fn another_weather_changes_the_light() {
     let lit = |sky_color| Air {
         sky_color,
         ..default()
@@ -199,12 +193,9 @@ fn rain_falls_without_being_blended_away() {
         let land = Land::of(walls).lit(Light::default(), BLACK).marked();
         world.insert_resource(land.in_air(&kinds));
         world.resource_mut::<Settings>().weather = weather;
-        world.resource_mut::<Motion>().has_focus = true;
         let eye = Transform::from_xyz(0.0, 3.0, 0.0).looking_to(Vec3::X, Vec3::Y);
         put_camera(world, eye);
-        for _ in 0..60 {
-            stage.update();
-        }
+        draw(&mut stage, 60);
         let picture = take_picture(&mut stage);
         let size = picture.size();
         let pixels = (0..size.y / 2).flat_map(|y| (1..size.x).map(move |x| uvec2(x, y)));
@@ -335,11 +326,8 @@ fn mist_shows_the_light_around_it() {
 fn shafts_of_light_hold_still() {
     // The edge of the roof is above the camera, so only the right half of the view is sunny.
     let mut stage = below_roof(1.0, Vec3::NEG_X * 1000.0, 100.0, 2000.0);
-    run_until(&mut stage, |world| !is_drawing(world));
-    stage.world().resource_mut::<Motion>().has_focus = true;
-    for _ in 0..40 {
-        stage.update();
-    }
+    draw(&mut stage, 60);
+    draw(&mut stage, 40);
     // Only mist is in the middle row.
     let rows = [(); 4].map(|()| {
         let picture = take_picture(&mut stage);

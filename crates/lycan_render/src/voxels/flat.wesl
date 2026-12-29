@@ -1,7 +1,8 @@
 //! Shows how much time each column of voxels has in all, for a view from above.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
-import lycan_render::voxels::picture::{figures, layer, over_map};
+import lycan_render::map::materials::grade::LEAST_MARK;
+import lycan_render::voxels::picture::{backdrop, figures, layer, map, on_backdrop, on_map, over_map};
 import lycan_render::voxels::rays::{MOST_STEPS, PAST, Sight, first_share, next, sight_aside};
 import lycan_render::voxels::volume::{color_of, level_in, rays};
 
@@ -49,6 +50,9 @@ fn show_flat(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let pixel = vec2<i32>(in.position.xy);
     if textureLoad(figures, pixel, 0) > 0.0 {
         discard;
+    }
+    if textureLoad(map, on_map(pixel), 0).a >= LEAST_MARK {
+        return textureLoad(backdrop, on_backdrop(pixel), 0);
     }
     return over_map(textureLoad(layer, pixel, 0), pixel);
 }

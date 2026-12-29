@@ -30,7 +30,7 @@ use bevy::shader::load_shader_library;
 
 use self::map::haze::{self, Haze};
 
-pub use self::map::camera::{Backdrop, CastView, MapView, add_camera};
+pub use self::map::camera::{Backdrop, MapView, add_camera};
 pub use self::map::characters::{Cast, Character, Costumes, Falls, Links, Moves, Rig, Swings};
 pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
@@ -55,9 +55,7 @@ impl Plugin for RenderPlugin {
             ExtractComponentPlugin::<Rest>::default(),
             ExtractComponentPlugin::<Backdrop>::default(),
             ExtractComponentPlugin::<MapView>::default(),
-            ExtractComponentPlugin::<CastView>::default(),
             ExtractComponentPlugin::<Haze>::default(),
-            ExtractComponentPlugin::<map::shadows::Version>::default(),
             ExtractResourcePlugin::<Textures>::default(),
             UniformComponentPlugin::<Rays>::default(),
             UniformComponentPlugin::<Haze>::default(),

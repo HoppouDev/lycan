@@ -5,10 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 use bevy::prelude::*;
 use lycan_render::Land;
 
-use super::{
-    color_at, difference, is_drawing, light, open_with_someone_at, put_camera, run_until,
-    take_last_picture,
-};
+use super::{color_at, difference, light, open_with_someone_at, put_camera, take_last_picture};
 use crate::view::View;
 
 #[test]
@@ -24,8 +21,6 @@ fn trees_throw_shadows_at_once_when_the_camera_jumps_below_them() {
         let eye = Transform::from_xyz(0.0, height, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
         put_camera(stage.world(), eye);
         let picture = take_last_picture(&mut stage);
-        // Taking a picture turns the camera on, and only one that rests can jump.
-        run_until(&mut stage, |world| !is_drawing(world));
         color_at(&picture, picture.size() / 2)
     };
     // The first one is above the area where one can walk, where all trees are cut.
@@ -224,7 +219,7 @@ fn thin_things_shade_what_is_close_behind_them() {
         color_at(&picture, pixel.as_uvec2()).green
     };
     let sunny = brightness(0.8, 0.0);
-    let shaded = brightness(0.32, 0.0);
+    let shaded = brightness(0.31, 0.0);
     assert!(
         shaded < sunny - 0.1,
         "{shaded} is no shadow next to {sunny}"

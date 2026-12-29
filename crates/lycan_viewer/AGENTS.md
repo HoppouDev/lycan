@@ -37,10 +37,12 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 ### Rest
 
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
-When nobody moves either, the camera is off and nothing in 3D is drawn at all, also while time goes on.
-People only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
+With a map, the view is drawn 30 times in a second, whatever moves and whatever window has the focus.
+`camera::rest` keeps this `BEAT`, and the window waits for it in `Desk::plan`.
+Without one, the camera is off when nobody moves, and nothing in 3D is drawn at all, also while time goes on.
+People then only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
 `Desk::plan` in `interface/frames.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
-It also keeps the program at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
+It also keeps a view without a map at 30 frames in a second while another window has the focus, if `Settings::is_calm` is set.
 While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 
 ### Map
@@ -49,9 +51,8 @@ While voxels grow, as in the running game, they are not averaged, because their 
 Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
 Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, and keeps the pose in which characters were modeled.
 They are capsules while there is no wardrobe, such as in other games.
-While the window has the focus or the weather changes, `Rest::is_live` lets the map go on.
-When that ends, the map is drawn once more without the shadows of people.
-`clock.rs` stops the clock of wind and water without the focus, and while a picture is saved, which averages many frames.
+`Rest::is_live` lets the map go on for as long as there is one.
+`clock.rs` stops the clock of wind and water while a picture is saved, which averages many frames.
 Everything else needs `Time<Real>`.
 `weather::follow` alone decides on the weather, and gives it to the renderer as a `Change`.
 It comes from the clock of the game at the shown moment, or from `Settings::weather`.
@@ -94,7 +95,7 @@ Hidden voxels are an empty box for `Rays`, because their pass also draws the map
 
 - Never do slow work in a system, because the window stands still meanwhile.
   Give it to the threads in `workshop/`.
-- Draw nothing while nothing happens, except for the map while the window has the focus or the weather changes.
+- Draw nothing while nothing happens, except for the map on its beat.
   Each changed property of the window draws all of it again, so round numbers to what a pixel can show.
   A system that needs another frame writes `RequestRedraw`, and a thread calls `Wake`.
 - The running game needs the processor and the graphics card more, so the live view rests between two builds of voxels.
@@ -117,6 +118,7 @@ cargo test --release -p lycan_viewer tests:: -- --ignored --test-threads=1
 ```
 
 Several at once make shaders so late that a view can rest before someone's figure is there.
+A view with a map only draws on its beat, so let time pass with `draw` instead of `Stage::update`.
 
 Tests must not read or change the settings of the user, so only `run` in `lib.rs` may open `Store`.
 

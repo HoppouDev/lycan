@@ -1,4 +1,6 @@
 //! Averages the frames of a view that rests, which smooths figures and trails.
+//!
+//! A view with a map never rests, and the picture of the map is already an average by itself.
 
 use bevy::asset::load_embedded_asset;
 use bevy::camera::MainPassResolutionOverride;
@@ -36,9 +38,6 @@ pub(super) struct Pass {
     enlarge: CachedRenderPipelineId,
     add: CachedRenderPipelineId,
     show: CachedRenderPipelineId,
-    /// Is for a frame together with the sum.
-    both_layout: BindGroupLayoutDescriptor,
-    follow: CachedRenderPipelineId,
 }
 
 /// Creates the pipelines.
@@ -53,12 +52,8 @@ pub(super) fn prepare(
         "average",
         &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, picture),
     );
-    let both_layout = BindGroupLayoutDescriptor::new(
-        "average with sum",
-        &BindGroupLayoutEntries::sequential(ShaderStages::FRAGMENT, (picture, picture)),
-    );
     let shader = load_embedded_asset!(assets.as_ref(), "average.wesl");
-    let pipeline = |entry: &'static str, layout: &BindGroupLayoutDescriptor, format, blend| {
+    let pipeline = |entry: &'static str, format, blend| {
         cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some(entry.into()),
             layout: vec![layout.clone()],
@@ -82,20 +77,17 @@ pub(super) fn prepare(
         operation: BlendOperation::Add,
     };
     commands.insert_resource(Pass {
-        enlarge: pipeline("enlarge", &layout, TextureFormat::Rgba16Float, None),
+        enlarge: pipeline("enlarge", TextureFormat::Rgba16Float, None),
         add: pipeline(
             "add",
-            &layout,
             SUM_FORMAT,
             Some(BlendState {
                 color: sum,
                 alpha: sum,
             }),
         ),
-        show: pipeline("show", &layout, TextureFormat::Rgba16Float, None),
-        follow: pipeline("follow", &both_layout, TextureFormat::Rgba16Float, None),
+        show: pipeline("show", TextureFormat::Rgba16Float, None),
         layout,
-        both_layout,
     });
 }
 
@@ -126,8 +118,6 @@ pub(super) fn create_sums(
 }
 
 /// Adds the frame to the sum, and replaces it with the average. A halved frame is only enlarged.
-///
-/// While the map moves, the sum only has the last average.
 pub(super) fn draw(
     view: ViewQuery<(
         &ViewTarget,
@@ -144,35 +134,23 @@ pub(super) fn draw(
     if rest.frame == 0 && halved.is_none() {
         return;
     }
-    let pipelines = [pass.enlarge, pass.add, pass.show, pass.follow];
+    let pipelines = [pass.enlarge, pass.add, pass.show];
     let pipelines = pipelines.map(|pipeline| cache.get_render_pipeline(pipeline));
-    let [Some(enlarge), Some(add), Some(show), Some(follow)] = pipelines else {
+    let [Some(enlarge), Some(add), Some(show)] = pipelines else {
         rest.tell(0);
         return;
     };
     let written = target.post_process_write();
     let steps = match halved {
-        Some(_) => vec![(
-            enlarge,
-            Read::One(written.source),
-            kept(written.destination),
-        )],
-        None if rest.is_live && rest.frame > 1 => vec![
-            (
-                follow,
-                Read::Both(written.source, &sum.view),
-                kept(written.destination),
-            ),
-            (add, Read::One(written.destination), emptied(&sum.view)),
-        ],
+        Some(_) => vec![(enlarge, written.source, kept(written.destination))],
         None => {
             let onto = match rest.frame {
                 1 => emptied(&sum.view),
                 _ => kept(&sum.view),
             };
             vec![
-                (add, Read::One(written.source), onto),
-                (show, Read::One(&sum.view), kept(written.destination)),
+                (add, written.source, onto),
+                (show, &sum.view, kept(written.destination)),
             ]
         }
     };
@@ -191,26 +169,12 @@ pub(super) fn draw(
     }
 }
 
-/// Is what a step reads.
-enum Read<'a> {
-    One(&'a TextureView),
-    /// Has the new frame and the sum.
-    Both(&'a TextureView, &'a TextureView),
-}
-
 impl Pass {
-    fn bind(&self, device: &RenderDevice, cache: &PipelineCache, from: Read) -> BindGroup {
-        match from {
-            Read::One(picture) => device.create_bind_group(
-                "average",
-                &cache.get_bind_group_layout(&self.layout),
-                &BindGroupEntries::single(picture),
-            ),
-            Read::Both(picture, sum) => device.create_bind_group(
-                "average with sum",
-                &cache.get_bind_group_layout(&self.both_layout),
-                &BindGroupEntries::sequential((picture, sum)),
-            ),
-        }
+    fn bind(&self, device: &RenderDevice, cache: &PipelineCache, from: &TextureView) -> BindGroup {
+        device.create_bind_group(
+            "average",
+            &cache.get_bind_group_layout(&self.layout),
+            &BindGroupEntries::single(from),
+        )
     }
 }

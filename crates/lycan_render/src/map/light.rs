@@ -1,15 +1,14 @@
 //! Has the light of the map, and how far its shadows reach.
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::light::CascadeShadowConfigBuilder;
 use bevy::light::cascade::{Cascade, Cascades};
-use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, VolumetricLight};
 use bevy::prelude::*;
 use lycan_recording::METERS;
 
 use super::camera::MapView;
 use super::land::Land;
-use super::shadows::Version;
-use super::{CAST_LAYER, CurrentWeather, MAP_LAYER, SUNS_LAYER, Scenery};
+use super::{CurrentWeather, MAP_LAYER};
 
 /// Points to the sun without a map that has one, high enough to light most ways.
 pub const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
@@ -24,57 +23,39 @@ const BALL_RADIUS: f32 = 1054.0 * METERS;
 const BEHIND: f32 = 4096.0 * METERS;
 /// Is how many times shadows get less sharp on the way.
 const CASCADES: usize = 3;
-/// Is how many of these ranges characters have, who are too small to see in the last one.
-const CAST_CASCADES: usize = 2;
 
-/// Marks the sun that lights the map and the characters, with the shadows of the map.
+/// Marks the sun that only lights the map.
 #[derive(Clone, Component, Copy, Debug)]
 pub(super) struct MapSun;
 
-/// Marks the sun that only has the shadows of characters, so that those of the map can stay.
-#[derive(Clone, Component, Copy, Debug)]
-pub(super) struct CastSun;
-
-/// Creates the light for the map and the characters, which no other figure gets.
+/// Creates the light for the map, which no figure gets.
 pub(super) fn create(mut commands: Commands) {
-    let far = CascadeShadowConfigBuilder {
-        num_cascades: CASCADES,
-        first_cascade_far_bound: NEAR_SHADOWS,
-        maximum_distance: SHADOWS,
-        ..default()
-    }
-    .build();
-    let mut near = far.clone();
-    near.bounds.truncate(CAST_CASCADES);
-    commands.spawn((MapSun, sun(far, MAP_LAYER)));
-    // Bevy sorts this kind of light behind others, and the shaders take the first one for the map.
-    commands.spawn((CastSun, VolumetricLight, sun(near, CAST_LAYER)));
-}
-
-/// Returns a sun that throws the shadows of what is in a layer.
-fn sun(shadows: CascadeShadowConfig, layer: usize) -> impl Bundle {
-    (
+    commands.spawn((
+        MapSun,
         DirectionalLight {
             shadow_maps_enabled: true,
             ..default()
         },
-        shadows,
-        Version::default(),
+        CascadeShadowConfigBuilder {
+            num_cascades: CASCADES,
+            first_cascade_far_bound: NEAR_SHADOWS,
+            maximum_distance: SHADOWS,
+            ..default()
+        }
+        .build(),
         Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
-        RenderLayers::from_layers(&[layer, SUNS_LAYER]),
-    )
+        RenderLayers::layer(MAP_LAYER),
+    ));
 }
 
 /// Lets the depth of the sharpest shadows begin where the game has nothing that throws them.
 ///
 /// What is even closer to the sun still throws them, but always has a depth of 1.
-/// Cameras that see none of these shadows lose them here, before Bevy looks for what throws them.
 pub(super) fn begin(
-    mut suns: Query<&mut Cascades, With<Version>>,
+    mut suns: Query<&mut Cascades, With<MapSun>>,
     views: Query<&GlobalTransform, With<MapView>>,
 ) {
     for mut cascades in &mut suns {
-        cascades.cascades.retain(|view, _| views.contains(*view));
         for (view, parts) in &mut cascades.cascades {
             if let (Ok(view), Some(part)) = (views.get(*view), parts.first_mut()) {
                 *part = beginning_higher(part, view);
@@ -105,9 +86,8 @@ fn beginning_higher(part: &Cascade, view: &GlobalTransform) -> Cascade {
 pub(super) fn shine(
     land: Res<Land>,
     weather: Res<CurrentWeather>,
-    scenery: Res<Scenery>,
     mut lights: Query<&mut Transform, With<DirectionalLight>>,
-    mut suns: Query<(&mut DirectionalLight, &mut Version), With<MapSun>>,
+    mut suns: Query<&mut DirectionalLight, With<MapSun>>,
     mut skies: Query<&mut AmbientLight, With<MapView>>,
 ) {
     let place = Transform::from_translation(land.sun()).looking_at(Vec3::ZERO, Vec3::Y);
@@ -121,8 +101,7 @@ pub(super) fn shine(
         None => [land.light.sun_color, land.light.sky_color].map(Vec3::from),
     };
     let [sun, sky] = colors.map(|color| Color::LinearRgba(LinearRgba::from_vec3(color)));
-    for (mut light, mut version) in &mut suns {
-        version.set_if_neq(Version(land.version(*scenery)));
+    for mut light in &mut suns {
         if (light.color, light.illuminance) != (sun, 1.0) {
             (light.color, light.illuminance) = (sun, 1.0);
         }

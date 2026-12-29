@@ -22,7 +22,7 @@ use crate::recording::MapChoice;
 use crate::settings::Settings;
 use crate::status::Status;
 use crate::voxels;
-use crate::weather::{self, Outlook};
+use crate::weather;
 use crate::workshop::Source;
 
 /// Is everything but the window and its interface.
@@ -58,7 +58,6 @@ fn add_resources(app: &mut App) {
         .init_resource::<Stir>()
         .init_resource::<Motion>()
         .init_resource::<Room>()
-        .init_resource::<Outlook>()
         .init_resource::<Saved>()
         .add_message::<Open>()
         .add_message::<TakePicture>()

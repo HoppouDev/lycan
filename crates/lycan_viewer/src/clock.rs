@@ -6,7 +6,7 @@ use lycan_render::Rest;
 use crate::picture::Painter;
 use crate::view::View;
 
-/// Lets water flow and wind blow while the window has the focus.
+/// Lets water flow and wind blow while there is a map.
 ///
 /// Both follow the clock that Bevy sends to all shaders, because changing materials would make
 /// Bevy prepare all of their copies again.

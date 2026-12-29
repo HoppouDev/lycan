@@ -63,12 +63,11 @@ impl Desk {
         }
     }
 
-    /// Tells the world whether the window has the focus, and where held keys move the view.
+    /// Tells the world whether it should be calm, and where held keys move the view.
     fn note(&self, window: &Window, world: &mut World) {
         let has_focus = window.with_winit_window(|window| window.has_focus());
         let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
-        let mut motion = world.resource_mut::<Motion>();
-        (motion.is_calm, motion.has_focus) = (is_calm, has_focus == Some(true));
+        world.resource_mut::<Motion>().is_calm = is_calm;
         world.insert_resource(self.held.drive());
     }
 
@@ -78,7 +77,8 @@ impl Desk {
         let is_awake = stage.is_awake();
         let world = stage.world();
         let is_calm = world.resource::<Motion>().is_calm;
-        if is_awake && !is_calm {
+        let has_beat = world.resource::<Motion>().has_beat;
+        if is_awake && !is_calm && !has_beat {
             window.request_redraw();
             return;
         }

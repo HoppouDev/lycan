@@ -6,19 +6,21 @@ use bevy::anti_alias::fxaa::Fxaa;
 use bevy::prelude::*;
 use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
-use lycan_render::{Backdrop, Cast, Halved, Look, Rays, Rest, shake};
+use lycan_render::{Backdrop, Halved, Look, Rays, Rest, shake};
 
 use crate::view::View;
-use crate::weather::Outlook;
 
 /// Is how long a frame may take in seconds before a moving camera gets half of the resolution.
 ///
-/// It is more than a screen with 60 Hz takes, also when the game keeps the graphics card busy.
-const SLOW: f32 = 1.0 / 40.0;
+/// It is more than [`BEAT`], also when the game keeps the graphics card busy.
+const SLOW: f32 = 1.0 / 20.0;
 /// Is how much a frame counts for whether a camera is slow, so that single ones don't matter.
 const PACE: f32 = 0.1;
 /// Is less than the time between two frames, also on fast screens.
 const SOON: Duration = Duration::from_millis(5);
+
+/// Is the time between two pictures of a view with a map, which are 30 in a second.
+pub(crate) const BEAT: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 /// Tells that something in the view changed, so that averaging has to start over.
 #[derive(Debug, Default, Resource)]
@@ -31,8 +33,8 @@ pub(crate) struct Motion {
     pub(crate) next: Option<Duration>,
     /// Is set while the program draws less often than it could.
     pub(crate) is_calm: bool,
-    /// Says whether the window has the focus, without which the map stands still.
-    pub(crate) has_focus: bool,
+    /// Is set while the view is drawn on the steady beat of a map.
+    pub(crate) has_beat: bool,
 }
 
 /// Is how fast the view is drawn while the camera moves.
@@ -89,7 +91,7 @@ impl Seen {
     }
 }
 
-/// Averages a view that rests, and stops drawing it when it can't get any smoother.
+/// Draws a view with a map on a steady beat, and any other until it can't get any smoother.
 pub(crate) fn rest(
     camera: Single<
         (
@@ -108,14 +110,32 @@ pub(crate) fn rest(
     time: Res<Time<Real>>,
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
-    (motion, outlook, cast): (Res<Motion>, Res<Outlook>, Res<Cast>),
+    (mut motion, mut due): (ResMut<Motion>, Local<Duration>),
     mut last: Local<Seen>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let (mut camera, rays, mut rest, mut jitter, transform, look, mut halved, mut edges, backdrop) =
         camera.into_inner();
+    let has_map = backdrop.version() > 0;
+    let people = motion.next;
+    motion.has_beat = has_map;
+    if has_map {
+        let now = time.elapsed();
+        let size = camera.physical_target_size().unwrap_or_default();
+        let is_due = *due <= now + SOON || last.size != size;
+        if is_due {
+            // Being late once must not slow it down, but nothing catches up after a pause.
+            *due = (*due + BEAT).max(now);
+        }
+        motion.next = Some(due.saturating_sub(now));
+        redraw.write(RequestRedraw);
+        if !is_due {
+            camera.is_active = false;
+            return;
+        }
+    }
     let seen = Seen::new(&camera, transform, rays, *look, backdrop);
-    let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0) || cast.is_changed();
+    let is_stirred = std::mem::take(&mut stir.bypass_change_detection().0);
     let is_new = std::mem::replace(&mut *last, seen) != seen;
     if !is_new {
         *pace = Pace::default();
@@ -131,22 +151,15 @@ pub(crate) fn rest(
     // A halved frame can't be averaged with others, and neither can people who move.
     let is_moved = is_new || was_halved || is_resized;
     let is_different = is_moved || is_stirred;
-    let is_live = motion.has_focus || outlook.is_changing();
-    rest.is_live = is_live && backdrop.version() > 0;
-    // One more picture of the map ends the shadows of people, who go on without them.
-    let had_shadows = std::mem::replace(&mut rest.has_shadows, is_live);
-    let loses_shadows = had_shadows && !is_live;
-    let left = match is_different || motion.next.is_some() {
+    rest.is_live = has_map;
+    // The map is smooth by itself, and another average would take rain away.
+    let left = match is_different || rest.is_live || people.is_some() {
         true => rest.start_over(),
         false => rest.go_on(),
     };
     let needs_voxels = rest.needs_map;
-    rest.needs_map |= is_moved || rest.is_live || loses_shadows;
-    let is_active = is_different
-        || loses_shadows
-        || rest.is_live
-        || needs_voxels
-        || motion.next.is_none() && left > 0;
+    rest.needs_map |= is_moved || rest.is_live;
+    let is_active = is_different || rest.is_live || needs_voxels || people.is_none() && left > 0;
     if camera.is_active != is_active {
         camera.is_active = is_active;
     }
@@ -159,11 +172,8 @@ pub(crate) fn rest(
         jitter.offset = shake(rest.frame, camera.clip_from_view());
     }
     // The next frame may be the same as this one when people are slow or far away.
-    let is_due = motion.next.is_some_and(|next| next < SOON);
-    if is_due
-        || rest.is_live
-        || is_active && (is_new || was_halved || needs_voxels || motion.next.is_none())
-    {
+    let is_due = people.is_some_and(|next| next < SOON);
+    if is_due || is_active && (is_new || was_halved || needs_voxels || people.is_none()) {
         redraw.write(RequestRedraw);
     }
 }
@@ -176,9 +186,15 @@ mod tests {
     #[test]
     fn only_a_camera_that_stays_slow_loses_resolution() {
         let mut pace = Pace::default();
-        let hiccups = (0..600).map(|frame| if frame % 60 == 0 { 0.2 } else { 0.017 });
+        let hiccups = (0..600).map(|frame| {
+            if frame % 60 == 0 {
+                0.2
+            } else {
+                BEAT.as_secs_f32()
+            }
+        });
         assert!(hiccups.into_iter().all(|seconds| !pace.is_slow(seconds)));
-        assert!((0..30).any(|_| pace.is_slow(0.033)));
+        assert!((0..30).any(|_| pace.is_slow(0.06)));
         // It stays so for as long as the camera moves.
         assert!((0..100).all(|_| pace.is_slow(0.001)));
     }

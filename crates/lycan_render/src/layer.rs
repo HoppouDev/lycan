@@ -11,7 +11,7 @@ use bevy::render::render_resource::{
     BufferId, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
     TextureViewDescriptor,
 };
-use bevy::render::renderer::RenderDevice;
+use bevy::render::renderer::{RenderContext, RenderDevice};
 use bevy::render::sync_world::MainEntity;
 use bevy::render::view::ExtractedView;
 
@@ -29,7 +29,7 @@ pub(super) struct Layer {
     size: UVec2,
     /// Has the average of all frames, with how much of each pixel the voxels hide.
     pub(super) color: TextureView,
-    /// Is where the surface is.
+    /// Is where the surface is, or where the map was when the fog in front of it was drawn first.
     pub(super) depth: TextureView,
     /// Have the map with its final colors in the last two frames.
     maps: [TextureView; 2],
@@ -78,6 +78,15 @@ pub(super) fn half(size: UVec2) -> UVec2 {
 }
 
 impl Layer {
+    /// Keeps where the map is now, so that all frames of the fog end at the same places.
+    pub(super) fn keep_map(&self, context: &mut RenderContext) {
+        context.command_encoder().copy_texture_to_texture(
+            self.map_depth.texture().as_image_copy(),
+            self.depth.texture().as_image_copy(),
+            self.size.to_extents(),
+        );
+    }
+
     /// Returns whether the map is shown.
     pub(super) fn has_map(&self) -> bool {
         self.shown.seen.map > 0
@@ -132,7 +141,10 @@ impl Layer {
                 sample_count: 1,
                 dimension: TextureDimension::D2,
                 format,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT,
+                usage: TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::RENDER_ATTACHMENT
+                    | TextureUsages::COPY_SRC
+                    | TextureUsages::COPY_DST,
                 view_formats: &[],
             });
             texture.create_view(&TextureViewDescriptor::default())

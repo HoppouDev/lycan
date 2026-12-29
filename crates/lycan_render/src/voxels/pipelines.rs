@@ -46,7 +46,6 @@ pub(crate) struct Pass {
     fog: [CachedRenderPipelineId; 2],
     /// Adds a frame to the picture of the map.
     blend_map: CachedRenderPipelineId,
-    show_cast: CachedRenderPipelineId,
     show_surface: CachedRenderPipelineId,
     show_fog: CachedRenderPipelineId,
     /// Draws columns, and shows them.
@@ -164,8 +163,7 @@ pub(crate) fn prepare(
             maker.queue(&fog, "blend_of_2", before, average, any.clone()),
             maker.queue(&fog, "fog", None, average, unfilled),
         ],
-        show_surface: maker.queue(&surface, "show_surface", finished, over, nearest.clone()),
-        show_cast: maker.queue(&map, "show_cast", before, None, nearest),
+        show_surface: maker.queue(&surface, "show_surface", finished, over, nearest),
         blend_map: maker.queue(&map, "blend_map", before, None, any.clone()),
         show_fog: maker.queue(&fog, "show_fog", finished, over, any),
         flat: [
@@ -269,7 +267,6 @@ pub(super) struct Pipelines<'a> {
     pub(super) fog_of_2: [&'a RenderPipeline; 2],
     pub(super) fog: [&'a RenderPipeline; 2],
     pub(super) blend_map: &'a RenderPipeline,
-    pub(super) show_cast: &'a RenderPipeline,
     pub(super) show: &'a RenderPipeline,
 }
 
@@ -287,7 +284,6 @@ impl Pass {
             fog_of_2: [find(self.fog_of_2[0])?, find(self.fog_of_2[1])?],
             fog: [find(self.fog[0])?, find(self.fog[1])?],
             blend_map: find(self.blend_map)?,
-            show_cast: find(self.show_cast)?,
             show: find(show)?,
         })
     }

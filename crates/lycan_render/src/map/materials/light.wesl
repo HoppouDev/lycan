@@ -102,11 +102,6 @@ fn light_on(surface: Surface) -> Light {
             let ahead = (view.view_from_world * surface.place).z;
             var arriving =
                 fetch_directional_shadow(0u, surface.place, surface.level, ahead, surface.pixel);
-            // The second sun only has the shadows of characters.
-            if arriving > 0.0 && lights.n_directional_lights > 1u {
-                arriving *=
-                    fetch_directional_shadow(1u, surface.place, surface.level, ahead, surface.pixel);
-            }
             if surface.is_solid && arriving > 0.0 {
                 arriving *= sun_past_contact(surface.pixel, to_sun);
             }

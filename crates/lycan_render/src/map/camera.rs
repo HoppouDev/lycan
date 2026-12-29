@@ -1,4 +1,4 @@
-//! Has the cameras that draw the map and the characters, each of which sees the same as its parent.
+//! Has the cameras that draw the map, each of which sees the same as its parent.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraProjection, Hdr, ImageRenderTarget, RenderTarget, SubCameraView};
@@ -15,11 +15,10 @@ use bevy::render::extract_component::ExtractComponent;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 
-use super::characters::Rig;
 use super::haze::Haze;
 use super::land::Land;
 use super::probes;
-use super::{CAST_LAYER, MAP_LAYER, SUNS_LAYER, Scenery};
+use super::{MAP_LAYER, Scenery};
 use crate::rest::{Halved, Rest};
 
 /// Is how far away the map can be seen in meters, which is much more than its size.
@@ -27,7 +26,7 @@ const FAR: f32 = 10_000.0;
 /// Is the largest picture for which Bevy can tell what is hidden.
 const LARGEST: u32 = 4096;
 
-/// Is a camera that draws the map or the characters for its parent, with the light of the map.
+/// Is the camera that draws the map for its parent.
 #[derive(Clone, Component, Copy, Debug, Default, ExtractComponent)]
 #[extract_app(RenderApp)]
 pub struct MapView {
@@ -44,20 +43,15 @@ impl MapView {
     }
 }
 
-/// Marks the cameras with a [`MapView`] that draw only characters.
-#[derive(Clone, Component, Copy, Debug, Default, ExtractComponent)]
-#[extract_app(RenderApp)]
-pub struct CastView;
-
-/// Names the cameras that draw the map and the characters for a view.
+/// Names the camera that draws the map for a view.
 #[derive(Clone, Component, Copy, Debug, ExtractComponent)]
 #[extract_app(RenderApp)]
 pub struct Backdrop {
     pub(crate) camera: Entity,
-    /// Is the camera for the characters.
-    pub(crate) cast: Entity,
     /// Changes whenever the map looks different, and is 0 without one.
     pub(crate) version: u32,
+    /// Changes whenever characters may throw other shadows.
+    pub(crate) cast: u32,
     /// Is the texture of the sky, if it is shown.
     pub(crate) sky: Option<AssetId<Image>>,
 }
@@ -101,34 +95,13 @@ impl CameraProjection for Copied {
     }
 }
 
-/// Adds cameras for the map and the characters to one that draws everything else.
+/// Adds a camera for the map to one that draws everything else.
 ///
-/// They get `order` and the one after it, which have to be lower than that of the other one.
+/// `order` has to be lower than that of the other one.
 pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Entity, order: isize) {
-    let camera = spawn_camera(commands, images, view, order, MAP_LAYER);
-    // Bevy only finds out what is hidden behind others in a picture with everything.
-    commands.entity(camera).insert(OcclusionCulling);
-    let cast = spawn_camera(commands, images, view, order + 1, CAST_LAYER);
-    commands.entity(cast).insert(CastView);
-    commands.entity(view).insert(Backdrop {
-        camera,
-        cast,
-        version: 0,
-        sky: None,
-    });
-}
-
-/// Spawns a camera with the light of the map, which draws what is in a layer.
-fn spawn_camera(
-    commands: &mut Commands,
-    images: &mut Assets<Image>,
-    view: Entity,
-    order: isize,
-    layer: usize,
-) -> Entity {
     // Nobody looks at this picture, but Bevy would draw nothing without it.
     let picture = images.add(empty_picture(UVec2::ONE));
-    commands
+    let camera = commands
         .spawn((
             Camera3d {
                 depth_texture_usages: (TextureUsages::RENDER_ATTACHMENT
@@ -145,8 +118,8 @@ fn spawn_camera(
             RenderTarget::Image(picture.into()),
             Projection::custom(Copied(Mat4::IDENTITY)),
             (MapView::default(), Haze::default()),
-            (Hdr, Msaa::Off, DepthPrepass),
-            // Water and glass need a picture of everything behind them.
+            (Hdr, Msaa::Off, DepthPrepass, OcclusionCulling),
+            // Water needs a picture of everything behind it.
             ScreenSpaceTransmission::default(),
             // The colors have to stay as they are until the voxels are in front of them.
             (Tonemapping::None, DebandDither::Disabled),
@@ -157,10 +130,16 @@ fn spawn_camera(
                 AmbientLight::default(),
                 probes::reflection(probes::BLACK, 1.0),
             ),
-            RenderLayers::layer(layer),
+            RenderLayers::layer(MAP_LAYER),
             ChildOf(view),
         ))
-        .id()
+        .id();
+    commands.entity(view).insert(Backdrop {
+        camera,
+        version: 0,
+        cast: 0,
+        sky: None,
+    });
 }
 
 /// Returns a picture without any pixels in memory.
@@ -171,7 +150,7 @@ fn empty_picture(size: UVec2) -> Image {
     picture
 }
 
-/// Lets each camera for the map and the characters see the same as its parent.
+/// Lets each camera for the map see the same as its parent.
 pub(super) fn aim(
     land: Res<Land>,
     scenery: Res<Scenery>,
@@ -230,9 +209,10 @@ pub(super) fn aim(
         }
         // The map from above has no place for a camera to be in.
         let has_perspective = map.has_perspective();
-        let is_inside = has_perspective && land.contains(place.translation);
+        let is_shown = *scenery != Scenery::Hidden;
+        let is_inside = is_shown && has_perspective && land.contains(place.translation);
         // A map that is cut open would look odd in front of a sky.
-        let has_sky = is_inside || has_perspective && *scenery != Scenery::Cut;
+        let has_sky = is_inside || has_perspective && *scenery == Scenery::Whole;
         let sky = land.sky.as_ref().map(Handle::id);
         if map.sky != sky {
             map.sky = sky;
@@ -290,40 +270,15 @@ fn resize(images: &mut Assets<Image>, picture: &ImageRenderTarget, size: UVec2) 
     true
 }
 
-/// Draws maps only for views that need a new picture of them, and characters for all while there are any.
+/// Draws maps only for views that need a new picture of them.
 pub(super) fn rest(
-    views: Query<(&Camera, &Rest, &Backdrop, &TemporalJitter), Without<MapView>>,
-    mut cameras: Query<
-        (
-            &ChildOf,
-            &mut Camera,
-            &mut TemporalJitter,
-            &mut RenderLayers,
-            Has<CastView>,
-        ),
-        With<MapView>,
-    >,
-    characters: Query<&InheritedVisibility, With<Rig>>,
+    views: Query<(&Camera, &Rest, &Backdrop), Without<MapView>>,
+    mut cameras: Query<(&ChildOf, &mut Camera), With<MapView>>,
 ) {
-    let has_cast = characters.iter().any(|visibility| visibility.get());
-    for (ChildOf(view), mut camera, mut jitter, mut layers, is_cast) in &mut cameras {
-        let Ok((view, rest, backdrop, own)) = views.get(*view) else {
-            continue;
-        };
-        let is_active = view.is_active
-            && match is_cast {
-                true => has_cast,
-                false => rest.needs_map && backdrop.version > 0,
-            };
-        let layer = if is_cast { CAST_LAYER } else { MAP_LAYER };
-        layers.set_if_neq(match is_cast || has_cast && rest.has_shadows {
-            true => RenderLayers::from_layers(&[layer, SUNS_LAYER]),
-            false => RenderLayers::layer(layer),
+    for (ChildOf(view), mut camera) in &mut cameras {
+        let is_active = views.get(*view).is_ok_and(|(view, rest, backdrop)| {
+            view.is_active && rest.needs_map && backdrop.version > 0
         });
-        // Characters are averaged with the view, and the map with its voxels.
-        if is_cast {
-            jitter.offset = own.offset;
-        }
         if camera.is_active != is_active {
             camera.is_active = is_active;
         }

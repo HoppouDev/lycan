@@ -150,7 +150,7 @@ pub(crate) fn start(
     let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     let image = images.add(image);
     let painter = commands.spawn((
-        camera(image.clone(), -4, view),
+        camera(image.clone(), -2, view),
         *transform,
         projection,
         *rays,
@@ -159,7 +159,7 @@ pub(crate) fn start(
         Painter { image, path },
     ));
     let painter = painter.id();
-    add_camera(&mut commands, &mut images, painter, -6);
+    add_camera(&mut commands, &mut images, painter, -4);
 }
 
 /// Returns a path in `folder` that no file has yet, and creates the folder.
