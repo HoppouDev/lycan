@@ -33,6 +33,7 @@ These folders are no source code of this project:
 | --- | --- |
 | `cargo run --release` | Shows the running game, or else the newest recording |
 | `cargo run --release -- positions/<time>` | Opens a recording |
+| `cargo run --profile dist` | Is the same as the first with 6 % less work for the processor, but takes 5 minutes to build after each change |
 | `cargo run --release -- record` | Records without a window until it is stopped |
 
 ## Checks

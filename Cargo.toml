@@ -121,3 +121,9 @@ missing_debug_implementations = "warn"
 missing_docs = "warn"
 unreachable_pub = "warn"
 unsafe_op_in_unsafe_fn = "warn"
+
+# Optimizing everything as one takes minutes after each change, so `release` does not do it.
+[profile.dist]
+inherits = "release"
+lto = true
+codegen-units = 1
