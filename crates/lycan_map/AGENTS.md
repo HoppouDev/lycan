@@ -23,14 +23,14 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
-| `animation/` | Reads the animations of the body, and the graph of the game that says when they play |
+| `animation/` | Reads the animations of the body, and plays the graph of the game that says which of them can be seen |
 | `error.rs` | Says why a file can't be used |
 
 ## Rules
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-  Only one needs those of the game, because it puts on everything that they have: `cargo test -p lycan_map -- --ignored`.
+  Only two need those of the game, because they put on everything that the game has, and play its emotes: `cargo test -p lycan_map -- --ignored`.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.
@@ -50,5 +50,6 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Pieces keep their own places of bones, because some were made for a slightly different body.
 - Which animations play is up to the graph of the game, which changes with updates, so never write such rules in code.
   An unknown kind of node passes on the pose below it, and is named in `Wardrobe::problems`.
+- `animation/actor.rs` follows the engine of the game exactly, so a change needs a comparison with the bones in the running game.
 - Values of physics are those of the files, in inches, kilograms and seconds, and belong to no physics engine.
 - The rule in `weather/clock.rs` has to stay exactly like in the game, with all its overflows, or the weather is another one.

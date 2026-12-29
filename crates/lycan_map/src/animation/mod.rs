@@ -1,11 +1,13 @@
 //! Reads how characters move, which are animations and a graph that says when they play.
 
+mod actor;
 mod clip;
 mod graph;
 mod pose;
 
 use rayon::prelude::*;
 
+pub use self::actor::Actor;
 use self::clip::Clip;
 pub use self::graph::Value;
 use self::graph::{Graph, Mask};

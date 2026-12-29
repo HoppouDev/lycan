@@ -6,7 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-#[expect(dead_code, reason = "the next change plays them")]
 mod animation;
 mod character;
 mod cut;
@@ -29,7 +28,7 @@ mod shape;
 mod texture;
 mod weather;
 
-pub use crate::animation::{Animations, Placed, Pose, Value};
+pub use crate::animation::{Actor, Animations, Placed, Pose, Value};
 pub use crate::character::{
     Lean, Outfit, Pace, Physique, Piece, Skinned, Swim, Swing, Trigger, Walk, Wardrobe, Worn,
 };

@@ -192,6 +192,19 @@ pub(super) mod tests {
     /// Is a quarter turn around z.
     pub(in crate::animation) const QUARTER: [u16; 3] = [0xc000, 0xc000, 0x7fff];
 
+    /// Returns an animation in which the second of two bones goes from one height to another.
+    pub(in crate::animation) fn rising(seconds: f32, heights: [f32; 2]) -> Clip {
+        let frames = heights.map(|height| {
+            let place = Vec3::Z * height;
+            let turn = Quat::IDENTITY;
+            vec![Placed::default(), Placed { place, turn }]
+        });
+        Clip {
+            seconds,
+            frames: frames.into(),
+        }
+    }
+
     fn skeleton() -> Skeleton {
         let rest = Placed {
             place: Vec3::X,
