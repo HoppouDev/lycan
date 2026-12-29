@@ -56,8 +56,12 @@ pub struct Voxels {
     /// Has the bricks with voxels.
     tree: Tree,
     stays: Stays,
-    /// Has the seconds in each voxel of each brick.
+    /// Has the seconds in each voxel of the bricks that someone was in, in the order of the stays.
     seconds: Vec<[f32; CUBE]>,
+    /// Is where in there each brick is, or missing where nobody was.
+    ///
+    /// Time only spreads to more than half of all bricks.
+    visited: Vec<Option<u32>>,
     /// Is how many bricks the textures have on each axis.
     bricks: UVec3,
     /// Has the level of each voxel, in bricks with a border.
@@ -98,6 +102,10 @@ impl Voxels {
         let grid = Grid::new(area, voxel);
         let (tree, stays) = Stays::find(recording, map, area, &grid);
         let count = tree.places.len();
+        let mut visited = vec![None; count];
+        for (index, brick) in (0..).zip(stays.bricks()) {
+            visited[*brick] = Some(index);
+        }
         let nodes = vec![0; tree.nodes.len()];
         // A cube of bricks fits every graphics card and wastes little.
         let side = (count as f32).cbrt().ceil().max(1.0) as u32;
@@ -107,8 +115,9 @@ impl Voxels {
         Voxels {
             grid,
             tree,
+            seconds: vec![[0.0; CUBE]; stays.bricks().len()],
+            visited,
             stays,
-            seconds: vec![[0.0; CUBE]; count],
             bricks,
             levels: vec![f16::ZERO; size(BORDERED)],
             highest: vec![0; size(1)],
@@ -152,14 +161,14 @@ impl Voxels {
     pub fn build(&mut self, choice: &Choice, reach: usize) -> Build {
         let is_new = self.reach.replace(reach) != Some(reach);
         let stays = &self.stays;
-        let sums: Vec<Sum> = self
+        let counted: Vec<Sum> = self
             .seconds
             .par_iter_mut()
             .enumerate()
             .map_init(
                 || [0.0; CUBE],
-                |counted, (brick, seconds)| {
-                    stays.add_up(brick, choice, counted);
+                |counted, (index, seconds)| {
+                    stays.add_up(index, choice, counted);
                     let is_changed = counted != seconds;
                     if is_changed {
                         seconds.copy_from_slice(counted);
@@ -171,6 +180,14 @@ impl Voxels {
                 },
             )
             .collect();
+        let nobody = Sum {
+            seconds: 0.0,
+            is_changed: is_new,
+        };
+        let mut sums = vec![nobody; self.visited.len()];
+        for (brick, sum) in stays.bricks().iter().zip(counted) {
+            sums[*brick] = sum;
+        }
         let changed = self.smooth(&sums, &Weights::new(reach));
         self.nodes = pack(&self.tree, self.bricks, &self.highest);
         self.color(&sums);
@@ -187,7 +204,7 @@ impl Voxels {
 
     /// Smooths every brick that a change reaches, and returns their numbers.
     fn smooth(&mut self, sums: &[Sum], weights: &Weights) -> Vec<usize> {
-        let (tree, seconds) = (&self.tree, &self.seconds);
+        let (tree, visited, seconds) = (&self.tree, &self.visited, &self.seconds);
         let volume = self.grid.voxel.powi(3);
         let [width, height] = [self.bricks.x, self.bricks.y].map(|side| side as usize);
         let in_layer = width * height;
@@ -206,7 +223,8 @@ impl Voxels {
                             continue;
                         };
                         is_reached |= sums[other].is_changed;
-                        *brick = (sums[other].seconds > 0.0).then_some(&seconds[other]);
+                        let index = visited[other].filter(|_| sums[other].seconds > 0.0);
+                        *brick = index.map(|index| &seconds[index as usize]);
                     }
                     if !is_reached {
                         continue;
@@ -421,6 +439,19 @@ mod tests {
         assert!(fresh.levels == voxels.levels && fresh.corners == voxels.corners);
         // A different reach changes bricks even though the time is the same.
         assert!(!voxels.build(&everything(), 1).changed.is_empty());
+    }
+
+    #[test]
+    fn only_bricks_with_people_in_them_keep_their_time() {
+        let (_, mut voxels) = build_all();
+        voxels.build(&everything(), 3);
+        let brick = |place| voxels.tree.find(voxels.grid.voxel(place) >> SIDE.ilog2());
+        let there = brick(vec3(0.3, 0.3, 0.3)).unwrap();
+        let beside = brick(vec3(-0.3, 0.3, 0.3)).unwrap();
+        assert!(voxels.visited[there].is_some() && voxels.visited[beside].is_none());
+        // Time spreads there nevertheless.
+        assert!(voxels.highest[beside] > 0);
+        assert!(voxels.seconds.len() < voxels.tree.places.len() / 2);
     }
 
     #[test]

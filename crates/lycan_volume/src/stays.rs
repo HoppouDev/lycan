@@ -32,6 +32,13 @@ struct Stay {
     length: u16,
 }
 
+impl Stay {
+    /// Returns the number of the brick that it is in.
+    fn brick(&self) -> usize {
+        self.voxel as usize / CUBE
+    }
+}
+
 /// Says which stays count.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choice {
@@ -52,7 +59,9 @@ impl Choice {
 #[derive(Debug)]
 pub(crate) struct Stays {
     list: Vec<Stay>,
-    /// Is where the stays of each brick start, and at the end where the last ones end.
+    /// Has the numbers of the bricks that someone was in, in order.
+    bricks: Vec<usize>,
+    /// Is where the stays of each of them start, and at the end where the last ones end.
     starts: Vec<usize>,
 }
 
@@ -70,22 +79,31 @@ impl Stays {
             .flat_map_iter(|part| part_stays(recording, map, part, area, grid, &tree))
             .collect();
         list.par_sort_unstable_by_key(|stay| stay.voxel);
-        let starts = (0..=tree.places.len()).into_par_iter();
-        let starts =
-            starts.map(|brick| list.partition_point(|stay| (stay.voxel as usize) < brick * CUBE));
+        let is_first =
+            |index: &usize| *index == 0 || list[index - 1].brick() != list[*index].brick();
+        let starts = (0..list.len()).into_par_iter().filter(is_first);
+        let mut starts: Vec<usize> = starts.collect();
+        let bricks = starts.iter().map(|start| list[*start].brick()).collect();
+        starts.push(list.len());
         (
             tree,
             Stays {
-                starts: starts.collect(),
                 list,
+                bricks,
+                starts,
             },
         )
     }
 
-    /// Writes the seconds of the chosen stays in each voxel of a brick.
-    pub(crate) fn add_up(&self, brick: usize, choice: &Choice, seconds: &mut [f32; CUBE]) {
+    /// Returns the numbers of the bricks that someone was in, in order.
+    pub(crate) fn bricks(&self) -> &[usize] {
+        &self.bricks
+    }
+
+    /// Writes the seconds of the chosen stays in each voxel of one of these bricks.
+    pub(crate) fn add_up(&self, index: usize, choice: &Choice, seconds: &mut [f32; CUBE]) {
         seconds.fill(0.0);
-        let stays = &self.list[self.starts[brick]..self.starts[brick + 1]];
+        let stays = &self.list[self.starts[index]..self.starts[index + 1]];
         for stay in stays.iter().filter(|stay| choice.takes(stay)) {
             seconds[stay.voxel as usize % CUBE] += f32::from(stay.length) / UNITS;
         }
@@ -247,12 +265,12 @@ mod tests {
     use super::*;
 
     /// Returns the seconds of a choice in all voxels.
-    fn seconds(stays: &Stays, tree: &Tree, choice: &Choice) -> f32 {
+    fn seconds(stays: &Stays, choice: &Choice) -> f32 {
         let mut brick = [0.0; CUBE];
-        let bricks = 0..tree.places.len();
+        let bricks = 0..stays.bricks().len();
         bricks
-            .map(|number| {
-                stays.add_up(number, choice, &mut brick);
+            .map(|index| {
+                stays.add_up(index, choice, &mut brick);
                 brick.iter().sum::<f32>()
             })
             .sum()
@@ -278,10 +296,10 @@ mod tests {
         let area = Area::find(&recording, MapId::default()).unwrap();
         for voxel in [0.25, 0.125, 0.0625] {
             let grid = Grid::new(&area, voxel);
-            let (tree, stays) = Stays::find(&recording, MapId::default(), &area, &grid);
+            let (_, stays) = Stays::find(&recording, MapId::default(), &area, &grid);
             let count = |time: Range<u32>, players| {
                 let time = Moment::from_millis(time.start)..Moment::from_millis(time.end);
-                seconds(&stays, &tree, &Choice { time, players })
+                seconds(&stays, &Choice { time, players })
             };
             // A time range takes or leaves whole stays, so its ends are not exact.
             let near = |a: f32, b: f32| assert!((a - b).abs() < 0.5, "{a} is not {b} at {voxel}");
@@ -303,12 +321,13 @@ mod tests {
         let place = vec3(0.3, 0.3, 5.3);
         let voxel = grid.voxel(place);
         let brick = tree.find(voxel >> 3).unwrap();
+        let index_of_brick = stays.bricks().binary_search(&brick).unwrap();
         let mut seconds = [0.0; CUBE];
         let choice = Choice {
             time: Moment::BEGIN..Moment::MAX,
             players: None,
         };
-        stays.add_up(brick, &choice, &mut seconds);
+        stays.add_up(index_of_brick, &choice, &mut seconds);
         let at = index((voxel & 7).as_uvec3(), UVec3::splat(8)) as usize;
         assert!((seconds[at] - 20.0).abs() < 1e-2);
         assert!((seconds.iter().sum::<f32>() - 20.0).abs() < 1e-2);
