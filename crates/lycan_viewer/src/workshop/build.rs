@@ -106,7 +106,7 @@ impl Shape {
         // Another thread only reads, so it can't leave anything half done.
         let mut voxels = self.voxels.write().unwrap_or_else(PoisonError::into_inner);
         let build = voxels.build(&order.choice, order.reach);
-        self.textures.update(&voxels, &build.changed, queue);
+        self.textures.update(&voxels, &build, queue);
         Built {
             textures: self.textures.clone(),
             build,

@@ -1,5 +1,8 @@
 //! Turns chosen stays into smooth voxels, in the layout of the textures on the graphics card.
 
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use glam::{IVec3, UVec3, Vec2, Vec3};
 use half::f16;
 use half::slice::HalfFloatSliceExt;
@@ -8,10 +11,10 @@ use rayon::prelude::*;
 
 use crate::area::Area;
 use crate::grid::Grid;
-use crate::jumps::pack;
+use crate::jumps::Jumps;
 use crate::smooth::{BORDERED, Smoother, Weights, step};
 use crate::stays::{Choice, Stays};
-use crate::tree::{CUBE, NEIGHBORS, SIDE, Tree, neighbors, place};
+use crate::tree::{CUBE, NEIGHBORS, SIDE, Tree, place};
 
 /// Is how many voxels apart [`Voxels::hit`] looks, which misses nothing that is as wide as one.
 const HIT_STEP: f32 = 0.7;
@@ -62,6 +65,10 @@ pub struct Voxels {
     ///
     /// Time only spreads to more than half of all bricks.
     visited: Vec<Option<u32>>,
+    /// Says which stays in each of these bricks were counted.
+    counted: Vec<Range<usize>>,
+    /// Has the seconds in each whole brick.
+    sums: Vec<f32>,
     /// Is how many bricks the textures have on each axis.
     bricks: UVec3,
     /// Has the level of each voxel, in bricks with a border.
@@ -69,31 +76,26 @@ pub struct Voxels {
     /// Has the highest level in each brick with its border, from 0 to 255.
     highest: Vec<u8>,
     /// Tells the shader where bricks are.
-    nodes: Vec<u32>,
+    jumps: Jumps,
     /// Has the level around the corners of each brick, which gives voxels a color.
     corners: Vec<f16>,
-    /// Is the reach of the smoothing, or missing before the first build.
-    reach: Option<usize>,
+    /// Has the people and the reach of the last build, or nothing before the first one.
+    last: Option<(Option<Vec<bool>>, usize)>,
 }
 
 /// Tells what a build did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Build {
-    /// Has the numbers of the bricks whose levels changed, in order.
+    /// Has the numbers of the bricks whose levels or colors changed, in order.
     pub changed: Vec<usize>,
+    /// Says which nodes changed.
+    pub nodes: Vec<Range<usize>>,
     /// Are the levels that get the first and the last color in 3D.
     pub voxels: [f32; 2],
     /// Are the same in 2D, for the time in a column in seconds for a square meter.
     pub columns: [f32; 2],
     /// Is how many voxels apart a ray through fog has to look.
     pub step: f32,
-}
-
-/// Is what a build knows about a brick.
-#[derive(Clone, Copy, Debug, Default)]
-struct Sum {
-    seconds: f32,
-    is_changed: bool,
 }
 
 impl Voxels {
@@ -106,7 +108,6 @@ impl Voxels {
         for (index, brick) in (0..).zip(stays.bricks()) {
             visited[*brick] = Some(index);
         }
-        let nodes = vec![0; tree.nodes.len()];
         // A cube of bricks fits every graphics card and wastes little.
         let side = (count as f32).cbrt().ceil().max(1.0) as u32;
         let layers = count.div_ceil((side * side) as usize).max(1) as u32;
@@ -114,16 +115,18 @@ impl Voxels {
         let size = |side: usize| bricks.element_product() as usize * side.pow(3);
         Voxels {
             grid,
+            jumps: Jumps::new(&tree),
             tree,
+            counted: vec![0..0; stays.bricks().len()],
+            sums: vec![0.0; count],
             seconds: vec![[0.0; CUBE]; stays.bricks().len()],
             visited,
             stays,
             bricks,
             levels: vec![f16::ZERO; size(BORDERED)],
             highest: vec![0; size(1)],
-            nodes,
             corners: vec![f16::ZERO; size(CORNERS)],
-            reach: None,
+            last: None,
         }
     }
 
@@ -154,92 +157,116 @@ impl Voxels {
     /// Returns the numbers that tell the shader where bricks are, whose count never changes.
     #[must_use]
     pub fn nodes(&self) -> &[u32] {
-        &self.nodes
+        self.jumps.nodes()
     }
 
     /// Counts the chosen stays, and lets their time spread over `reach` voxels in each direction.
+    ///
+    /// This only calculates again what differs from the last build.
     pub fn build(&mut self, choice: &Choice, reach: usize) -> Build {
-        let is_new = self.reach.replace(reach) != Some(reach);
-        let stays = &self.stays;
-        let counted: Vec<Sum> = self
-            .seconds
-            .par_iter_mut()
-            .enumerate()
-            .map_init(
-                || [0.0; CUBE],
-                |counted, (index, seconds)| {
-                    stays.add_up(index, choice, counted);
-                    let is_changed = counted != seconds;
-                    if is_changed {
-                        seconds.copy_from_slice(counted);
-                    }
-                    Sum {
-                        seconds: counted.iter().sum(),
-                        is_changed: is_changed || is_new,
-                    }
-                },
-            )
-            .collect();
-        let nobody = Sum {
-            seconds: 0.0,
-            is_changed: is_new,
+        let last = self.last.replace((choice.players.clone(), reach));
+        let is_same = last.as_ref().is_some_and(|last| last.0 == choice.players);
+        let counted = self.count(choice, is_same);
+        let is_reached = match last {
+            Some((_, last)) if last == reach => self.reached(&counted),
+            _ => vec![true; self.sums.len()],
         };
-        let mut sums = vec![nobody; self.visited.len()];
-        for (brick, sum) in stays.bricks().iter().zip(counted) {
-            sums[*brick] = sum;
-        }
-        let changed = self.smooth(&sums, &Weights::new(reach));
-        self.nodes = pack(&self.tree, self.bricks, &self.highest);
-        self.color(&sums);
+        let changed = self.smooth(&is_reached, &Weights::new(reach));
+        let highest = &self.highest;
+        let nodes = (self.jumps).update(&self.tree, self.bricks, highest, &changed);
         let side = self.grid.brick();
-        let bricks = sums.iter().map(|sum| sum.seconds / side.powi(3));
-        let columns = self.columns(&sums).into_iter();
+        let bricks = self.sums.iter().map(|seconds| seconds / side.powi(3));
+        let columns = self.columns().into_iter();
         Build {
             changed,
+            nodes,
             voxels: ends(bricks),
             columns: ends(columns.map(|seconds| seconds / side.powi(2))),
             step: step(reach),
         }
     }
 
-    /// Smooths every brick that a change reaches, and returns their numbers.
-    fn smooth(&mut self, sums: &[Sum], weights: &Weights) -> Vec<usize> {
+    /// Adds up the chosen stays, and returns the numbers of the bricks that have another time now.
+    ///
+    /// `is_same` says whether the people are the same as last time.
+    fn count(&mut self, choice: &Choice, is_same: bool) -> Vec<usize> {
+        let (stays, players) = (&self.stays, choice.players.as_deref());
+        let sums: Vec<(usize, f32)> = self
+            .seconds
+            .par_iter_mut()
+            .zip(&mut self.counted)
+            .enumerate()
+            .map_init(
+                || [0.0; CUBE],
+                |seconds, (index, (old, counted))| {
+                    let chosen = stays.within(index, &choice.time, counted);
+                    if is_same && *counted == chosen {
+                        return None;
+                    }
+                    counted.clone_from(&chosen);
+                    stays.add_up(index, chosen, players, seconds);
+                    let is_changed = seconds != old;
+                    old.copy_from_slice(seconds);
+                    is_changed.then(|| (stays.bricks()[index], seconds.iter().sum()))
+                },
+            )
+            .flatten_iter()
+            .collect();
+        for (brick, seconds) in &sums {
+            self.sums[*brick] = *seconds;
+        }
+        sums.into_iter().map(|(brick, _)| brick).collect()
+    }
+
+    /// Returns for each brick whether time can spread there from any of these.
+    fn reached(&self, from: &[usize]) -> Vec<bool> {
+        let is_reached: Vec<_> = self.sums.iter().map(|_| AtomicBool::new(false)).collect();
+        from.par_iter().for_each(|number| {
+            for near in self.tree.around(*number).into_iter().flatten() {
+                is_reached[near].store(true, Ordering::Relaxed);
+            }
+        });
+        let is_reached = is_reached.into_iter();
+        is_reached.map(AtomicBool::into_inner).collect()
+    }
+
+    /// Smooths and colors every brick that a change reaches, and returns those that differ now.
+    fn smooth(&mut self, is_reached: &[bool], weights: &Weights) -> Vec<usize> {
         let (tree, visited, seconds) = (&self.tree, &self.visited, &self.seconds);
-        let volume = self.grid.voxel.powi(3);
-        let [width, height] = [self.bricks.x, self.bricks.y].map(|side| side as usize);
-        let in_layer = width * height;
+        let (sums, bricks) = (&self.sums, self.bricks);
+        let [voxel, brick] = [self.grid.voxel, self.grid.brick()].map(|side| side.powi(3));
+        let in_layer = (bricks.x * bricks.y) as usize;
         self.levels
             .par_chunks_exact_mut(in_layer * BORDERED.pow(3))
+            .zip(self.corners.par_chunks_exact_mut(in_layer * CORNERS.pow(3)))
             .zip(self.highest.par_chunks_exact_mut(in_layer))
             .enumerate()
-            .map_init(Smoother::default, |smoother, (layer, (levels, highest))| {
+            .map_init(Smoother::default, |smoother, (layer, texels)| {
+                let ((levels, corners), highest) = texels;
                 let mut changed = Vec::new();
-                let numbers = layer * in_layer..sums.len().min((layer + 1) * in_layer);
-                for number in numbers {
-                    let mut around = [None; NEIGHBORS];
-                    let mut is_reached = false;
-                    for (brick, by) in around.iter_mut().zip(neighbors()) {
-                        let Some(other) = tree.find(tree.places[number] + by) else {
-                            continue;
-                        };
-                        is_reached |= sums[other].is_changed;
-                        let index = visited[other].filter(|_| sums[other].seconds > 0.0);
-                        *brick = index.map(|index| &seconds[index as usize]);
-                    }
-                    if !is_reached {
-                        continue;
-                    }
+                let numbers = layer * in_layer..is_reached.len().min((layer + 1) * in_layer);
+                for number in numbers.filter(|number| is_reached[*number]) {
+                    let near = tree.around(number);
+                    let times = near.map(|near| near.map_or(0.0, |near| sums[near]));
+                    let around = near.map(|near| {
+                        let index = visited[near.filter(|near| sums[*near] > 0.0)?]?;
+                        Some(&seconds[index as usize])
+                    });
                     let mut smoothed = [0.0; BORDERED.pow(3)];
                     if around.iter().any(Option::is_some) {
                         smoother.smooth(&around, weights, &mut smoothed);
                     }
-                    let at = place(number % in_layer, self.bricks);
-                    let smoothed = smoothed.map(|seconds| level(seconds / volume));
+                    let smoothed = smoothed.map(|seconds| level(seconds / voxel));
                     // Rays skip bricks by this, so it must not be lower than what the texture has.
                     let most = f16::from_f32(smoothed.iter().copied().fold(0.0, f32::max));
                     highest[number % in_layer] = (most.to_f32() * 255.0).ceil() as u8;
+                    let mut converted = [f16::ZERO; BORDERED.pow(3)];
+                    converted.convert_from_f32_slice(&smoothed);
+                    let at = place(number % in_layer, bricks);
                     // Most neighbors of a change are too far away from it to differ.
-                    if store(&smoothed, at, width, height, levels) {
+                    let is_changed = store::<BORDERED>(&converted, at, bricks, levels)
+                        | store::<CORNERS>(&colors(&times, brick), at, bricks, corners);
+                    if is_changed {
                         changed.push(number);
                     }
                 }
@@ -249,47 +276,12 @@ impl Voxels {
             .collect()
     }
 
-    /// Writes the level at the corners of each brick, as the average of the bricks that meet there.
-    fn color(&mut self, sums: &[Sum]) {
-        let tree = &self.tree;
-        let volume = self.grid.brick().powi(3);
-        let [width, height] = [self.bricks.x, self.bricks.y].map(|side| side as usize);
-        let corners: Vec<[f32; CORNERS.pow(3)]> = (0..sums.len())
-            .into_par_iter()
-            .map(|number| {
-                let near =
-                    neighbors().map(|by| Some(sums[tree.find(tree.places[number] + by)?].seconds));
-                let near: Vec<Option<f32>> = near.collect();
-                std::array::from_fn(|corner| {
-                    let at = [corner & 1, corner >> 1 & 1, corner >> 2];
-                    let meeting = (0..8).filter_map(|by| {
-                        let at = [at[0] + (by & 1), at[1] + (by >> 1 & 1), at[2] + (by >> 2)];
-                        near[at[0] + 3 * (at[1] + 3 * at[2])].filter(|seconds| *seconds > 0.0)
-                    });
-                    let (sum, count) = meeting.fold((0.0, 0.0), |(sum, count), seconds| {
-                        (sum + seconds, count + 1.0)
-                    });
-                    level(sum / (volume * f32::max(count, 1.0)))
-                })
-            })
-            .collect();
-        let (row, plane) = (width * CORNERS, width * height * CORNERS.pow(2));
-        for (number, corners) in corners.iter().enumerate() {
-            let at = place(number, self.bricks).as_uvec3() * CORNERS as u32;
-            let start = at.x as usize + row * at.y as usize + plane * at.z as usize;
-            for (corner, level) in corners.iter().enumerate() {
-                let by = (corner & 1) + row * (corner >> 1 & 1) + plane * (corner >> 2);
-                self.corners[start + by] = f16::from_f32(*level);
-            }
-        }
-    }
-
     /// Returns how many seconds each column of bricks has.
-    fn columns(&self, sums: &[Sum]) -> Vec<f32> {
+    fn columns(&self) -> Vec<f32> {
         let size = self.tree.blocks * SIDE as u32;
         let mut columns = vec![0.0; (size.x * size.z) as usize];
-        for (place, sum) in self.tree.places.iter().zip(sums) {
-            columns[place.x as usize + size.x as usize * place.z as usize] += sum.seconds;
+        for (place, seconds) in self.tree.places.iter().zip(&self.sums) {
+            columns[place.x as usize + size.x as usize * place.z as usize] += seconds;
         }
         columns
     }
@@ -338,26 +330,37 @@ fn ends(densities: impl Iterator<Item = f32>) -> [f32; 2] {
     })
 }
 
-/// Writes a brick with its border to its place in a layer of the texture.
+/// Returns the level at each corner of a brick, as the average of the bricks with time there.
 ///
-/// Returns whether anything there changed.
-fn store(
-    brick: &[f32; BORDERED.pow(3)],
-    at: IVec3,
-    width: usize,
-    height: usize,
-    levels: &mut [f16],
-) -> bool {
-    let mut converted = [f16::ZERO; BORDERED.pow(3)];
-    converted.convert_from_f32_slice(brick);
-    let (row, plane) = (width * BORDERED, width * height * BORDERED.pow(2));
+/// `near` has the seconds in the brick and in its 26 neighbors, and `volume` is how large each is.
+fn colors(near: &[f32; NEIGHBORS], volume: f32) -> [f16; CORNERS.pow(3)] {
+    std::array::from_fn(|corner| {
+        let at = [corner & 1, corner >> 1 & 1, corner >> 2];
+        let meeting = (0..8).map(|by| {
+            let at = [at[0] + (by & 1), at[1] + (by >> 1 & 1), at[2] + (by >> 2)];
+            near[at[0] + 3 * (at[1] + 3 * at[2])]
+        });
+        let with_time = meeting.filter(|seconds| *seconds > 0.0);
+        let (sum, count) = with_time.fold((0.0, 0.0), |(sum, count), seconds| {
+            (sum + seconds, count + 1.0)
+        });
+        f16::from_f32(level(sum / (volume * f32::max(count, 1.0))))
+    })
+}
+
+/// Writes a brick to its place in a layer of a texture, where it has `SPAN` values on each side.
+///
+/// `bricks` is how many the texture has on each axis. Returns whether anything there changed.
+fn store<const SPAN: usize>(brick: &[f16], at: IVec3, bricks: UVec3, layer: &mut [f16]) -> bool {
+    let row = bricks.x as usize * SPAN;
+    let plane = row * bricks.y as usize * SPAN;
     let mut is_changed = false;
-    let start = at.x as usize * BORDERED + row * (at.y as usize * BORDERED);
-    for (index, values) in converted.as_chunks::<BORDERED>().0.iter().enumerate() {
-        let start = start + row * (index % BORDERED) + plane * (index / BORDERED);
-        let levels = &mut levels[start..start + BORDERED];
-        is_changed |= levels != values;
-        levels.copy_from_slice(values);
+    let start = at.x as usize * SPAN + row * (at.y as usize * SPAN);
+    for (index, values) in brick.as_chunks::<SPAN>().0.iter().enumerate() {
+        let start = start + row * (index % SPAN) + plane * (index / SPAN);
+        let texels = &mut layer[start..start + SPAN];
+        is_changed |= texels != values;
+        texels.copy_from_slice(values);
     }
     is_changed
 }
@@ -370,6 +373,7 @@ mod tests {
     use lycan_recording::samples::recording;
 
     use super::*;
+    use crate::tree::index;
 
     /// Returns someone who stands still for 10 seconds, and someone else who runs past.
     fn build_all() -> (Recording, Voxels) {
@@ -439,6 +443,74 @@ mod tests {
         assert!(fresh.levels == voxels.levels && fresh.corners == voxels.corners);
         // A different reach changes bricks even though the time is the same.
         assert!(!voxels.build(&everything(), 1).changed.is_empty());
+    }
+
+    /// Has what the graphics card gets, which is only what a build says that it changed.
+    struct Card {
+        levels: Vec<f16>,
+        corners: Vec<f16>,
+        nodes: Vec<u32>,
+    }
+
+    impl Card {
+        fn new(voxels: &Voxels) -> Self {
+            Card {
+                levels: vec![f16::ZERO; voxels.levels.len()],
+                corners: vec![f16::ZERO; voxels.corners.len()],
+                nodes: vec![0; voxels.nodes().len()],
+            }
+        }
+
+        fn update(&mut self, voxels: &Voxels, build: &Build) {
+            let size = voxels.bricks;
+            for number in &build.changed {
+                let start = place(*number, size).as_uvec3();
+                for (side, from, to) in [
+                    (BORDERED, &voxels.levels, &mut self.levels),
+                    (CORNERS, &voxels.corners, &mut self.corners),
+                ] {
+                    for by in 0..side.pow(3) {
+                        let by = place(by, UVec3::splat(side as u32)).as_uvec3();
+                        let at = index(start * side as u32 + by, size * side as u32) as usize;
+                        to[at] = from[at];
+                    }
+                }
+            }
+            for nodes in &build.nodes {
+                self.nodes[nodes.clone()].copy_from_slice(&voxels.nodes()[nodes.clone()]);
+            }
+        }
+    }
+
+    #[test]
+    fn growing_and_shrinking_step_by_step_equals_fresh_builds() {
+        let (_, mut voxels) = build_all();
+        let mut card = Card::new(&voxels);
+        let runner = Some(vec![false, true]);
+        for (from, to, players) in [
+            (0, 0, None),
+            (0, 2000, None),
+            (0, 2050, None),
+            (0, 9000, None),
+            (4000, 9000, None),
+            (4000, 9000, runner),
+            (0, 3000, None),
+            (0, 0, None),
+            (0, 10_000, None),
+        ] {
+            let choice = Choice {
+                time: Moment::from_millis(from)..Moment::from_millis(to),
+                players,
+            };
+            let build = voxels.build(&choice, 3);
+            card.update(&voxels, &build);
+            let (_, mut fresh) = build_all();
+            let first = fresh.build(&choice, 3);
+            assert_eq!([build.voxels, build.columns], [first.voxels, first.columns]);
+            assert!(card.levels == fresh.levels, "levels differ in {choice:?}");
+            assert!(card.corners == fresh.corners, "colors differ in {choice:?}");
+            assert!(card.nodes == fresh.nodes(), "nodes differ in {choice:?}");
+        }
     }
 
     #[test]

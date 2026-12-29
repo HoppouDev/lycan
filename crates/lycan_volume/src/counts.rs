@@ -39,6 +39,16 @@ impl Counts {
         up_to(high.x, high.y) + up_to(low.x, low.y) == up_to(low.x, high.y) + up_to(high.x, low.y)
     }
 
+    /// Returns whether anything is filled in a box that [`Counts::grow`] found, or right next to it.
+    pub(crate) fn touches(&self, at: UVec3, packed: u32, bits: u32) -> bool {
+        let reach = |first: u32| {
+            let part = |axis: u32| packed >> ((first + axis) * bits) & ((1 << bits) - 1);
+            UVec3::new(part(0), part(1), part(2)) + 1
+        };
+        let high = (at + reach(3) + 1).min(self.size);
+        !self.is_empty(at.saturating_sub(reach(0)), high)
+    }
+
     /// Returns how far an empty box around a place reaches, with this many bits for each direction.
     ///
     /// The three directions to lower places come first. A box can be flat, so rays that go along

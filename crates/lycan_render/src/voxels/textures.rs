@@ -12,7 +12,7 @@ use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bytemuck::cast_slice;
 use half::f16;
 
-use lycan_volume::{BORDERED, CORNERS, Voxels, place};
+use lycan_volume::{BORDERED, Build, CORNERS, Voxels, place};
 
 /// Is how far apart bricks in a row are uploaded together.
 ///
@@ -85,40 +85,35 @@ impl Textures {
         }
     }
 
-    /// Uploads these bricks, whose numbers are in order, and all colors and nodes.
-    pub fn update(&mut self, voxels: &Voxels, changed: &[usize], queue: &RenderQueue) {
+    /// Uploads everything that a build changed.
+    pub fn update(&mut self, voxels: &Voxels, build: &Build, queue: &RenderQueue) {
         self.build += 1;
-        queue.write_buffer(&self.nodes, 0, cast_slice(voxels.nodes()));
+        for nodes in &build.nodes {
+            let start = nodes.start * size_of::<u32>();
+            let nodes = &voxels.nodes()[nodes.clone()];
+            queue.write_buffer(&self.nodes, start as u64, cast_slice(nodes));
+        }
         let row = voxels.bricks().x as usize;
         let mut waiting = 0;
-        for bricks in changed.chunk_by(|a, b| a / row == b / row && b - a <= NEAR) {
+        for bricks in (build.changed).chunk_by(|a, b| a / row == b / row && b - a <= NEAR) {
             let count = bricks[bricks.len() - 1] - bricks[0] + 1;
-            write(
-                queue,
-                &self.levels_texture,
-                voxels.bricks(),
-                voxels.levels(),
-                place(bricks[0], voxels.bricks()).as_uvec3(),
-                UVec3::new(count as u32, 1, 1),
-            );
+            let at = place(bricks[0], voxels.bricks()).as_uvec3();
+            for (texture, values) in [
+                (&self.levels_texture, voxels.levels()),
+                (&self.corners_texture, voxels.corners()),
+            ] {
+                write(queue, texture, voxels.bricks(), values, at, count as u32);
+            }
             waiting += count;
             if waiting > MOST_WAITING {
                 queue.submit([]);
                 waiting = 0;
             }
         }
-        write(
-            queue,
-            &self.corners_texture,
-            voxels.bricks(),
-            voxels.corners(),
-            UVec3::ZERO,
-            voxels.bricks(),
-        );
     }
 }
 
-/// Uploads a box of `size` bricks that starts at the brick `at`.
+/// Uploads a row of `count` bricks that starts at the brick `at`.
 ///
 /// `values` has all `bricks` of the texture.
 fn write(
@@ -127,12 +122,12 @@ fn write(
     bricks: UVec3,
     values: &[f16],
     at: UVec3,
-    size: UVec3,
+    count: u32,
 ) {
     let side = texture.width() / bricks.x;
     let [width, height, _] = (bricks * side).to_array();
     let [x, y, z] = (at * side).to_array();
-    let size = size * side;
+    let size = UVec3::new(count, 1, 1) * side;
     // Uploading from the whole texture would reserve memory for everything in between.
     let mut packed: Vec<f16> = Vec::with_capacity(size.element_product() as usize);
     for z in z..z + size.z {

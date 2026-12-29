@@ -48,14 +48,7 @@ pub struct Choice {
     pub players: Option<Vec<bool>>,
 }
 
-impl Choice {
-    fn takes(&self, stay: &Stay) -> bool {
-        let is_chosen = |players: &Vec<bool>| players.get(stay.player.index()) == Some(&true);
-        self.time.contains(&stay.start) && self.players.as_ref().is_none_or(is_chosen)
-    }
-}
-
-/// Has the stays of a whole recording, sorted by voxel.
+/// Has the stays of a whole recording, sorted by brick and then by time.
 #[derive(Debug)]
 pub(crate) struct Stays {
     list: Vec<Stay>,
@@ -78,7 +71,7 @@ impl Stays {
             .into_par_iter()
             .flat_map_iter(|part| part_stays(recording, map, part, area, grid, &tree))
             .collect();
-        list.par_sort_unstable_by_key(|stay| stay.voxel);
+        list.par_sort_unstable_by_key(|stay| (stay.brick(), stay.start));
         let is_first =
             |index: &usize| *index == 0 || list[index - 1].brick() != list[*index].brick();
         let starts = (0..list.len()).into_par_iter().filter(is_first);
@@ -100,11 +93,48 @@ impl Stays {
         &self.bricks
     }
 
-    /// Writes the seconds of the chosen stays in each voxel of one of these bricks.
-    pub(crate) fn add_up(&self, index: usize, choice: &Choice, seconds: &mut [f32; CUBE]) {
+    /// Returns the stays in one of these bricks, in the order of time.
+    fn of(&self, index: usize) -> &[Stay] {
+        &self.list[self.starts[index]..self.starts[index + 1]]
+    }
+
+    /// Returns which stays in one of these bricks start in a time.
+    ///
+    /// `last` is what this returned for another time, or empty.
+    pub(crate) fn within(
+        &self,
+        index: usize,
+        time: &Range<Moment>,
+        last: &Range<usize>,
+    ) -> Range<usize> {
+        let stays = self.of(index);
+        let find = |moment: Moment, last: usize| {
+            let is_before = |stay: &Stay| stay.start < moment;
+            let (before, after) = stays.split_at(last);
+            // Nearly always nothing changed, and seeing that is faster than searching.
+            match before.last().is_none_or(is_before) && !after.first().is_some_and(is_before) {
+                true => last,
+                false => stays.partition_point(is_before),
+            }
+        };
+        find(time.start, last.start)..find(time.end.max(time.start), last.end)
+    }
+
+    /// Writes the seconds that some stays in one of these bricks have in each of its voxels.
+    ///
+    /// `players` tells for each player whether they count, or nothing when everyone does.
+    pub(crate) fn add_up(
+        &self,
+        index: usize,
+        stays: Range<usize>,
+        players: Option<&[bool]>,
+        seconds: &mut [f32; CUBE],
+    ) {
         seconds.fill(0.0);
-        let stays = &self.list[self.starts[index]..self.starts[index + 1]];
-        for stay in stays.iter().filter(|stay| choice.takes(stay)) {
+        let is_chosen = |stay: &&Stay| {
+            players.is_none_or(|players| players.get(stay.player.index()) == Some(&true))
+        };
+        for stay in self.of(index)[stays].iter().filter(is_chosen) {
             seconds[stay.voxel as usize % CUBE] += f32::from(stay.length) / UNITS;
         }
     }
@@ -270,7 +300,8 @@ mod tests {
         let bricks = 0..stays.bricks().len();
         bricks
             .map(|index| {
-                stays.add_up(index, choice, &mut brick);
+                let chosen = stays.within(index, &choice.time, &(0..0));
+                stays.add_up(index, chosen, choice.players.as_deref(), &mut brick);
                 brick.iter().sum::<f32>()
             })
             .sum()
@@ -323,11 +354,8 @@ mod tests {
         let brick = tree.find(voxel >> 3).unwrap();
         let index_of_brick = stays.bricks().binary_search(&brick).unwrap();
         let mut seconds = [0.0; CUBE];
-        let choice = Choice {
-            time: Moment::BEGIN..Moment::MAX,
-            players: None,
-        };
-        stays.add_up(index_of_brick, &choice, &mut seconds);
+        let all = 0..stays.of(index_of_brick).len();
+        stays.add_up(index_of_brick, all, None, &mut seconds);
         let at = index((voxel & 7).as_uvec3(), UVec3::splat(8)) as usize;
         assert!((seconds[at] - 20.0).abs() < 1e-2);
         assert!((seconds.iter().sum::<f32>() - 20.0).abs() < 1e-2);

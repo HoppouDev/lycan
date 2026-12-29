@@ -4,11 +4,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
+use lycan_recording::Moment;
 use lycan_render::{Land, Look, Rays, colors};
 
 use super::{
-    color_at, difference, is_at_rest, is_drawing, open_walk, put_camera, run_until,
-    take_last_picture, take_picture,
+    color_at, difference, is_at_rest, is_drawing, largest_difference, open_walk, put_camera,
+    run_until, take_last_picture, take_picture,
 };
 use crate::camera::Move;
 use crate::map::Reading;
@@ -201,4 +202,37 @@ fn voxels_are_only_built_while_they_are_shown_and_the_map_needs_none() {
         assert!(!world.contains_resource::<Built>());
         assert!(!world.resource::<Workshop>().is_busy());
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn voxels_that_change_step_by_step_look_like_those_built_at_once() {
+    // Someone goes so far that each step only reaches some of the bricks and of the blocks of them.
+    let people: Vec<_> = (0..=400)
+        .map(|i| [(0, vec3(i as f32 * 0.2 - 72.0, 1.0, 0.0))])
+        .collect();
+    let [slowly, at_once] = [&[2, 12, 8, 18, 20][..], &[20]].map(|ends| {
+        let mut stage = open_walk(&people, &[(30_000, 0, &[][..])]);
+        for end in ends {
+            stage.world().resource_mut::<Settings>().time =
+                Moment::BEGIN..Moment::from_millis(end * 1000);
+            stage.update();
+            run_until(&mut stage, |world| {
+                world.contains_resource::<Built>() && !world.resource::<Workshop>().is_busy()
+            });
+        }
+        run_until(&mut stage, is_at_rest);
+        let world = stage.world();
+        world.resource_mut::<Playback>().moment = Duration::from_secs(30);
+        let place = vec3(-4.0, 1.0, 0.0);
+        let eye = Transform::from_translation(place + vec3(0.0, 5.0, 9.0));
+        put_camera(world, eye.looking_at(place, Vec3::Y));
+        stage.update();
+        run_until(&mut stage, is_at_rest);
+        take_picture(&mut stage)
+    });
+    let ends = [UVec2::ZERO, at_once.size() / 2].map(|pixel| color_at(&at_once, pixel));
+    assert!(difference(ends[0], ends[1]) > 0.1, "there are no voxels");
+    let most = largest_difference(&slowly, &at_once);
+    assert!(most < 0.02, "a pixel differs by {most}");
 }

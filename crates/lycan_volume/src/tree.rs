@@ -75,13 +75,27 @@ impl Tree {
         self.blocks.element_product() as usize
     }
 
-    /// Returns the number of the brick at a place, if there is one.
-    pub(crate) fn find(&self, place: IVec3) -> Option<usize> {
+    /// Returns which node is about the brick at a place, if there are any bricks in its block.
+    pub(crate) fn node(&self, place: IVec3) -> Option<usize> {
         let key = key(self.blocks, place)? as usize;
         match self.nodes[key / CUBE] {
             0 => None,
-            start => (self.nodes[start as usize + key % CUBE] as usize).checked_sub(1),
+            start => Some(start as usize + key % CUBE),
         }
+    }
+
+    /// Returns the number of the brick at a place, if there is one.
+    pub(crate) fn find(&self, place: IVec3) -> Option<usize> {
+        (self.nodes[self.node(place)?] as usize).checked_sub(1)
+    }
+
+    /// Returns the numbers of the bricks around a brick, which is in the middle itself.
+    pub(crate) fn around(&self, number: usize) -> [Option<usize>; NEIGHBORS] {
+        let mut around = [None; NEIGHBORS];
+        for (near, by) in around.iter_mut().zip(neighbors()) {
+            *near = self.find(self.places[number] + by);
+        }
+        around
     }
 }
 

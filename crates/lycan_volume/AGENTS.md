@@ -10,7 +10,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 1. `Area::find` tells which cubes of 1 m belong to a map, because someone flying far above would make it huge.
 2. `Voxels::new` finds all stays, which are uninterrupted times of a person in a voxel, and sorts them by bricks of 8 voxels on each side.
 3. `Voxels::build` adds up those that a `Choice` takes, smooths them, and packs what rays need.
-   Only bricks near a change are smoothed again.
+   It only does so again for bricks near a change, and tells which bricks and nodes have to be uploaded.
 
 ## Files
 

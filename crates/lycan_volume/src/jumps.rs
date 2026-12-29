@@ -1,6 +1,6 @@
 //! Packs the tree of bricks for the shader, with how far a ray can jump from each empty place.
 
-use std::array;
+use std::ops::Range;
 
 use glam::{IVec3, UVec3};
 use rayon::prelude::*;
@@ -18,48 +18,161 @@ const BRICK_BITS: u32 = 4;
 const BLOCK_BITS: u32 = 5;
 /// Is the side of a block together with the ones around it, in bricks.
 const WINDOW: u32 = 3 * SIDE as u32;
+/// Is the number of bricks in a layer of a block.
+const LAYER: usize = SIDE * SIDE;
 
-/// Returns the nodes of a tree as the shader needs them.
+/// Has a bit for each brick with time in a block, in one number for each layer.
+type Layers = [u64; SIDE];
+
+/// Has the nodes of a tree as the shader needs them.
 ///
-/// `bricks` is how many the textures have on each axis, and `highest` has the highest level of each
-/// brick. A brick becomes its place in the textures with its highest level. One without any time
-/// becomes the box of empty bricks around it, and a block without any the box of empty blocks.
-pub(crate) fn pack(tree: &Tree, bricks: UVec3, highest: &[u8]) -> Vec<u32> {
-    let filled = Filled::new(tree, highest);
-    let mut nodes = tree.nodes.clone();
-    let count = tree.block_count();
-    let (blocks, entries) = nodes.split_at_mut(count);
-    // The bricks of blocks are in the same order as the blocks.
-    let with_bricks: Vec<usize> = (0..count).filter(|block| blocks[*block] != 0).collect();
-    entries
-        .par_chunks_exact_mut(CUBE)
-        .zip(&with_bricks)
-        .for_each(|(entries, block)| {
-            let around = filled.around(place(*block, tree.blocks));
-            for (number, entry) in entries.iter_mut().enumerate() {
-                *entry = match highest_of(*entry, highest) {
-                    0 => {
-                        let at = place(number, UVec3::splat(SIDE as u32)) + SIDE as i32;
-                        around.grow(at.as_uvec3(), BRICK_BITS)
+/// A brick becomes its place in the textures with its highest level. One without any time becomes
+/// the box of empty bricks around it, and a block without any the box of empty blocks.
+#[derive(Debug)]
+pub(crate) struct Jumps {
+    nodes: Vec<u32>,
+    /// Has the numbers of the blocks with bricks, in the order that their bricks have.
+    blocks: Vec<usize>,
+    /// Has the bricks with time in each of them.
+    filled: Vec<Layers>,
+    /// Is set until everything was packed once.
+    is_new: bool,
+}
+
+/// Is what has to be packed again in a block.
+#[derive(Clone, Copy, Debug, Default)]
+struct Stale {
+    /// Is set when a brick may have another level.
+    levels: bool,
+    /// Is set when a brick in it or next to it got its first time, or lost all of it.
+    jumps: bool,
+}
+
+impl Jumps {
+    pub(crate) fn new(tree: &Tree) -> Self {
+        let with_bricks = (0..tree.block_count()).filter(|block| tree.nodes[*block] != 0);
+        let blocks: Vec<usize> = with_bricks.collect();
+        Jumps {
+            nodes: vec![0; tree.nodes.len()],
+            filled: vec![[0; SIDE]; blocks.len()],
+            blocks,
+            is_new: true,
+        }
+    }
+
+    pub(crate) fn nodes(&self) -> &[u32] {
+        &self.nodes
+    }
+
+    /// Packs what these bricks change, and returns which nodes that are.
+    ///
+    /// `bricks` is how many the textures have on each axis, and `highest` has the highest level of
+    /// each brick. The first time packs everything.
+    pub(crate) fn update(
+        &mut self,
+        tree: &Tree,
+        bricks: UVec3,
+        highest: &[u8],
+        changed: &[usize],
+    ) -> Vec<Range<usize>> {
+        let is_new = std::mem::take(&mut self.is_new);
+        let (stale, flipped) = self.fill(tree, highest, changed);
+        let is_stale = |block: usize| is_new || stale[block].levels || stale[block].jumps;
+        let count = tree.block_count();
+        let filled = Filled {
+            tree,
+            layers: &self.filled,
+        };
+        let (blocks, entries) = self.nodes.split_at_mut(count);
+        entries
+            .par_chunks_exact_mut(CUBE)
+            .zip(tree.nodes[count..].par_chunks_exact(CUBE))
+            .zip(&self.blocks)
+            .enumerate()
+            .filter(|(block, _)| is_stale(*block))
+            .for_each(|(block, ((entries, numbers), at))| {
+                let has_jumps = is_new || stale[block].jumps;
+                let around = has_jumps.then(|| filled.around(place(*at, tree.blocks)));
+                for (at, (entry, number)) in entries.iter_mut().zip(numbers).enumerate() {
+                    let highest = highest_of(*number, highest);
+                    if highest > 0 {
+                        let at = place(*number as usize - 1, bricks).as_uvec3();
+                        *entry = at.x | at.y << 8 | at.z << 16 | u32::from(highest) << HIGHEST;
+                    } else if let Some(around) = &around {
+                        let at = place(at, UVec3::splat(SIDE as u32)) + SIDE as i32;
+                        *entry = around.grow(at.as_uvec3(), BRICK_BITS);
                     }
-                    highest => {
-                        let at = place(*entry as usize - 1, bricks).as_uvec3();
-                        at.x | at.y << 8 | at.z << 16 | u32::from(highest) << HIGHEST
+                }
+            });
+        let has_flipped = is_new || flipped.contains(&true);
+        if has_flipped {
+            let all = Counts::new(tree.blocks, |block| filled.has_time(block));
+            let flips = Counts::new(tree.blocks, |block| {
+                let number = filled.number(block.as_ivec3());
+                number.is_some_and(|number| flipped[number])
+            });
+            blocks
+                .par_iter_mut()
+                .enumerate()
+                .for_each(|(number, node)| {
+                    let at = place(number, tree.blocks).as_uvec3();
+                    let was_empty = *node & EMPTY != 0;
+                    // A box stays the same unless something in it or next to it changed.
+                    if filled.has_time(at) {
+                        *node = tree.nodes[number];
+                    } else if !was_empty || flips.touches(at, *node, BLOCK_BITS) {
+                        *node = EMPTY | all.grow(at, BLOCK_BITS);
                     }
-                };
+                });
+        }
+        let mut updated = Vec::from_iter(has_flipped.then_some(0..count));
+        for block in (0..stale.len()).filter(|block| is_stale(*block)) {
+            let start = count + block * CUBE;
+            match updated.last_mut() {
+                Some(last) if last.end == start => last.end += CUBE,
+                _ => updated.push(start..start + CUBE),
             }
-        });
-    let all = Counts::new(tree.blocks, |block| filled.has_time(block));
-    blocks
-        .par_iter_mut()
-        .enumerate()
-        .for_each(|(number, node)| {
-            let at = place(number, tree.blocks).as_uvec3();
-            if !filled.has_time(at) {
-                *node = EMPTY | all.grow(at, BLOCK_BITS);
+        }
+        updated
+    }
+
+    /// Notes which bricks have time now.
+    ///
+    /// Returns what that makes stale in each block with bricks, and whether the block itself got its
+    /// first time or lost all of it.
+    fn fill(&mut self, tree: &Tree, highest: &[u8], changed: &[usize]) -> (Vec<Stale>, Vec<bool>) {
+        let mut stale = vec![Stale::default(); self.blocks.len()];
+        let mut flipped = vec![false; self.blocks.len()];
+        for &number in changed {
+            let Some(node) = tree.node(tree.places[number]) else {
+                continue;
+            };
+            let entry = node - tree.block_count();
+            let (block, brick) = (entry / CUBE, entry % CUBE);
+            stale[block].levels = true;
+            let bits = &mut self.filled[block][brick / LAYER];
+            let bit = 1 << (brick % LAYER);
+            if (*bits & bit != 0) != (highest[number] > 0) {
+                *bits ^= bit;
+                flipped[block] = true;
             }
-        });
-    nodes
+        }
+        let filled = Filled {
+            tree,
+            layers: &self.filled,
+        };
+        for (number, flipped) in self.blocks.iter().zip(&mut flipped) {
+            if !*flipped {
+                continue;
+            }
+            let at = place(*number, tree.blocks);
+            let near = neighbors().filter_map(|by| filled.number(at + by));
+            near.for_each(|near| stale[near].jumps = true);
+            let was_empty = self.nodes[*number] & EMPTY != 0;
+            *flipped = was_empty == filled.has_time(at.as_uvec3());
+        }
+        (stale, flipped)
+    }
 }
 
 /// Returns the highest level of the brick with an entry, which is 0 for a missing one.
@@ -70,54 +183,34 @@ fn highest_of(entry: u32, highest: &[u8]) -> u8 {
     }
 }
 
-/// Has a bit for each brick with time in a block, in one number for each layer.
-type Layers = [u64; SIDE];
-
 /// Knows which bricks have any time in them.
 struct Filled<'a> {
     tree: &'a Tree,
     /// Is in the order of the blocks that have bricks.
-    layers: Vec<Layers>,
+    layers: &'a [Layers],
 }
 
-impl<'a> Filled<'a> {
-    fn new(tree: &'a Tree, highest: &[u8]) -> Self {
-        let entries = &tree.nodes[tree.block_count()..];
-        let layers = entries.par_chunks_exact(CUBE).map(|entries| {
-            let (layers, _) = entries.as_chunks::<{ SIDE * SIDE }>();
-            array::from_fn(|z| {
-                let entries = layers[z].iter().rev();
-                entries.fold(0, |bits, entry| {
-                    bits << 1 | u64::from(highest_of(*entry, highest) > 0)
-                })
-            })
-        });
-        Filled {
-            tree,
-            layers: layers.collect(),
-        }
-    }
-
-    /// Returns the bricks of a block, if it has any.
-    fn block(&self, place: IVec3) -> Option<&Layers> {
+impl Filled<'_> {
+    /// Returns which of the blocks with bricks is at a place.
+    fn number(&self, place: IVec3) -> Option<usize> {
         let blocks = self.tree.blocks;
         if place.min_element() < 0 || place.as_uvec3().cmpge(blocks).any() {
             return None;
         }
         let start = self.tree.nodes[index(place.as_uvec3(), blocks) as usize] as usize;
-        let entry = start.checked_sub(self.tree.block_count())?;
-        self.layers.get(entry / CUBE)
+        Some(start.checked_sub(self.tree.block_count())? / CUBE)
     }
 
     /// Returns whether a block has any time in it.
     fn has_time(&self, block: UVec3) -> bool {
-        let layers = self.block(block.as_ivec3());
-        layers.is_some_and(|layers| layers.iter().any(|bits| *bits != 0))
+        let number = self.number(block.as_ivec3());
+        number.is_some_and(|number| self.layers[number] != [0; SIDE])
     }
 
     /// Counts the bricks with time in a block and the ones around it.
     fn around(&self, block: IVec3) -> Counts {
-        let near: Vec<Option<&Layers>> = neighbors().map(|by| self.block(block + by)).collect();
+        let layers = |by| Some(&self.layers[self.number(block + by)?]);
+        let near: Vec<Option<&Layers>> = neighbors().map(layers).collect();
         let side = SIDE as u32;
         Counts::new(UVec3::splat(WINDOW), |at| {
             let brick = at % side;
@@ -164,6 +257,15 @@ mod tests {
             assert_eq!(texel.as_ivec3(), place(number, BRICKS));
             assert_eq!(entry >> HIGHEST, u32::from(highest[number]));
         }
+    }
+
+    /// Returns the nodes of a tree after packing everything.
+    fn pack(tree: &Tree, bricks: UVec3, highest: &[u8]) -> Vec<u32> {
+        let mut jumps = Jumps::new(tree);
+        let all: Vec<usize> = (0..highest.len()).collect();
+        let updated = jumps.update(tree, bricks, highest, &all);
+        assert_eq!(updated.first(), Some(&(0..tree.nodes.len())));
+        jumps.nodes
     }
 
     /// Returns the corners of the box around a place that a node tells.
