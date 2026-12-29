@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use bevy::app::Plugins;
+use bevy::app::{Plugins, TaskPoolOptions, TaskPoolPlugin};
 use bevy::camera::{ImageRenderTarget, RenderTarget};
 use bevy::ecs::schedule::SingleThreadedExecutor;
 use bevy::light::cluster::GlobalClusterSettings;
@@ -22,6 +22,11 @@ use crate::camera;
 use crate::playback::Playback;
 use crate::status::Status;
 use crate::view::View;
+
+/// Is how many threads help the one that draws.
+///
+/// More of them wait for each other longer than they work, and Bevy can't go on without any.
+const HELPERS: usize = 1;
 
 /// Has the 3D world.
 pub(crate) struct Stage {
@@ -55,8 +60,13 @@ impl Stage {
     /// Prepares the world with these plugins, and the camera that draws it.
     pub(crate) fn new<M>(plugins: impl Plugins<M>) -> Self {
         let mut app = App::new();
+        let mut threads = TaskPoolOptions::default();
+        threads.compute.max_threads = HELPERS;
         app.add_plugins(
             DefaultPlugins
+                .set(TaskPoolPlugin {
+                    task_pool_options: threads,
+                })
                 .set(WindowPlugin {
                     primary_window: None,
                     exit_condition: ExitCondition::DontExit,
