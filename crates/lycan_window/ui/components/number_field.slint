@@ -1,0 +1,137 @@
+import { MaterialPalette, MaterialTypography } from "@material";
+import { Theme } from "../theme.slint";
+
+// Shows a number that the user can change by typing or with the arrow keys.
+export component NumberField {
+    // Is what is written before the number, if anything is.
+    in property <string> letter;
+    in property <string> label;
+    in property <string> value;
+    // Is the number of what the field is about.
+    in property <int> owner;
+
+    // Asks for the number in a text, and this many steps from there.
+    callback entered(owner: int, text: string, steps: int);
+    // Tells that the user is done, and wants to use the keys for something else.
+    callback left();
+
+    property <bool> is-edited;
+    // Is about what the user typed for, which may no longer be the owner.
+    property <int> edited-owner;
+
+    // Shows the last number until the new one arrives, which may be another one than was typed.
+    function restore() {
+        root.is-edited = false;
+        input.text = root.value;
+    }
+
+    function enter(steps: int) {
+        if root.is-edited || steps != 0 {
+            root.entered(root.is-edited ? root.edited-owner : root.owner, input.text, steps);
+        }
+        root.restore();
+    }
+
+    changed value => {
+        if !root.is-edited {
+            input.text = root.value;
+        }
+    }
+
+    changed owner => {
+        root.enter(0);
+    }
+
+    init => {
+        input.text = root.value;
+    }
+
+    height: 36px;
+    min-width: 64px;
+    horizontal-stretch: 1;
+    preferred-width: 64px;
+    forward-focus: input;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    Rectangle {
+        border-radius: 8px;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? MaterialPalette.primary : MaterialPalette.outline;
+        background: Theme.track.with-alpha(0.07);
+    }
+
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+
+        capture-key-pressed(event) => {
+            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                root.enter(event.text == Key.UpArrow ? 1 : -1);
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.restore();
+                root.left();
+                return accept;
+            }
+            if event.text == Key.Return {
+                root.enter(0);
+                input.select-all();
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 6px;
+
+            if root.letter != "" : Text {
+                text: root.letter;
+                color: Theme.quiet;
+                font-size: MaterialTypography.body_medium.font_size;
+                vertical-alignment: TextVerticalAlignment.center;
+                accessible-role: AccessibleRole.none;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+
+                input := TextInput {
+                    width: parent.width;
+                    color: Theme.text;
+                    font-size: MaterialTypography.body_medium.font_size;
+                    selection-background-color: Theme.picked;
+                    selection-foreground-color: Theme.text;
+                    vertical-alignment: TextVerticalAlignment.center;
+                    single-line: true;
+                    accessible-role: AccessibleRole.text-input;
+                    accessible-label: root.label;
+
+                    edited => {
+                        if !root.is-edited {
+                            root.edited-owner = root.owner;
+                        }
+                        root.is-edited = true;
+                    }
+
+                    changed has-focus => {
+                        if self.has-focus {
+                            self.select-all();
+                        } else {
+                            root.enter(0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

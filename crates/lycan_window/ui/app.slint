@@ -373,6 +373,10 @@ export component MainWindow inherits Window {
             y: root.side-top + (appearance.is-shown ? appearance.height + 12px : 0px) - (1 - self.presence) * 24px;
             width: root.card-width;
             max-size: root.side-bottom - self.y;
+
+            left => {
+                keys.focus();
+            }
         }
 
         appearance := Appearance {

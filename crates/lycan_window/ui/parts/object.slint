@@ -1,12 +1,46 @@
-import { IconButton, MaterialText, MaterialTypography, ScrollView } from "@material";
-import { Action, Do, Show } from "../data.slint";
+import { IconButton, MaterialText, MaterialTypography, OutlineButton, ScrollView } from "@material";
+import { Action, Do, Field, Show } from "../data.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
 import { Card } from "../components/card.slint";
+import { NumberField } from "../components/number_field.slint";
+import { SwitchRow } from "../components/switch_row.slint";
+
+// Is a number of the picked object.
+component ObjectNumber inherits NumberField {
+    in property <Field> field;
+
+    owner: Show.object.number;
+
+    entered(owner, text, steps) => {
+        Do.change(owner, root.field, text, steps);
+    }
+}
+
+// Has numbers that belong together, with their name above them.
+component Numbers inherits VerticalLayout {
+    in property <string> title;
+
+    spacing: 4px;
+
+    MaterialText {
+        text: root.title;
+        color: Theme.quiet;
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+
+        @children
+    }
+}
 
 // Tells everything about the object that is picked.
 export component ObjectCard inherits Card {
     in property <length> max-size;
+
+    // Tells that the keys are for something else again.
+    callback left();
 
     height: min(content.min-height, root.max-size);
 
@@ -57,6 +91,122 @@ export component ObjectCard inherits Card {
             MaterialText {
                 text: Show.object.distance;
                 color: Theme.text;
+            }
+
+            Numbers {
+                title: "Position";
+
+                ObjectNumber {
+                    field: Field.x;
+                    letter: "X";
+                    label: "Position X";
+                    value: Show.object.x;
+
+                    left => {
+                        root.left();
+                    }
+                }
+
+                ObjectNumber {
+                    field: Field.y;
+                    letter: "Y";
+                    label: "Position Y";
+                    value: Show.object.y;
+
+                    left => {
+                        root.left();
+                    }
+                }
+
+                ObjectNumber {
+                    field: Field.z;
+                    letter: "Z";
+                    label: "Position Z";
+                    value: Show.object.z;
+
+                    left => {
+                        root.left();
+                    }
+                }
+            }
+
+            Numbers {
+                title: "Pitch, yaw and roll";
+
+                ObjectNumber {
+                    field: Field.pitch;
+                    letter: "P";
+                    label: "Pitch";
+                    value: Show.object.pitch;
+
+                    left => {
+                        root.left();
+                    }
+                }
+
+                ObjectNumber {
+                    field: Field.yaw;
+                    letter: "Y";
+                    label: "Yaw";
+                    value: Show.object.yaw;
+
+                    left => {
+                        root.left();
+                    }
+                }
+
+                ObjectNumber {
+                    field: Field.roll;
+                    letter: "R";
+                    label: "Roll";
+                    value: Show.object.roll;
+
+                    left => {
+                        root.left();
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                Numbers {
+                    title: "Size";
+
+                    ObjectNumber {
+                        field: Field.size;
+                        letter: "";
+                        label: "Size";
+                        value: Show.object.size;
+
+                        left => {
+                            root.left();
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.end;
+
+                    OutlineButton {
+                        text: "Reset";
+                        tooltip: "Put it back to how the game has it";
+                        enabled: Show.object.is-changed;
+
+                        clicked => {
+                            Do.act(Action.reset-object, 0);
+                        }
+                    }
+                }
+            }
+
+            SwitchRow {
+                text: "Shown";
+                checked <=> Show.shows-object;
+
+                toggled => {
+                    Do.act(Action.show-object, 0);
+                }
             }
         }
     }

@@ -16,6 +16,10 @@ export enum Action {
     scene,
     // Picks the object with this number.
     pick-object,
+    // Shows or hides the picked object.
+    show-object,
+    // Puts the picked object back to how the game has it.
+    reset-object,
     // Goes to the nearest moment at which the picked person was there.
     go-there,
     // Goes to an entry of the activity, and picks whom it is about.
@@ -168,12 +172,33 @@ export struct Person {
     has-eyes: bool,
 }
 
+// Is a number of an object that the user can change.
+export enum Field {
+    x,
+    y,
+    z,
+    pitch,
+    yaw,
+    roll,
+    size,
+}
+
 // Is everything about the object that is picked.
 export struct Object {
+    number: int,
     name: string,
     // Has the names of what it is in.
     within: string,
     distance: string,
+    // Are in the units of the s&box editor.
+    x: string,
+    y: string,
+    z: string,
+    pitch: string,
+    yaw: string,
+    roll: string,
+    size: string,
+    is-changed: bool,
 }
 
 // Is a part of the time, with both ends from 0 to 1.
@@ -251,6 +276,8 @@ export struct KeyGroup {
 // Lets the interface ask for something.
 export global Do {
     callback act(action: Action, value: int);
+    // Changes a number of the object with a number, to a text and this many steps from there.
+    callback change(object: int, field: Field, text: string, steps: int);
 
     // Returns the key for an action, or nothing.
     pure callback key(action: Action, value: int) -> string;
@@ -301,6 +328,7 @@ export global Show {
     in property <string> objects-problem;
     in property <bool> has-object;
     in property <Object> object;
+    in-out property <bool> shows-object;
 
     in property <bool> is-playing;
     in property <string> time;

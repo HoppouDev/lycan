@@ -4,12 +4,13 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use lycan_recording::METERS;
 use lycan_render::{Backdrop, Land, Objects, Terrain};
+use lycan_window::Field;
 
 use super::{color_at, difference, draw, largest_difference, light, open_with_someone_at};
 use super::{put_camera, take_last_picture, take_picture};
 use crate::camera::{Click, Move};
 use crate::interface::parts::marks::{Marks, click};
-use crate::objects::Inspector;
+use crate::objects::{Edit, Inspector};
 use crate::people::Selection;
 use crate::stage::Stage;
 use crate::view::View;
@@ -138,4 +139,10 @@ fn clicks_pick_objects_which_get_a_box_and_a_visit() {
         eye.translation.distance(crown + Vec3::Y * 6.0) < 0.01,
         "{eye:?}"
     );
+
+    let edit = Edit::read(CROWN as i32, Field::Z, "-100", 0).unwrap();
+    world.write_message(edit);
+    draw(&mut stage, 2);
+    let place = stage.world().resource::<Objects>().place(CROWN).unwrap();
+    assert!((place.translation.z + 100.0).abs() < 0.01, "{place:?}");
 }

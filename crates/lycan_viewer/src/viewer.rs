@@ -15,7 +15,7 @@ use crate::clock;
 use crate::figures;
 use crate::figures::dew::Dew;
 use crate::map::ReadingPlugin;
-use crate::objects::{self, Inspector};
+use crate::objects::{self, Edit, Inspector};
 use crate::opening::{self, NOTHING, Open};
 use crate::people::{self, Chosen, Crowd, Now};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
@@ -68,6 +68,7 @@ fn add_resources(app: &mut App) {
         .add_message::<TakePicture>()
         .add_message::<Cancel>()
         .add_message::<Move>()
+        .add_message::<Edit>()
         .add_message::<Touch>()
         .add_message::<Click>();
 }
@@ -81,6 +82,7 @@ impl Plugin for ViewerPlugin {
                 PreUpdate,
                 camera::steer.before(PanOrbitCamera::update_camera_positions),
             )
+            .add_systems(Update, objects::edit.before(MapSystems::Place))
             .add_systems(
                 Update,
                 (

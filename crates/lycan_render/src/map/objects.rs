@@ -196,6 +196,11 @@ impl Objects {
         self.chain(object).all(|object| !object.is_hidden)
     }
 
+    /// Returns whether an object itself is shown, whatever it is in.
+    pub fn is_visible(&self, object: usize) -> bool {
+        self.get(object).is_some_and(|object| !object.is_hidden)
+    }
+
     /// Returns whether an object itself differs from the map.
     pub fn differs(&self, object: usize) -> bool {
         self.get(object)

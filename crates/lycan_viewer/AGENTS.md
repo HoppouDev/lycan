@@ -77,6 +77,7 @@ New recordings also have it as `Channel::Weather`, which the viewer does not use
 While the list shows the scene, `Inspector::is_open` is set, and clicks and the arrow keys pick objects of the map instead of people.
 `Objects` in [lycan_render](../lycan_render/AGENTS.md) has all of them, and `Catalog` those that match the search.
 Someone who is picked stays so meanwhile, but only the card of the object is shown.
+The numbers in its card become an `Edit`, which `objects::edit` gives to `Objects::put` in the units of the s&box editor.
 There are thousands of objects, so the list follows the camera only every few seconds.
 
 ### Layers
@@ -106,7 +107,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
 | `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
-| `objects/` | Knows which object of the map is picked, and marks it |
+| `objects/` | Knows which object of the map is picked, marks it, and changes it |
 | `map.rs` | Reads the map of the game, and what characters wear |
 | `clock.rs` | Lets water and wind move |
 | `weather.rs` | Decides which weather the map shows |

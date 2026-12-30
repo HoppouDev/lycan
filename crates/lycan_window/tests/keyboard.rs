@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use lycan_window::{Action, Do, Event, Friend, MainWindow, Note, Person, Row, Show};
+use lycan_window::{Action, Do, Event, Field, Friend, MainWindow, Note, Object, Person, Row, Show};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, VecModel};
 
@@ -32,7 +32,10 @@ const PERSON: [Action; 5] = [
 ];
 
 /// Are buttons of the list of objects and of the card about one.
-const OBJECT: [Action; 1] = [Action::Clear];
+const OBJECT: [Action; 3] = [Action::Clear, Action::ShowObject, Action::ResetObject];
+
+/// Is a number that was asked for, with its object, what was typed and how many steps to go on.
+type Change = (i32, Field, String, i32);
 
 /// Is someone who only has a keyboard.
 struct Typist {
@@ -132,6 +135,10 @@ fn answer(main: &MainWindow, action: Action) {
         }),
         Action::Toggle => show.set_friends(ModelRc::default()),
         Action::GoBack => show.set_note(Note::None),
+        Action::ResetObject => {
+            main.invoke_focus_view();
+            show.set_object(Object::default());
+        }
         Action::Clear => {
             main.invoke_focus_view();
             show.set_has_person(false);
@@ -205,6 +212,11 @@ fn keys_arrive_after_every_control_without_the_list() {
 fn show_scene(typist: &Typist) {
     let show = typist.main.global::<Show>();
     show.set_objects(list([Row::default()]));
+    show.set_object(Object {
+        x: "1.5".into(),
+        is_changed: true,
+        ..Object::default()
+    });
     show.set_has_object(true);
     typist.main.set_tab(2);
 }
@@ -217,6 +229,62 @@ fn keys_arrive_after_every_control_of_the_scene_in_a_wide_window() {
 #[test]
 fn keys_arrive_after_every_control_of_the_scene_in_a_narrow_window() {
     keys_arrive_after_every_control(700, &OBJECT, show_scene);
+}
+
+#[test]
+fn numbers_are_accepted_for_what_they_were_typed_for() {
+    let typist = Typist::new(1600);
+    let main = &typist.main;
+    show_scene(&typist);
+    let changes = Rc::new(RefCell::new(Vec::<Change>::new()));
+    let shared = Rc::clone(&changes);
+    main.global::<Do>()
+        .on_change(move |object, field, text, steps| {
+            shared
+                .borrow_mut()
+                .push((object, field, text.into(), steps));
+        });
+    // The first number is somewhere behind the list.
+    let find = || {
+        main.invoke_focus_view();
+        for control in 1..CONTROLS {
+            typist.press(Key::Tab);
+            typist.press(Key::UpArrow);
+            let found = std::mem::take(&mut *changes.borrow_mut());
+            if !found.is_empty() {
+                return (control, found);
+            }
+        }
+        panic!("no number is there");
+    };
+    typist.wait(SLIDE);
+    let took = || std::mem::take(&mut *changes.borrow_mut());
+    assert_eq!(find().1, [(0, Field::X, "1.5".to_owned(), 1)]);
+    // What was there is selected, so typing replaces it.
+    typist.press("7");
+    typist.press(Key::Return);
+    assert_eq!(took(), [(0, Field::X, "7".to_owned(), 0)]);
+    typist.press(Key::Return);
+    typist.press("8");
+    typist.press(Key::Escape);
+    assert_eq!(took(), []);
+
+    find();
+    typist.press("9");
+    let show = main.global::<Show>();
+    show.set_object(Object {
+        number: 3,
+        ..show.get_object()
+    });
+    typist.wait(SLIDE);
+    assert_eq!(took(), [(0, Field::X, "9".to_owned(), 0)]);
+    typist.press("6");
+    typist.press(Key::Tab);
+    typist.wait(SLIDE);
+    let number = took()
+        .first()
+        .map(|(object, field, _, steps)| (*object, *field, *steps));
+    assert_eq!(number, Some((3, Field::X, 0)));
 }
 
 #[test]

@@ -21,7 +21,7 @@ Miri can't check it, because its tests call libraries in C.
 
 ## Rules
 
-- The window only shows what `Show` has, and asks for everything with `Do.act`.
+- The window only shows what `Show` has, and asks for everything with `Do.act`, or `Do.change` for the numbers of an object.
   It decides nothing itself.
 - A new `Action` also needs a line in `act` in `interface/desk.rs` or `interface/actions.rs` of the viewer, or nothing happens.
 - Use a control from `ui/material` or `ui/components` before you write a new one.

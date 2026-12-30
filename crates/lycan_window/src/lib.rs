@@ -15,6 +15,6 @@ mod generated {
 }
 
 pub use generated::{
-    Action, Do, Event, Friend, KeyEntry, KeyGroup, MainWindow, Mark, Note, Object, Offer, Person,
-    Room, Row, Show, Span, Symbol, Theme, Tick,
+    Action, Do, Event, Field, Friend, KeyEntry, KeyGroup, MainWindow, Mark, Note, Object, Offer,
+    Person, Room, Row, Show, Span, Symbol, Theme, Tick,
 };

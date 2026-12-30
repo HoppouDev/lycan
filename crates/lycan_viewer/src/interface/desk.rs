@@ -6,7 +6,7 @@ use std::rc::Rc;
 use bevy::prelude::Message;
 use lycan::recorder::control::Control;
 use lycan_window::{Action, Do, MainWindow, Note, Show};
-use slint::{CloseRequestResponse, ComponentHandle, Weak};
+use slint::{CloseRequestResponse, ComponentHandle, SharedString, Weak};
 
 use super::frames::Frames;
 use super::keys;
@@ -15,6 +15,7 @@ use super::mouse::Pointer;
 use super::parts::people::Search;
 use super::scale::Scale;
 use super::typing::HeldKeys;
+use crate::objects::Edit;
 use crate::opening::Open;
 use crate::recording::Offer;
 use crate::stage::Stage;
@@ -85,10 +86,10 @@ impl Desk {
         if window.get_is_searching() && !matches!(action, Action::Walk | Action::Hover) {
             window.invoke_focus_view();
         }
-        // These close a card whose button may have the focus, and then no key would arrive any more.
+        // These close a card or turn off a button that may have the focus, and then no key would arrive any more.
         if matches!(
             action,
-            Action::Hide | Action::Leave | Action::Clear | Action::Live
+            Action::Hide | Action::Leave | Action::Clear | Action::Live | Action::ResetObject
         ) {
             window.invoke_focus_view();
         }
@@ -171,6 +172,13 @@ pub(super) fn listen(window: &MainWindow, desk: &Rc<Desk>) {
     window
         .global::<Do>()
         .on_key(move |action, value| keys::name(action, value, single_keys(&weak)).into());
+    let shared = Rc::clone(desk);
+    let change = move |object, field, text: SharedString, steps| {
+        if let Some(edit) = Edit::read(object, field, &text, steps) {
+            shared.tell(edit);
+        }
+    };
+    window.global::<Do>().on_change(change);
     let shared = Rc::clone(desk);
     window.on_searched(move |text| shared.tell(Search(text.into())));
     let shared = Rc::clone(desk);

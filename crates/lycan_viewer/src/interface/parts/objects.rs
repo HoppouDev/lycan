@@ -6,12 +6,12 @@ use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 use lycan_render::Objects;
 use lycan_window::{Object, Row, Show};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString};
 
 use super::people::{CALM, Search, TITLE};
 use super::{Front, fill};
 use crate::map::Reading;
-use crate::objects::Inspector;
+use crate::objects::{Inspector, angles, size};
 use crate::view::View;
 
 /// Has what the list can be sorted by, in the order of its menu.
@@ -273,6 +273,13 @@ pub(super) fn show(
     }
 }
 
+/// Writes a number with at most two digits after the point.
+fn written(number: f32) -> SharedString {
+    // This also turns -0 into 0.
+    let number = (f64::from(number) * 100.0).round() / 100.0 + 0.0;
+    number.to_string().into()
+}
+
 /// Tells about the picked object.
 pub(super) fn show_picked(
     front: NonSend<Front>,
@@ -286,15 +293,29 @@ pub(super) fn show_picked(
     };
     let show = window.global::<Show>();
     let picked = inspector.picked();
-    let picked = picked.and_then(|picked| Some((objects.get(picked)?, objects.space(picked)?)));
+    let picked = picked.and_then(|picked| {
+        let place = objects.place(picked)?;
+        Some((picked, objects.get(picked)?, objects.space(picked)?, place))
+    });
     show.set_has_object(picked.is_some());
-    if let Some((object, space)) = picked {
+    if let Some((number, object, space, place)) = picked {
         let away = space.translation.distance(camera.translation());
+        let angles = angles(place.rotation);
         show.set_object(Object {
             name: object.known.name.as_str().into(),
             within: object.known.within.replace('/', " / ").into(),
             distance: format!("{away:.0} m from the camera").into(),
+            number: number as i32,
+            x: written(place.translation.x),
+            y: written(place.translation.y),
+            z: written(place.translation.z),
+            pitch: written(angles.x),
+            yaw: written(angles.y),
+            roll: written(angles.z),
+            size: written(size(&place)),
+            is_changed: objects.differs(number),
         });
+        show.set_shows_object(objects.is_visible(number));
     }
 }
 
@@ -345,6 +366,12 @@ mod tests {
         let name = short("rock_set_large_small_lp_defaultmaterial 12");
         assert_eq!(name, "rock_set_large_small_…ial 12");
         assert_eq!(name.chars().count(), LONGEST);
+    }
+
+    #[test]
+    fn numbers_are_short() {
+        let texts = [6197.384, -0.001, 1.5, -90.0].map(written);
+        assert_eq!(texts, ["6197.38", "0", "1.5", "-90"]);
     }
 
     #[test]

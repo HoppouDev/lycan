@@ -47,7 +47,7 @@ struct Controls<'w, 's> {
     list: ResMut<'w, List>,
     inspector: ResMut<'w, Inspector>,
     catalog: ResMut<'w, Catalog>,
-    objects: Res<'w, Objects>,
+    objects: ResMut<'w, Objects>,
     hovered: ResMut<'w, Hovered>,
     status: ResMut<'w, Status>,
     opened: Option<Res<'w, Opened>>,
@@ -180,6 +180,17 @@ impl Controls<'_, '_> {
             }
             Action::PickObject => self.inspector.pick(usize::try_from(value).ok()),
             Action::Clear => self.inspector.pick(None),
+            Action::ShowObject => {
+                if let Some(object) = picked {
+                    let is_shown = self.objects.is_visible(object);
+                    self.objects.show(object, !is_shown);
+                }
+            }
+            Action::ResetObject => {
+                if let Some(object) = picked {
+                    self.objects.reset(object);
+                }
+            }
             Action::Sort => {
                 let sort = objects::SORTS[value as usize % objects::SORTS.len()];
                 self.catalog.sort(sort);
