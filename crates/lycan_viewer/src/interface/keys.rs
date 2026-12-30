@@ -19,7 +19,7 @@ const GROUPS: [Group; 5] = [
                     ("\u{2191}", Action::Walk, -1),
                     ("\u{2193}", Action::Walk, 1),
                 ],
-                help: "Pick someone",
+                help: "Pick someone or something",
             },
             Entry {
                 keys: &[
@@ -102,7 +102,7 @@ const GROUPS: [Group; 5] = [
         entries: &[
             Entry {
                 keys: &[("F", Action::Follow, 0)],
-                help: "Follow the picked person",
+                help: "Follow the picked person, or go to the object",
             },
             Entry {
                 keys: &[("E", Action::Eyes, 0)],

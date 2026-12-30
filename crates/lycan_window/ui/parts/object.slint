@@ -1,0 +1,63 @@
+import { IconButton, MaterialText, MaterialTypography, ScrollView } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+
+// Tells everything about the object that is picked.
+export component ObjectCard inherits Card {
+    in property <length> max-size;
+
+    height: min(content.min-height, root.max-size);
+
+    ScrollView {
+        // Otherwise it keeps room for a bar at the bottom, and always seems to have more.
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        content := VerticalLayout {
+            padding: 16px;
+            padding-right: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: LayoutAlignment.center;
+
+                    MaterialText {
+                        text: Show.object.name;
+                        // The arrow keys pick objects from everywhere.
+                        accessible-live-region: AccessibleLiveness.polite;
+                        style: MaterialTypography.title_medium;
+                        color: Theme.text;
+                    }
+
+                    if Show.object.within != "" : MaterialText {
+                        text: Show.object.within;
+                        color: Theme.quiet;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: LayoutAlignment.start;
+
+                    IconButton {
+                        icon: Icons.close;
+                        tooltip: "Close";
+
+                        clicked => {
+                            Do.act(Action.clear, 0);
+                        }
+                    }
+                }
+            }
+
+            MaterialText {
+                text: Show.object.distance;
+                color: Theme.text;
+            }
+        }
+    }
+}

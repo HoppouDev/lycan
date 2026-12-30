@@ -7,6 +7,10 @@ use lycan_render::{Backdrop, Land, Objects, Terrain};
 
 use super::{color_at, difference, draw, largest_difference, light, open_with_someone_at};
 use super::{put_camera, take_last_picture, take_picture};
+use crate::camera::{Click, Move};
+use crate::interface::parts::marks::{Marks, click};
+use crate::objects::Inspector;
+use crate::people::Selection;
 use crate::stage::Stage;
 use crate::view::View;
 
@@ -86,4 +90,52 @@ fn find(stage: &mut Stage, x: f32) -> Option<usize> {
     let ray = Ray3d::new(vec3(x, 20.0, 0.0), Dir3::NEG_Y);
     let find = move |mut terrain: Terrain| terrain.object(ray);
     stage.world().run_system_once(find).unwrap()
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn clicks_pick_objects_which_get_a_box_and_a_visit() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let shapes = [Vec3::ZERO, vec3(5.0, 3.0, 0.0)].map(|place| (place, Vec3::splat(2.0), false));
+    let world = stage.world();
+    world.insert_resource(Land::of(&shapes));
+    world.init_resource::<Marks>();
+    let eye = Transform::from_xyz(0.0, 20.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, eye);
+    let before = take_last_picture(&mut stage);
+    let click = |stage: &mut Stage, place: Vec3| {
+        let world = stage.world();
+        let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+        let (camera, eye) = view.single(world).unwrap();
+        let place = camera.world_to_viewport(eye, place).unwrap();
+        world.write_message(Click {
+            place,
+            selection: Selection::Replace,
+            again: None,
+        });
+        world.run_system_once(click).unwrap();
+        draw(stage, 1);
+        stage.world().resource::<Inspector>().picked()
+    };
+    let crown = shapes[CROWN].0;
+    assert_eq!(click(&mut stage, crown), None, "the list shows people");
+    stage.world().resource_mut::<Inspector>().is_open = true;
+    assert_eq!(click(&mut stage, crown), Some(CROWN));
+    // Nothing is there, so everything stays as it is.
+    assert_eq!(click(&mut stage, vec3(-6.0, 0.0, 0.0)), Some(CROWN));
+    let boxed = take_last_picture(&mut stage);
+    assert!(largest_difference(&before, &boxed) > 0.3, "there is no box");
+
+    stage.world().write_message(Move::To {
+        place: crown,
+        distance: 6.0,
+    });
+    draw(&mut stage, 40);
+    let world = stage.world();
+    let mut view = world.query_filtered::<&Transform, With<View>>();
+    let eye = view.single(world).unwrap();
+    assert!(
+        eye.translation.distance(crown + Vec3::Y * 6.0) < 0.01,
+        "{eye:?}"
+    );
 }

@@ -11,7 +11,7 @@ Slint owns the window, the keyboard and the mouse, and Bevy draws the 3D view in
 Both run in one thread, and Bevy only goes on when something changed or the map moves.
 
 1. A key or button becomes an `Action`, which `interface/desk.rs` handles itself or hands on to `actions.rs`.
-2. `actions.rs` changes `Settings`, `Playback`, `Chosen` or the camera.
+2. `actions.rs` changes `Settings`, `Playback`, `Chosen`, `Inspector` or the camera.
 3. The systems in `viewer.rs` update the view, and those in `interface/parts/` write the result into the window.
 
 ### Camera
@@ -72,6 +72,13 @@ It comes from the clock of the game at the shown moment, or from `Settings::weat
 What the user picks is there at once, because a slow change would first show what was picked before.
 New recordings also have it as `Channel::Weather`, which the viewer does not use yet.
 
+### Objects
+
+While the list shows the scene, `Inspector::is_open` is set, and clicks and the arrow keys pick objects of the map instead of people.
+`Objects` in [lycan_render](../lycan_render/AGENTS.md) has all of them, and `Catalog` those that match the search.
+Someone who is picked stays so meanwhile, but only the card of the object is shown.
+There are thousands of objects, so the list follows the camera only every few seconds.
+
 ### Layers
 
 Each layer of the view has a switch in `Settings`, such as `has_voxels` and `has_people`.
@@ -99,6 +106,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
 | `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
+| `objects/` | Knows which object of the map is picked, and marks it |
 | `map.rs` | Reads the map of the game, and what characters wear |
 | `clock.rs` | Lets water and wind move |
 | `weather.rs` | Decides which weather the map shows |

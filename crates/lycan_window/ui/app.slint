@@ -8,6 +8,7 @@ import { Appearance } from "parts/appearance.slint";
 import { Deleting, Help, Leaving, Recordings, Stopping } from "parts/dialogs.slint";
 import { Legend } from "parts/legend.slint";
 import { Message } from "parts/message.slint";
+import { ObjectCard } from "parts/object.slint";
 import { People } from "parts/people.slint";
 import { PersonCard } from "parts/person.slint";
 import { Player } from "parts/player.slint";
@@ -38,6 +39,8 @@ export component MainWindow inherits Window {
     out property <bool> is-covered: root.is-narrow && root.has-list;
     out property <bool> is-searching: people.is-searching;
     out property <int> visible-rows: people.visible-rows;
+    // Is the tab of the list, which are people, the activity and the scene.
+    in-out property <int> tab <=> people.tab;
     out property <Room> room: {
         left: people.is-shown && !root.is-narrow ? Theme.gap + people.width : 0px,
         bottom: legend.is-shown ? legend.y : root.height - (player.is-shown ? player.height + Theme.gap : 0px),
@@ -69,11 +72,21 @@ export component MainWindow inherits Window {
     property <length> side-bottom: (view-buttons.is-shown ? view-buttons.y : player.y) - 12px;
     property <bool> is-open: root.has-cards && Show.has-recording;
     property <bool> shows-list: root.is-narrow ? root.has-list : root.keeps-list;
-    property <bool> has-side: root.is-open && !root.is-covered && (root.has-appearance || Show.has-person);
+    property <bool> has-side: root.is-open && !root.is-covered && (root.has-appearance || root.has-card);
+    // Tells that there is a card about what is picked.
+    property <bool> has-card: people.is-scene ? Show.has-object : Show.has-person;
+    property <bool> has-object: people.is-scene && Show.has-object;
 
     // Cards come and go with the width, and one of them may have the focus.
     changed is-narrow => {
         keys.focus();
+    }
+
+    // The object goes away with its map, and its card may have the focus.
+    changed has-object => {
+        if !root.has-object && people.is-scene {
+            keys.focus();
+        }
     }
 
     public function focus-view() {
@@ -107,6 +120,10 @@ export component MainWindow inherits Window {
 
     public function show-row(index: int) {
         people.show-row(index);
+    }
+
+    public function show-object(index: int) {
+        people.show-object(index);
     }
 
     public function show-event(index: int) {
@@ -292,7 +309,7 @@ export component MainWindow inherits Window {
                 color: Theme.text;
                 tooltip: Do.tip("People and recordings", Action.list, 0);
                 accessible-role: AccessibleRole.button;
-                accessible-label: Show.title + ", " + Show.here;
+                accessible-label: Show.title + ", " + (people.is-scene ? "Scene" : Show.here);
                 accessible-action-default => {
                     self.clicked();
                 }
@@ -328,7 +345,7 @@ export component MainWindow inherits Window {
                         }
 
                         MaterialText {
-                            text: Show.here;
+                            text: people.is-scene ? "Scene" : Show.here;
                             style: MaterialTypography.body_small;
                             color: Theme.quiet;
                         }
@@ -338,7 +355,7 @@ export component MainWindow inherits Window {
         }
 
         person := PersonCard {
-            is-shown: root.has-side && Show.has-person && (!root.has-appearance || self.has-room);
+            is-shown: root.has-side && !people.is-scene && Show.has-person && (!root.has-appearance || self.has-room);
             x: root.side;
             y: root.side-top + (appearance.is-shown ? appearance.height + 12px : 0px) - (1 - self.presence) * 24px;
             width: root.card-width;
@@ -348,6 +365,14 @@ export component MainWindow inherits Window {
             lost-focus => {
                 keys.focus();
             }
+        }
+
+        object := ObjectCard {
+            is-shown: root.has-side && root.has-object && (!root.has-appearance || person.has-room);
+            x: root.side;
+            y: root.side-top + (appearance.is-shown ? appearance.height + 12px : 0px) - (1 - self.presence) * 24px;
+            width: root.card-width;
+            max-size: root.side-bottom - self.y;
         }
 
         appearance := Appearance {

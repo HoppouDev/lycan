@@ -15,6 +15,7 @@ use crate::clock;
 use crate::figures;
 use crate::figures::dew::Dew;
 use crate::map::ReadingPlugin;
+use crate::objects::{self, Inspector};
 use crate::opening::{self, NOTHING, Open};
 use crate::people::{self, Chosen, Crowd, Now};
 use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
@@ -52,6 +53,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Playback>()
         .init_resource::<Crowd>()
         .init_resource::<Chosen>()
+        .init_resource::<Inspector>()
         .init_resource::<Now>()
         .init_resource::<Pilot>()
         .init_resource::<Drive>()
@@ -118,6 +120,11 @@ impl Plugin for ViewerPlugin {
                     voxels::order.run_if(not(any_with_component::<Painter>)),
                     voxels::show,
                     figures::trails::draw_trails,
+                    (
+                        objects::forget,
+                        objects::mark.run_if(not(any_with_component::<Painter>)),
+                    )
+                        .chain(),
                 )
                     .chain(),
             )

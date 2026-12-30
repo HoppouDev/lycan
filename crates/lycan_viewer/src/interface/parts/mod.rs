@@ -1,6 +1,7 @@
 //! Has the parts of the window, which show the world and change with it.
 
 pub(crate) mod marks;
+pub(crate) mod objects;
 pub(crate) mod people;
 pub(crate) mod player;
 pub(crate) mod voxels;
@@ -31,12 +32,14 @@ impl Front {
 pub(crate) fn add(app: &mut App, window: &MainWindow) {
     let show = window.global::<Show>();
     show.set_rows(model([]));
+    show.set_objects(model([]));
     show.set_marks(model([]));
     show.set_keys(keys::help());
     player::prepare(&show);
     voxels::prepare(&show);
     app.insert_non_send(Front(window.as_weak()))
         .init_resource::<people::List>()
+        .init_resource::<objects::Catalog>()
         .init_resource::<marks::Marks>()
         .init_resource::<marks::Mouse>()
         .init_resource::<player::Hovered>()
@@ -52,6 +55,13 @@ pub(crate) fn add(app: &mut App, window: &MainWindow) {
                 people::show,
                 people::show_events,
                 person::show,
+                (
+                    objects::search,
+                    objects::arrange,
+                    objects::show,
+                    objects::show_picked,
+                )
+                    .chain(),
                 player::show_time,
                 player::draw,
                 player::show_range,

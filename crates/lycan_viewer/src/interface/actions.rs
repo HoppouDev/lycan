@@ -5,16 +5,18 @@ use std::time::Duration;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use lycan_recording::{Moment, PlayerId};
-use lycan_render::Look;
+use lycan_render::{Look, Objects};
 use lycan_volume::FARTHEST;
 use lycan_window::Action;
 
 use crate::camera::{Move, Pilot};
 use crate::interface::keys::Wish;
 use crate::interface::parts::Front;
+use crate::interface::parts::objects::{self, Catalog};
 use crate::interface::parts::people::{List, SORTS};
 use crate::interface::parts::player::{End, Hovered, SPEEDS, set_end};
 use crate::interface::parts::voxels::{DETAILS, LOOKS, WEATHERS, least};
+use crate::objects::Inspector;
 use crate::people::{Chosen, Selection};
 use crate::picture::{Cancel, Painter, TakePicture};
 use crate::playback::Playback;
@@ -25,6 +27,10 @@ use crate::text::SHORT;
 
 /// Is how much closer the camera comes with each step.
 const ZOOM: f32 = 1.5;
+/// Is how far the camera stays away from an object, as a part of its size.
+const AWAY: f32 = 1.5;
+/// Is how close the camera comes to the smallest objects, in meters.
+const CLOSEST: f32 = 1.0;
 
 /// Has the sizes of pictures in the order of their menu.
 pub(crate) const PICTURES: [PictureSize; 3] =
@@ -39,6 +45,9 @@ struct Controls<'w, 's> {
     playback: ResMut<'w, Playback>,
     chosen: ResMut<'w, Chosen>,
     list: ResMut<'w, List>,
+    inspector: ResMut<'w, Inspector>,
+    catalog: ResMut<'w, Catalog>,
+    objects: Res<'w, Objects>,
     hovered: ResMut<'w, Hovered>,
     status: ResMut<'w, Status>,
     opened: Option<Res<'w, Opened>>,
@@ -53,6 +62,7 @@ struct Controls<'w, 's> {
 enum Step {
     Picture,
     Search,
+    Object,
     Camera,
     Only,
     Chosen,
@@ -60,8 +70,8 @@ enum Step {
 
 /// Returns the first step that applies.
 fn step_back(applies: impl Fn(Step) -> bool) -> Option<Step> {
-    use Step::{Camera, Chosen, Only, Picture, Search};
-    let steps = [Picture, Search, Camera, Only, Chosen];
+    use Step::{Camera, Chosen, Object, Only, Picture, Search};
+    let steps = [Picture, Search, Object, Camera, Only, Chosen];
     steps.into_iter().find(|step| applies(*step))
 }
 
@@ -89,7 +99,16 @@ impl Controls<'_, '_> {
         if self.opened.is_none() && action != Action::Dismiss {
             return;
         }
+        if self.inspector.is_open && self.act_on_objects(action, value) {
+            return;
+        }
         match action {
+            Action::Scene => {
+                self.inspector.is_open = value != 0;
+                // Both lists share the field of the search, which is empty now.
+                self.list.find(String::new());
+                self.catalog.find(String::new());
+            }
             Action::Walk | Action::WalkAdding => {
                 let Some(player) = self.list.from(self.chosen.last(), value) else {
                     return;
@@ -149,6 +168,34 @@ impl Controls<'_, '_> {
             }
             _ => self.act_on_time(action, value),
         }
+    }
+
+    /// Does what is about objects while those are listed, and returns whether it was.
+    fn act_on_objects(&mut self, action: Action, value: i32) -> bool {
+        let picked = self.inspector.picked();
+        match action {
+            Action::Walk | Action::WalkAdding => {
+                let next = self.catalog.from(picked, value);
+                self.inspector.pick(next);
+            }
+            Action::PickObject => self.inspector.pick(usize::try_from(value).ok()),
+            Action::Clear => self.inspector.pick(None),
+            Action::Sort => {
+                let sort = objects::SORTS[value as usize % objects::SORTS.len()];
+                self.catalog.sort(sort);
+            }
+            Action::Follow => {
+                let space = picked.and_then(|picked| self.objects.space(picked));
+                self.moves.write_batch(space.map(|space| Move::To {
+                    place: space.translation,
+                    distance: (space.scale.length() * AWAY).max(CLOSEST),
+                }));
+            }
+            // Nobody can see who would be meant.
+            Action::GoThere => {}
+            _ => return false,
+        }
+        true
     }
 
     /// Chooses the person with the id that the window has.
@@ -280,7 +327,8 @@ impl Controls<'_, '_> {
     fn leave(&mut self) {
         let step = step_back(|step| match step {
             Step::Picture => !self.painters.is_empty(),
-            Step::Search => !self.list.search().is_empty(),
+            Step::Search => !self.list.search().is_empty() || !self.catalog.search().is_empty(),
+            Step::Object => self.inspector.picked().is_some(),
             Step::Camera => self.settings.viewpoint != Viewpoint::Free,
             Step::Only => self.settings.only_chosen,
             Step::Chosen => self.chosen.last().is_some(),
@@ -289,10 +337,12 @@ impl Controls<'_, '_> {
             Some(Step::Picture) => drop(self.cancel.write(Cancel)),
             Some(Step::Search) => {
                 self.list.find(String::new());
+                self.catalog.find(String::new());
                 if let Some(window) = self.front.window() {
                     window.invoke_clear_search();
                 }
             }
+            Some(Step::Object) => self.inspector.pick(None),
             Some(Step::Camera) => self.settings.viewpoint = Viewpoint::Free,
             Some(Step::Only) => self.settings.only_chosen = false,
             Some(Step::Chosen) => *self.chosen = Chosen::default(),

@@ -1,5 +1,5 @@
-import { FocusRing, IconButton, ListView, MaterialText, MaterialTypography, SecondaryTabBar, StateLayerArea } from "@material";
-import { Action, Do, Show } from "../data.slint";
+import { FocusRing, IconButton, ListView, MaterialText, MaterialTypography, MenuItem, SecondaryTabBar, StateLayerArea } from "@material";
+import { Action, Do, Row, Show } from "../data.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
 import { Card } from "../components/card.slint";
@@ -73,21 +73,117 @@ component Title {
     }
 }
 
-// Lists everyone, and tells who came and left.
+// Lists people or objects below a menu that sorts them.
+component SortedList inherits VerticalLayout {
+    in property <string> label;
+    in property <[Row]> rows;
+    in property <string> found;
+    in property <bool> is-searched;
+    in property <[MenuItem]> orders;
+    in property <int> order;
+    out property <length> visible-height: list.visible_height;
+
+    callback picked(number: int, adds: bool);
+
+    // Is the row of what was picked last.
+    property <int> picked-row: -1;
+
+    public function show-row(index: int) {
+        root.picked-row = index;
+        list.ensure_row_visible(index, ScrollBehavior.instant);
+    }
+
+    public function go-to-top() {
+        list.content_y = 0;
+    }
+
+    HorizontalLayout {
+        height: 32px;
+        padding-left: 20px;
+
+        MaterialText {
+            horizontal-stretch: 1;
+            text: root.found;
+            accessible-live-region: root.is-searched ? AccessibleLiveness.polite : AccessibleLiveness.off;
+            color: Theme.quiet;
+            vertical-alignment: TextVerticalAlignment.center;
+        }
+
+        MenuButton {
+            label: "Sort by";
+            tooltip: "Sort";
+            text: root.orders[root.order].text;
+            items: root.orders;
+            current: root.order;
+            is-right: true;
+            menu-width: 180px;
+
+            chosen(index) => {
+                Do.act(Action.sort, index);
+            }
+        }
+    }
+
+    keys := FocusScope {
+        focus-on-click: false;
+        accessible-role: AccessibleRole.list;
+        accessible-label: root.label;
+        accessible-item-count: root.rows.length;
+        accessible-delegate-focus: root.picked-row;
+
+        list := ListView {
+            for entry[index] in root.rows : PersonRow {
+                entry: entry;
+                index: index;
+
+                clicked(adds) => {
+                    root.picked(entry.number, adds);
+                }
+
+                clicked-again => {
+                    Do.act(Action.follow, 1);
+                }
+            }
+        }
+
+        FocusRing {
+            width: 100%;
+            height: 100%;
+            has_focus: keys.has-focus;
+            border_radius: 12px;
+            offset: -2px;
+        }
+    }
+}
+
+// Lists everyone, tells who came and left, and lists the objects of the map.
 export component People inherits Card {
-    out property <int> visible-rows: max(floor(people.visible_height / Theme.row-height), 1);
+    out property <int> visible-rows: max(floor(people.visible-height / Theme.row-height), 1);
+    // Tells that the objects of the map are listed.
+    out property <bool> is-scene: root.tab == 2;
     out property <bool> is-searching <=> search.has-focus;
 
     callback left-search();
 
-    property <int> tab;
-    // Is the row of whoever was picked last.
-    property <int> person-row: -1;
+    in-out property <int> tab;
+    // Is what the last search was about.
+    property <bool> was-scene;
     // Is the row of the activity at which the arrow keys are.
     property <int> event-row: -1;
 
+    changed tab => {
+        if root.is-scene != root.was-scene {
+            root.was-scene = root.is-scene;
+            search.text = "";
+            Do.act(Action.scene, root.is-scene ? 1 : 0);
+        }
+    }
+
     public function start-search() {
-        root.tab = 0;
+        // Nobody can search in the activity.
+        if root.tab == 1 {
+            root.tab = 0;
+        }
         search.start();
     }
 
@@ -96,8 +192,11 @@ export component People inherits Card {
     }
 
     public function show-row(index: int) {
-        root.person-row = index;
-        people.ensure_row_visible(index, ScrollBehavior.instant);
+        people.show-row(index);
+    }
+
+    public function show-object(index: int) {
+        objects.show-row(index);
     }
 
     function go-to-row(index: int) {
@@ -125,10 +224,11 @@ export component People inherits Card {
             padding-right: 4px;
 
             search := SearchField {
-                placeholder: Show.people-count == 1 ? "Search 1 person" : "Search " + Show.people-count + " people";
+                placeholder: root.is-scene ? "Search " + Show.objects-count + " objects" : Show.people-count == 1 ? "Search 1 person" : "Search " + Show.people-count + " people";
 
                 edited(text) => {
-                    people.content_y = 0;
+                    people.go-to-top();
+                    objects.go-to-top();
                     root.searched(text);
                 }
 
@@ -148,77 +248,56 @@ export component People inherits Card {
 
         SecondaryTabBar {
             height: 40px;
-            items: [{ text: "People" }, { text: "Activity" }];
+            items: [{ text: "People" }, { text: "Activity" }, { text: "Scene" }];
             current_index <=> root.tab;
         }
 
         Rectangle {
             vertical-stretch: 1;
 
-            VerticalLayout {
+            people := SortedList {
                 visible: root.tab == 0;
+                label: "People";
+                rows: Show.rows;
+                found: Show.found;
+                is-searched: search.text != "";
+                orders: [
+                    { text: "Name", enabled: true },
+                    { text: "Distance", enabled: true },
+                    { text: "Total time", enabled: true },
+                ];
+                order: Show.order;
 
-                HorizontalLayout {
-                    height: 32px;
-                    padding-left: 20px;
-
-                    MaterialText {
-                        horizontal-stretch: 1;
-                        text: Show.found;
-                        accessible-live-region: search.text == "" ? AccessibleLiveness.off : AccessibleLiveness.polite;
-                        color: Theme.quiet;
-                        vertical-alignment: TextVerticalAlignment.center;
-                    }
-
-                    MenuButton {
-                        label: "Sort by";
-                        tooltip: "Sort";
-                        text: ["Name", "Distance", "Total time"][Show.order];
-                        items: [
-                            { text: "Name", enabled: true },
-                            { text: "Distance", enabled: true },
-                            { text: "Total time", enabled: true },
-                        ];
-                        current: Show.order;
-                        is-right: true;
-                        menu-width: 180px;
-
-                        chosen(index) => {
-                            Do.act(Action.sort, index);
-                        }
-                    }
+                picked(number, adds) => {
+                    Do.act(adds ? Action.toggle : Action.pick, number);
                 }
+            }
 
-                keys := FocusScope {
-                    focus-on-click: false;
-                    accessible-role: AccessibleRole.list;
-                    accessible-label: "People";
-                    accessible-item-count: Show.rows.length;
-                    accessible-delegate-focus: root.person-row;
+            objects := SortedList {
+                visible: root.is-scene;
+                label: "Objects";
+                rows: Show.objects;
+                found: Show.objects-found;
+                is-searched: search.text != "";
+                orders: [
+                    { text: "Name", enabled: true },
+                    { text: "Distance", enabled: true },
+                ];
+                order: Show.objects-order;
 
-                    people := ListView {
-                        for entry[index] in Show.rows : PersonRow {
-                            entry: entry;
-                            index: index;
-
-                            clicked(adds) => {
-                                Do.act(adds ? Action.toggle : Action.pick, entry.player);
-                            }
-
-                            clicked-again => {
-                                Do.act(Action.follow, 1);
-                            }
-                        }
-                    }
-
-                    FocusRing {
-                        width: 100%;
-                        height: 100%;
-                        has_focus: keys.has-focus;
-                        border_radius: 12px;
-                        offset: -2px;
-                    }
+                picked(number, _) => {
+                    Do.act(Action.pick-object, number);
                 }
+            }
+
+            if root.is-scene && Show.objects-problem != "" : MaterialText {
+                x: 20px;
+                width: parent.width - 40px;
+                text: Show.objects-problem;
+                color: Theme.quiet;
+                wrap: TextWrap.word-wrap;
+                horizontal-alignment: TextHorizontalAlignment.center;
+                vertical-alignment: TextVerticalAlignment.center;
             }
 
             events-area := TouchArea {

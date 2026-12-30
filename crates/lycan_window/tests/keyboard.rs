@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use lycan_window::{Action, Do, Event, Friend, MainWindow, Note, Person, Show};
+use lycan_window::{Action, Do, Event, Friend, MainWindow, Note, Person, Row, Show};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, ModelRc, PhysicalSize, SharedString, VecModel};
 
@@ -30,6 +30,9 @@ const PERSON: [Action; 5] = [
     Action::Toggle,
     Action::Clear,
 ];
+
+/// Are buttons of the list of objects and of the card about one.
+const OBJECT: [Action; 1] = [Action::Clear];
 
 /// Is someone who only has a keyboard.
 struct Typist {
@@ -88,6 +91,7 @@ impl Typist {
         self.main.set_has_appearance(false);
         self.main.set_has_list(false);
         self.main.set_keeps_list(true);
+        self.main.set_tab(0);
         self.main.invoke_clear_search();
         self.main.invoke_focus_view();
         self.wait(SLIDE);
@@ -131,6 +135,7 @@ fn answer(main: &MainWindow, action: Action) {
         Action::Clear => {
             main.invoke_focus_view();
             show.set_has_person(false);
+            show.set_has_object(false);
         }
         Action::List => main.invoke_toggle_list(),
         _ => {}
@@ -194,6 +199,47 @@ fn keys_arrive_after_every_control_without_the_list() {
     keys_arrive_after_every_control(1600, &[Action::List], |typist| {
         typist.main.set_keeps_list(false);
     });
+}
+
+/// Lists objects, of which one is picked.
+fn show_scene(typist: &Typist) {
+    let show = typist.main.global::<Show>();
+    show.set_objects(list([Row::default()]));
+    show.set_has_object(true);
+    typist.main.set_tab(2);
+}
+
+#[test]
+fn keys_arrive_after_every_control_of_the_scene_in_a_wide_window() {
+    keys_arrive_after_every_control(1600, &OBJECT, show_scene);
+}
+
+#[test]
+fn keys_arrive_after_every_control_of_the_scene_in_a_narrow_window() {
+    keys_arrive_after_every_control(700, &OBJECT, show_scene);
+}
+
+#[test]
+fn the_search_is_about_what_is_listed() {
+    let typist = Typist::new(1600);
+    let main = &typist.main;
+    let search = |tab: i32| {
+        main.set_tab(tab);
+        typist.wait(SLIDE);
+        typist.asked.borrow_mut().clear();
+        main.invoke_start_search();
+        typist.wait(SLIDE);
+        typist.press("a");
+        (main.get_tab(), typist.asked.borrow().clone())
+    };
+    let searched: Rc<RefCell<Vec<SharedString>>> = Rc::default();
+    let shared = Rc::clone(&searched);
+    main.on_searched(move |text| shared.borrow_mut().push(text));
+    assert_eq!(search(2), (2, vec![]));
+    // Nobody can search in the activity, and names of objects are no names of people.
+    assert_eq!(search(1).0, 0);
+    assert_eq!(search(2), (2, vec![]));
+    assert_eq!(*searched.borrow(), ["a", "a", "a"]);
 }
 
 #[test]

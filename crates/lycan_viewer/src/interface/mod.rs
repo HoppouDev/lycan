@@ -5,7 +5,7 @@ mod desk;
 mod frames;
 mod keys;
 mod mouse;
-mod parts;
+pub(crate) mod parts;
 mod pictures;
 mod recorder;
 mod recordings;

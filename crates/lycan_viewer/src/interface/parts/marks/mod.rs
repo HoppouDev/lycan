@@ -6,6 +6,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 use lycan_recording::PlayerId;
+use lycan_render::Terrain;
 use lycan_window::{MainWindow, Mark as Shown, Show, Symbol};
 use slint::{ComponentHandle, Model};
 
@@ -13,6 +14,7 @@ use self::layout::{Mark, SIZE, Seen, arrange, name_loners};
 use super::{Front, fill};
 use crate::camera::{Click, Followed, Move};
 use crate::figures::{HEIGHT, RADIUS};
+use crate::objects::Inspector;
 use crate::people::{Chosen, Crowd};
 use crate::playback::Someone;
 use crate::recording::Opened;
@@ -52,7 +54,7 @@ pub(super) fn place(
     followed: Followed,
     settings: Res<Settings>,
     camera: Single<(&Camera, &GlobalTransform), With<View>>,
-    mouse: Res<Mouse>,
+    (mouse, inspector): (Res<Mouse>, Res<Inspector>),
     mut marks: ResMut<Marks>,
     mut widths: Local<HashMap<String, f32>>,
     mut redraw: MessageWriter<RequestRedraw>,
@@ -93,7 +95,9 @@ pub(super) fn place(
     };
     let mut list = arrange(size, &seen, &named(&chosen), &marks.0, name, &mut wide);
     name_loners(&mut list, size, &marks.0, name, &mut wide);
-    let below = mouse.0.and_then(|mouse| {
+    // Clicks pick objects while those are listed.
+    let mouse = mouse.0.filter(|_| !inspector.is_open);
+    let below = mouse.and_then(|mouse| {
         let at = list.iter().position(|mark| mark.area.contains(mouse))?;
         let mut mark = list.remove(at);
         if mark.symbol == Symbol::Group || mark.text.is_empty() {
@@ -157,18 +161,36 @@ fn show(
     show.set_has_mark_below(below.is_some());
 }
 
-/// Chooses whoever was clicked, by their mark or their figure, or goes closer.
-pub(super) fn click(
+/// Chooses whoever was clicked, by their mark or their figure, or else an object, or goes closer.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
+pub(crate) fn click(
     mut clicks: MessageReader<Click>,
     camera: Single<(&Camera, &GlobalTransform), With<View>>,
     crowd: Res<Crowd>,
     marks: Res<Marks>,
+    mut terrain: Terrain,
+    mut inspector: ResMut<Inspector>,
     mut settings: ResMut<Settings>,
     mut chosen: ResMut<Chosen>,
     mut moves: MessageWriter<Move>,
 ) {
     let (camera, eye) = *camera;
     for click in clicks.read() {
+        if inspector.is_open {
+            let ray = camera.viewport_to_world(eye, click.place).ok();
+            match click.again {
+                Some(below) => drop(moves.write(Move::Closer(below))),
+                None => {
+                    let object = ray.and_then(|ray| terrain.object(ray));
+                    let picked = object.or(inspector.picked());
+                    inspector.pick(picked);
+                }
+            }
+            continue;
+        }
         let mut marks = marks.0.iter().rev();
         let mark = marks.find(|mark| mark.area.contains(click.place));
         if let Some(group) = mark.filter(|mark| mark.is_group()) {

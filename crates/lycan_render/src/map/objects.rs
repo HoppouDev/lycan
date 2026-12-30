@@ -197,7 +197,7 @@ impl Objects {
     }
 
     /// Returns whether an object itself differs from the map.
-    pub fn is_changed(&self, object: usize) -> bool {
+    pub fn differs(&self, object: usize) -> bool {
         self.get(object)
             .is_some_and(|object| object.is_hidden || object.change.is_some())
     }
@@ -348,7 +348,7 @@ mod tests {
         assert_eq!(objects.place(2), Some(old[2]));
         objects.show(0, false);
         assert!(!objects.is_shown(1) && objects.is_shown(2));
-        assert!(!objects.is_changed(1));
+        assert!(!objects.differs(1));
 
         // It can still go anywhere itself, and stays there relative to the billboard.
         objects.put(1, &old[1]);
@@ -358,7 +358,7 @@ mod tests {
         objects.reset(0);
         let reset = [0, 1, 2].map(|object| objects.place(object).unwrap());
         assert_eq!(reset, old);
-        assert!(objects.is_shown(1) && !objects.is_changed(0));
+        assert!(objects.is_shown(1) && !objects.differs(0));
     }
 
     #[test]

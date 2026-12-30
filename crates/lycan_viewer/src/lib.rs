@@ -17,6 +17,7 @@ mod clock;
 mod figures;
 mod interface;
 mod map;
+mod objects;
 mod opening;
 mod people;
 mod picture;

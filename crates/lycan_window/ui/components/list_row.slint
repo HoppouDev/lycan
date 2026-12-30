@@ -106,13 +106,13 @@ component Presence {
     }
 }
 
-// Shows a person, or the title of those below it.
+// Shows a person or an object, or the title of those below it.
 export component PersonRow inherits ListRow {
     in property <Row> entry;
     in property <int> index;
 
     is-picked: root.entry.is-picked;
-    is-enabled: root.entry.player >= 0;
+    is-enabled: root.entry.number >= 0;
 
     property <color> color: root.entry.is-picked ? Theme.on-picked : Theme.quiet;
 
@@ -132,7 +132,7 @@ export component PersonRow inherits ListRow {
 
         if root.is-enabled : Presence {
             is-here: root.entry.is-here;
-            color: root.entry.player == 0 ? Theme.you : root.entry.is-picked ? Theme.accent : root.entry.is-here ? Theme.text : Theme.quiet;
+            color: root.entry.is-you ? Theme.you : root.entry.is-picked ? Theme.accent : root.entry.is-here ? Theme.text : Theme.quiet;
         }
 
         MaterialText {

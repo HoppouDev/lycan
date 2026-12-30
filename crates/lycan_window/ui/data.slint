@@ -1,6 +1,6 @@
 // Is everything that a key, a button or the mouse can ask for, with a number that few of them need.
 export enum Action {
-    // Goes through the list of people by this many rows.
+    // Goes through the list of people or objects by this many rows.
     walk,
     // Goes through the list, and keeps everyone who was picked.
     walk-adding,
@@ -10,8 +10,12 @@ export enum Action {
     pick,
     // Picks the person with this number in addition to others, or no longer.
     toggle,
-    // Picks nobody.
+    // Picks nobody and nothing.
     clear,
+    // Lists the objects of the map with a 1, and people with a 0.
+    scene,
+    // Picks the object with this number.
+    pick-object,
     // Goes to the nearest moment at which the picked person was there.
     go-there,
     // Goes to an entry of the activity, and picks whom it is about.
@@ -64,7 +68,7 @@ export enum Action {
     calm,
     go-back,
 
-    // Both stop when they are on already, unless the number is 1.
+    // Both stop when they are on already, unless the number is 1. Objects are never followed, but shown.
     follow,
     eyes,
     above,
@@ -118,13 +122,14 @@ export enum Action {
     quit,
 }
 
-// Is a row in the list of people.
+// Is a row in the list of people or objects.
 export struct Row {
-    // Is negative for a title, which nobody can pick.
-    player: int,
+    // Is the number of a player or an object, or negative for a title, which nobody can pick.
+    number: int,
     name: string,
     // Says where they are, or when they were there.
     note: string,
+    is-you: bool,
     is-here: bool,
     is-picked: bool,
 }
@@ -161,6 +166,14 @@ export struct Person {
     nearest: string,
     is-followed: bool,
     has-eyes: bool,
+}
+
+// Is everything about the object that is picked.
+export struct Object {
+    name: string,
+    // Has the names of what it is in.
+    within: string,
+    distance: string,
 }
 
 // Is a part of the time, with both ends from 0 to 1.
@@ -278,6 +291,16 @@ export global Show {
     in property <[Friend]> friends;
     // Is changed by its switch as well, like the other ones that go in and out.
     in-out property <bool> only-picked;
+
+    in property <[Row]> objects;
+    in property <int> objects-count;
+    in property <string> objects-found;
+    // Is the index in the menu of the list.
+    in property <int> objects-order;
+    // Says why there are no objects, or nothing.
+    in property <string> objects-problem;
+    in property <bool> has-object;
+    in property <Object> object;
 
     in property <bool> is-playing;
     in property <string> time;

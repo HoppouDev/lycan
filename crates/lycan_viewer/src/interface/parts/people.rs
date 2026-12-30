@@ -11,15 +11,16 @@ use lycan_window::{Event, Row, Show};
 use slint::ComponentHandle;
 
 use super::{Front, fill, model};
+use crate::objects::Inspector;
 use crate::people::{Chosen, Now};
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::text::{SHORT, long};
 
 /// Is how long an order that changes all the time is kept, so that rows can be read.
-const CALM: Duration = Duration::from_secs(5);
-/// Is the number of a row that is a title and not a player.
-const TITLE: i32 = -1;
+pub(super) const CALM: Duration = Duration::from_secs(5);
+/// Is the number of a row that is only a title.
+pub(super) const TITLE: i32 = -1;
 
 /// Has what the list can be sorted by, in the order of its menu.
 pub(crate) const SORTS: [Sort; 3] = [Sort::Name, Sort::Distance, Sort::Total];
@@ -146,8 +147,14 @@ fn compare(a: &Listed, b: &Listed, sort: Sort) -> Ordering {
 }
 
 /// Lists what the user searches.
-pub(super) fn search(mut asked: MessageReader<Search>, mut list: ResMut<List>) {
-    if let Some(Search(text)) = asked.read().last() {
+pub(super) fn search(
+    mut asked: MessageReader<Search>,
+    inspector: Res<Inspector>,
+    mut list: ResMut<List>,
+) {
+    if let Some(Search(text)) = asked.read().last()
+        && !inspector.is_open
+    {
         list.find(text.trim().to_lowercase());
     }
 }
@@ -231,7 +238,8 @@ pub(super) fn show(
             (_, None) => when(&opened, *player, now.moment),
         };
         Row {
-            player: player.index() as i32,
+            number: player.index() as i32,
+            is_you: *player == PlayerId::YOU,
             name: opened.full_name(*player).into(),
             note: note.into(),
             is_here: person.is_some(),
@@ -240,7 +248,7 @@ pub(super) fn show(
     };
     let (above, below) = list.order.split_at(list.above);
     let title = (!below.is_empty()).then(|| Row {
-        player: TITLE,
+        number: TITLE,
         name: format!("{} not here", below.len()).into(),
         ..default()
     });

@@ -39,6 +39,11 @@ pub(crate) enum Move {
     Tilt(f32),
     /// Comes closer to a place.
     Closer(Vec3),
+    /// Goes to a place, and stops at a distance from it.
+    To {
+        place: Vec3,
+        distance: f32,
+    },
 }
 
 /// Is a way that the camera takes by itself.
@@ -104,7 +109,7 @@ impl Pilot {
             Move::Zoom(factor) => goal.zoomed(factor),
             Move::Turn(angle) => goal.turned(angle.to_radians()),
             Move::Tilt(angle) => goal.tilted(angle.to_radians()),
-            Move::Start | Move::Everything | Move::Closer(_) => goal,
+            Move::Start | Move::Everything | Move::Closer(_) | Move::To { .. } => goal,
         };
         self.go(if ask == Move::Start { goal } else { now }, goal);
     }
@@ -173,6 +178,14 @@ pub(crate) fn plan(
         if let Move::Closer(place) = *ask {
             settings.viewpoint = Viewpoint::Free;
             goal = closer(now, transform.translation, place, pilot.dimensions);
+        }
+        if let Move::To { place, distance } = *ask {
+            settings.viewpoint = Viewpoint::Free;
+            goal = Pose {
+                center: place,
+                distance,
+                ..now
+            };
         }
         let slope = slope(room.0, size);
         pilot.plan(*ask, now, goal, |dimensions| {
