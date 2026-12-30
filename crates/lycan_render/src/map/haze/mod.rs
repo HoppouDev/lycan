@@ -124,4 +124,9 @@ impl Haze {
             ..default()
         }
     }
+
+    /// Returns where the haze for far away starts and ends, and its falloff.
+    pub(crate) fn range(&self) -> Vec3 {
+        vec3(self.start, self.end, self.falloff)
+    }
 }

@@ -39,6 +39,8 @@ struct Rays {
     share: f32,
     /// Is how much of their own colors marked pixels keep, and the exposure of those.
     own: vec2<f32>,
+    /// Is where haze that hides those starts and ends in inches, and its falloff.
+    haze: vec3<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;

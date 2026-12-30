@@ -128,6 +128,32 @@ fn there_is_no_haze_from_above() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn nothing_keeps_its_own_color_in_haze() {
+    // Without any exposure, only what keeps its own color is not black.
+    let light = Light {
+        exposure: 0.0,
+        exemption: 1.0,
+        exposure_exemption: 1.0,
+        ..default()
+    };
+    let green = |end| {
+        let mut air = hazy();
+        air.distance.end = end;
+        let mut stage = below(BLACK, &[("clear", air)]);
+        let shape = (Vec3::ZERO, Vec3::splat(4.0), false);
+        let land = Land::of(&[shape]).lit(light, [1.0; 3]).marked();
+        stage
+            .world()
+            .insert_resource(land.in_air(&[("clear", air)]));
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2).green
+    };
+    let (some, all) = (green(8.0 / METERS), green(3.0 / METERS));
+    assert!(some > 0.2 && all < 0.01, "it is {some} and {all}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn mist_shows_the_light_of_the_sun() {
     let air = Air {
         sun_color: Vec3::Y,

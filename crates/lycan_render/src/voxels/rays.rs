@@ -67,4 +67,6 @@ pub struct Rays {
     pub share: f32,
     /// Is how much of their own colors marked pixels of the map keep, and the exposure of those.
     pub own: Vec2,
+    /// Is where haze starts and ends in inches and its falloff, which only the render world knows.
+    pub haze: Vec3,
 }
