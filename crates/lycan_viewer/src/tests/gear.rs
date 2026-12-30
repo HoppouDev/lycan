@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_recording::gear::Gear;
+use lycan_recording::gear::{Fish, Gear};
 use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{METERS, PlayerId, UnixTime};
 use lycan_render::{Cast, Costumes, Land};
@@ -84,6 +84,31 @@ fn a_bobber_is_on_the_rod_or_where_it_was_cast() {
         let colors = colors_at(&mut stage, places);
         assert_eq!(colors.map(is_red), [!is_out, is_out], "{colors:?}");
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_long_fish_is_larger() {
+    let counts = [10.0, 30.0].map(|length| {
+        let kind = "fish_22".into();
+        let mut stage = open(vec![Gear::Catch(Some(Fish { kind, length }))], true);
+        put_camera(stage.world(), Transform::from_xyz(0.0, 2.0, 12.0));
+        count(&take_last_picture(&mut stage), |color| {
+            color.red.min(color.green) > color.blue + 0.3
+        })
+    });
+    let ratio = counts[1] as f32 / counts[0] as f32;
+    // It is wider and higher, and a bit nearer.
+    let expected = (1.25_f32 / 0.75).powi(2);
+    assert!((ratio / expected - 1.0).abs() < 0.15, "{counts:?} pixels");
+}
+
+/// Counts the pixels of a picture whose color is like this.
+fn count(picture: &Image, is_wanted: impl Fn(Srgba) -> bool) -> usize {
+    let size = picture.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let wanted = pixels.filter(|pixel| is_wanted(color_at(picture, *pixel)));
+    wanted.count()
 }
 
 #[test]

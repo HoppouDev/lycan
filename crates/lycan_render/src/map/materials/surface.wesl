@@ -1,6 +1,6 @@
 //! Draws everything on the map but its ground and its water, with ports of the shaders of the game.
 //!
-//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR`, `BANK` and `SKIN`, or none.
+//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR`, `BANK`, `SKIN`, `FISH` and `UNLIT`, or none.
 
 @if(BINDLESS)
 import bevy_render::bindless::{
@@ -9,7 +9,7 @@ import bevy_render::bindless::{
 import bevy_pbr::render::{
     mesh_bindings::mesh,
     mesh_functions::{
-        get_world_from_local, mesh_normal_local_to_world, mesh_position_local_to_world,
+        get_tag, get_world_from_local, mesh_normal_local_to_world, mesh_position_local_to_world,
         mesh_tangent_local_to_world,
     },
     view_transformations::{depth_ndc_to_view_z, position_world_to_clip},
@@ -206,6 +206,27 @@ fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
     return -(look.direction + turn) * look.wind.z * strength * (1.0 - uv.y);
 }
 
+/// Returns where the skin of a fish is that flops (`BendAroundOrigin` of `toon_lit_fish.shader`).
+///
+/// The number of a copy says in 2 bits who holds it, and from bit 16 on when it began.
+@if(FISH)
+fn flopped(corner: vec3<f32>, tag: u32) -> vec3<f32> {
+    // These are for a fish that was caught, or is shown with one or both hands.
+    let middles = array<f32, 3>(0.35, 0.15, 0.5);
+    let heads = array<f32, 3>(0.6, 0.1, 0.1);
+    let way = min((tag >> 8u) & 3u, 2u);
+    let middle = vec3<f32>(look.wind.x, look.wind.z * middles[way], look.wind.y);
+    let along = middle.y - corner.y;
+    let across = dot(corner - middle, look.second);
+    let is_head = along >= 0.0;
+    let start = f32(tag >> 16u) / 65536.0 * 6.2831853;
+    let wave = sin(now() * 9.0 + select(0.0, 1.24, is_head) + start);
+    let turn = along * select(1.0, heads[way], is_head) * wave * look.wind.w;
+    let bent = vec2<f32>(along * cos(turn) - across * sin(turn), along * sin(turn) + across * cos(turn));
+    let moved = corner + look.second * (bent.y - across);
+    return vec3<f32>(moved.x, middle.y - bent.x, moved.z);
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     choose(packed.instance_index);
@@ -216,7 +237,10 @@ fn vertex(packed: Vertex) -> VertexOutput {
     @else
     let world = get_world_from_local(packed.instance_index);
     var out: VertexOutput;
-    out.world_position = mesh_position_local_to_world(world, vec4<f32>(corner.position, 1.0));
+    var place = corner.position;
+    @if(FISH)
+    place = flopped(place, get_tag(packed.instance_index));
+    out.world_position = mesh_position_local_to_world(world, vec4<f32>(place, 1.0));
     @if(SWAYS) {
         var delay = 0.0;
         @if(VERTEX_COLORS)
@@ -369,7 +393,7 @@ fn tanned(color: vec3<f32>, mask: vec3<f32>) -> vec3<f32> {
 }
 
 /// Returns skin in this light, which only has two shades (`ShadeToon` of `toon_lit_mouse.shader`).
-@if(SKIN && !PREPASS_PIPELINE)
+@if((SKIN || FISH) && !PREPASS_PIPELINE)
 fn toned(color: vec3<f32>, light: Light) -> vec3<f32> {
     let sun = min(lights.directional_lights[0].color.rgb, vec3<f32>(1.0));
     let shade = mix(sun, light.around, look.strands.y);
@@ -440,6 +464,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // The game does not light moss at all.
         return FragmentOutput(vec4<f32>(surface.color, 1.0));
     }
+    @if(UNLIT)
+    return FragmentOutput(vec4<f32>(surface.color, 1.0));
     @if(PLANT)
     surface.color = dyed(paint.rgb, in);
     @if(VARIED)
@@ -476,6 +502,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // Ears look like hair, so they keep the light of everything else.
         color = toned(surface.color, light);
     }
+    @if(FISH)
+    color = toned(surface.color, light) + surface.color * read(own.extra, in.uv).r * look.strands.x;
     @if(BLENDED)
     color = behind_haze(color, haze_before(in.position));
     return FragmentOutput(vec4<f32>(color, look.color.a));

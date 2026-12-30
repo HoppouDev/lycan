@@ -17,6 +17,17 @@ pub enum Gear {
     IsOut(bool),
     /// Is where the bobber is, in inches with z up, which only counts while it is away.
     Bobber(Vec3),
+    /// Is what they pulled out of the water, as long as they have it.
+    Catch(Option<Fish>),
+}
+
+/// Is a fish that somebody has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fish {
+    /// Is its kind, such as `fish_22`.
+    pub kind: Arc<str>,
+    /// Is its length in centimeters.
+    pub length: f32,
 }
 
 /// Is the first stage of fishing in which the bobber flies, while there was only aiming before.
@@ -26,6 +37,11 @@ impl Gear {
     /// Reads the value of a channel that refers to these texts, unless it is about something else.
     pub fn read(channel: Channel, value: [u32; 3], texts: &[Arc<str>]) -> Option<Self> {
         let text = |line: u32| texts.get(line as usize).cloned();
+        let fish = || {
+            let kind = text(value[0])?;
+            let length = value[1] as f32 / 100.0;
+            Some((!kind.is_empty()).then_some(Fish { kind, length }))
+        };
         match channel {
             Channel::RodSkin => Some(Gear::Rod(text(value[0])?)),
             Channel::BobberSkin => Some(Gear::BobberSkin(text(value[0])?)),
@@ -34,6 +50,7 @@ impl Gear {
                 let place = value.map(|number| number.cast_signed() as f32);
                 Some(Gear::Bobber(place.into()))
             }
+            Channel::Catch => Some(Gear::Catch(fish()?)),
             _ => None,
         }
     }
@@ -61,6 +78,15 @@ mod tests {
             let gear = read(Channel::Stage, [stage, 0, 0]);
             assert_eq!(gear, Some(Gear::IsOut(is_out)));
         }
+        let fish = Fish {
+            kind: "upgrades.rod_1".into(),
+            length: 2.71,
+        };
+        assert_eq!(
+            read(Channel::Catch, [1, 271, 1]),
+            Some(Gear::Catch(Some(fish)))
+        );
+        assert_eq!(read(Channel::Catch, [0; 3]), Some(Gear::Catch(None)));
         assert_eq!(read(Channel::Outfit, [1, 0, 0]), None);
     }
 }

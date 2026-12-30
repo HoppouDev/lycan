@@ -13,7 +13,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use lycan_map::{
-    Animations, Bone, Grip, Joint, Kind, Physique, Piece, Placed, Swing, Wardrobe, Weight,
+    Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Swing, Wardrobe, Weight,
 };
 use lycan_recording::METERS;
 
@@ -193,7 +193,14 @@ impl Cast {
         Some(&self.shared.as_ref()?.things)
     }
 
-    /// Returns where characters have their rods.
+    /// Returns how people hold a fish, by its name in recordings.
+    pub fn catch(&self, name: &str) -> Option<&Catch> {
+        let things = &self.shared.as_ref()?.wardrobe.things;
+        let thing = things.iter().find(|thing| thing.name == name);
+        thing?.catch.as_ref()
+    }
+
+    /// Returns where characters have their rods and fish.
     pub fn grip(&self) -> Option<Grip> {
         self.shared.as_ref()?.wardrobe.grip
     }

@@ -1,4 +1,4 @@
-//! Puts rods, bobbers and lines where people have them.
+//! Puts rods, bobbers, lines and fish where people have them.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
@@ -10,11 +10,11 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_map::{Grip, Placed};
 use lycan_recording::METERS;
-use lycan_render::{Cast, Line, Rig, Thing};
+use lycan_render::{Cast, Flops, Line, Rig, Thing};
 
 use super::act::Act;
 use super::swing::Bones;
-use super::{Figure, line};
+use super::{Figure, fish, line};
 use crate::playback::Playback;
 use crate::recording::{Kit, Opened};
 
@@ -30,14 +30,16 @@ const NEAR: f32 = 4.0;
 pub(crate) enum Role {
     Rod,
     Bobber,
+    Catch,
 }
 
 /// Is a thing that somebody has.
-struct Held {
-    role: Role,
-    name: Arc<str>,
+pub(super) struct Held {
+    pub(super) role: Role,
+    pub(super) name: Arc<str>,
+    pub(super) flops: Flops,
     /// Is where it is on the map, in inches with z up.
-    place: Affine3A,
+    pub(super) place: Affine3A,
 }
 
 /// Has everything that people had in the last frame.
@@ -102,13 +104,16 @@ pub(crate) fn hold(
                 }
             }
         }
-        for held in held(kit, now, hand, rest) {
+        let palm = affine(bones.on_map(rig.bones[grip.fish]));
+        let caught = fish::caught(kit, act, now, &cast, palm);
+        for held in held(kit, now, hand, rest).into_iter().chain(caught) {
             let place = seen_from(&stand, held.place);
             let name = &held.name;
             match old.remove(&(owner, held.role)) {
                 Some((entity, thing)) => {
                     if thing.0 != *name {
-                        commands.entity(entity).insert(Thing(Arc::clone(name)));
+                        let thing = Thing(Arc::clone(name));
+                        commands.entity(entity).insert((thing, held.flops));
                     }
                     if let Ok(mut old) = bones.places.get_mut(entity) {
                         *old = place;
@@ -116,7 +121,7 @@ pub(crate) fn hold(
                 }
                 None => {
                     let thing = Thing(Arc::clone(name));
-                    commands.spawn((thing, held.role, place, ChildOf(owner)));
+                    commands.spawn((thing, held.role, held.flops, place, ChildOf(owner)));
                 }
             }
         }
@@ -150,7 +155,12 @@ fn held(kit: &Kit, now: Duration, hand: Affine3A, rest: Affine3A) -> Vec<Held> {
     ];
     let held = things.into_iter().filter_map(|(role, kinds, place)| {
         let name = Arc::clone(kinds.near(now)?);
-        Some(Held { role, name, place })
+        Some(Held {
+            role,
+            name,
+            flops: Flops::default(),
+            place,
+        })
     });
     held.collect()
 }
@@ -189,8 +199,7 @@ fn is_in_hand(kit: &Kit, act: &Act, now: Duration) -> bool {
     let Some((since, is_wanted)) = kit.held.at(now) else {
         return false;
     };
-    let last = act.last(&["hold_item", "holster_item"], now);
-    match last.filter(|(ago, _)| *ago <= since) {
+    match act.last_within(&["hold_item", "holster_item"], now, since) {
         Some((_, event)) => &*event.name == "hold_item",
         None => *is_wanted == (since > PATIENCE),
     }

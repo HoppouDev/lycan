@@ -4,12 +4,13 @@ use glam::{Vec2, Vec3, Vec4Swizzles};
 
 use super::settings::Settings;
 use super::{
-    Bank, CUTOUT, Face, Fuzz, Kind, Material, Pictures, Shine, Skin, Varied, Water, fur, glass,
-    plant, standard,
+    Bank, CUTOUT, Face, Fish, Fuzz, Kind, Material, Pictures, Shine, Skin, Varied, Water, fur,
+    glass, plant, standard,
 };
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::mesh::Mesh;
+use crate::texture::PICTURE;
 
 /// Is how much water hides what is in it.
 const WATER: f32 = 0.6;
@@ -42,6 +43,9 @@ impl Paint {
         name: &str,
         face: Option<&Pictures<String>>,
     ) -> Result<Option<Paint>, Error> {
+        if name.ends_with(PICTURE) {
+            return Ok(Some(picture(name)));
+        }
         let settings = Settings::open(folders, name)?;
         let color = settings.color("BaseColor").unwrap_or(Vec3::ONE);
         let base = Material {
@@ -67,6 +71,19 @@ impl Paint {
             "toon_lit_mouse" => Material {
                 kind: Skin::read(&settings).map_or(Kind::Plain, Kind::Skin),
                 ..clamped(&settings, base)
+            },
+            "toon_lit_fish" => Material {
+                kind: Kind::Fish(Fish::read(&settings)),
+                brightest: None,
+                ..clamped(&settings, base)
+            },
+            "unlitsg" => Material {
+                kind: Kind::Unlit,
+                ..base
+            },
+            "slime" => Material {
+                texture: settings.texture("g_tAlbedo"),
+                ..base
             },
             "toon_face" => match face {
                 Some(pictures) => Material {
@@ -96,7 +113,12 @@ impl Paint {
         let kind = &self.material.kind;
         if matches!(
             kind,
-            Kind::Plain | Kind::Varied(_) | Kind::Skin(_) | Kind::Face(_)
+            Kind::Plain
+                | Kind::Varied(_)
+                | Kind::Skin(_)
+                | Kind::Face(_)
+                | Kind::Fish(_)
+                | Kind::Unlit
         ) {
             mesh.remove_colors();
         }
@@ -105,6 +127,22 @@ impl Paint {
             mesh.remove_tangents();
         }
         mesh.repeat_texture(self.repeat);
+    }
+}
+
+/// Returns the material of a picture that is no texture of the game.
+fn picture(name: &str) -> Paint {
+    Paint {
+        material: Material {
+            color: [1.0; 4],
+            texture: Some(name.to_owned()),
+            cutout: Some(CUTOUT),
+            is_two_sided: true,
+            casts_shadow: false,
+            kind: Kind::Unlit,
+            ..Material::default()
+        },
+        ..Paint::default()
     }
 }
 

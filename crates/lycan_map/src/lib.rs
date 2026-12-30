@@ -30,8 +30,8 @@ mod weather;
 
 pub use crate::animation::{Actor, Animations, Event, Placed, Pose, Value};
 pub use crate::character::{
-    Grip, Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Swim, Swing, Thing, Trigger, Walk,
-    Wardrobe, Weight, Worn,
+    Catch, Grip, Hold, Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Swim, Swing, Thing,
+    Trigger, Walk, Wardrobe, Weight, Worn,
 };
 pub use crate::cut::Area;
 pub use crate::error::Error;
@@ -40,8 +40,8 @@ pub use crate::ground::{Ground, Layer};
 pub use crate::light::Light;
 pub use crate::map::Map;
 pub use crate::material::{
-    Bank, BankLayer, Bumps, Face, Flow, Fur, Fuzz, Glass, Kind, Material, Pictures, Plant, Shine,
-    Skin, Tile, Varied, Water, Wind,
+    Bank, BankLayer, Bend, Bumps, Face, Fish, Flow, Fur, Fuzz, Glass, Kind, Material, Pictures,
+    Plant, Shine, Skin, Tile, Varied, Water, Wind,
 };
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::model::bones::{Bind, Bone};

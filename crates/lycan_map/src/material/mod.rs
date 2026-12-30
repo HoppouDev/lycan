@@ -2,6 +2,7 @@
 
 mod bank;
 mod face;
+mod fish;
 mod fur;
 mod fuzz;
 mod glass;
@@ -15,6 +16,7 @@ mod water;
 
 pub use self::bank::{Bank, BankLayer};
 pub use self::face::{Face, Pictures, Tile};
+pub use self::fish::{Bend, Fish};
 pub use self::fur::Fur;
 pub use self::fuzz::Fuzz;
 pub use self::glass::Glass;
@@ -108,6 +110,10 @@ pub enum Kind<T = usize> {
     Skin(Skin<T>),
     /// Is the face of a player.
     Face(Box<Face<T>>),
+    /// Is the skin of a fish.
+    Fish(Fish<T>),
+    /// Always looks the same, whatever light falls on it.
+    Unlit,
     /// Is water, for which the color of the material is only a simpler form.
     Water(Box<Water<T>>),
 }
@@ -194,6 +200,8 @@ impl<T> Kind<T> {
             Kind::Glass(glass) => Kind::Glass(*glass),
             Kind::Skin(skin) => Kind::Skin(skin.with(find)?),
             Kind::Face(face) => Kind::Face(Box::new(face.with(find)?)),
+            Kind::Fish(fish) => Kind::Fish(fish.with(find)),
+            Kind::Unlit => Kind::Unlit,
             Kind::Water(water) => Kind::Water(Box::new(water.with(find)?)),
         })
     }

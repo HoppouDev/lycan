@@ -1,5 +1,6 @@
 //! Reads characters, and everything that they can wear.
 
+mod fish;
 mod gear;
 mod outfit;
 mod physique;
@@ -9,6 +10,7 @@ mod swing;
 use rayon::prelude::*;
 use serde_json::Value;
 
+pub use self::fish::{Catch, Hold};
 pub use self::gear::{Grip, Thing};
 use self::outfit::{Dye, Element, pictures};
 pub use self::outfit::{Outfit, Worn};
@@ -249,8 +251,10 @@ impl Wardrobe {
         let pieces: Vec<Piece> = items
             .map(|item| item.piece(folders, &mut names, &mut problems))
             .collect();
-        let things = gear::read_all(folders, &mut problems).into_iter();
+        let mut things = gear::read_all(folders, &mut problems);
+        things.extend(fish::read_all(folders, &mut problems));
         let things = things
+            .into_iter()
             .map(|item| item.thing(folders, &mut names, &mut problems))
             .collect();
         let grip = Grip::read(folders, &pieces[0].bones, &attachments);
@@ -742,6 +746,8 @@ mod tests {
         let mut things = wardrobe.things.iter();
         assert!(things.all(|thing| !thing.parts.is_empty()));
         let names: Vec<_> = wardrobe.things.iter().map(|thing| &*thing.name).collect();
+        let fish = wardrobe.things.iter().filter(|thing| thing.catch.is_some());
+        assert_eq!(fish.count(), 67);
         for kind in 1..=5 {
             for name in ["rod", "bobber"] {
                 let name = format!("upgrades.{name}_{kind}");

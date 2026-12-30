@@ -1,6 +1,7 @@
 //! Shows people as characters, or as capsules while there are none.
 
 pub(crate) mod act;
+mod fish;
 pub(crate) mod gear;
 mod line;
 pub(crate) mod swing;

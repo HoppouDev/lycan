@@ -142,6 +142,16 @@ impl Act {
         Some((now.checked_sub(*at)?, event))
     }
 
+    /// Returns the last event with one of these names, unless it was longer ago than something else.
+    pub(super) fn last_within(
+        &self,
+        names: &[&str],
+        now: Duration,
+        since: Duration,
+    ) -> Option<(Duration, &Event)> {
+        self.last(names, now).filter(|(ago, _)| *ago <= since)
+    }
+
     /// Goes on up to a time since 1970, while nothing new is known.
     fn play(&mut self, to: Duration, player: PlayerId, script: Script) {
         let mut at = self.at.unwrap_or(to);

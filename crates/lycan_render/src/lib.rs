@@ -38,7 +38,7 @@ pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
 pub use self::map::line::Line;
 pub use self::map::ready::Ready;
-pub use self::map::things::Thing;
+pub use self::map::things::{Flops, Thing, Way};
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};
 pub use self::rest::{HIGH, Halved, Rest, STILL, shake};
 pub use self::voxels::textures::Textures;

@@ -6,12 +6,16 @@ use std::sync::Arc;
 use bevy::camera::primitives::Aabb;
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 use lycan_map::Wardrobe;
 
 use super::MAP_LAYER;
 use super::characters::{Cast, Moving, cover};
 use super::land::{Coat, Stock};
+
+/// Is how many times more space a fish needs while it flops.
+const ROOM: f32 = 1.5;
 
 /// Is something that characters can hold, with its name in recordings.
 ///
@@ -20,6 +24,34 @@ use super::land::{Coat, Stock};
 #[derive(Clone, Component, Debug, Eq, PartialEq)]
 #[require(Transform, Visibility, Moving)]
 pub struct Thing(pub Arc<str>);
+
+/// Lets a fish flop.
+#[derive(Clone, Component, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Flops {
+    /// Says how it is held.
+    pub way: Way,
+    /// Is another number for each fish, so that they don't all move together.
+    pub start: u16,
+}
+
+/// Says how somebody holds a fish.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Way {
+    /// Was caught.
+    #[default]
+    Caught,
+    /// Is shown off with one hand.
+    Small,
+    /// Is shown off with both hands.
+    Large,
+}
+
+impl Flops {
+    /// Returns the number for the shader.
+    fn tag(self) -> MeshTag {
+        MeshTag::new((self.way as u32) << 8 | u32::from(self.start) << 16)
+    }
+}
 
 /// Has the parts of everything that characters can hold, by its name.
 pub(super) type Things = HashMap<Arc<str>, Vec<Part>>;
@@ -43,7 +75,14 @@ pub(super) fn prepare(
     let things = wardrobe.things.iter().zip(meshes);
     let things = things.map(|(thing, meshes)| {
         let parts = wardrobe.coats(thing).zip(meshes);
-        let parts = parts.map(|(material, (mesh, space))| Part {
+        let parts = parts.map(|(material, (mesh, mut space))| {
+            if thing.catch.is_some() {
+                // It bends out of its own space.
+                space.half_extents *= ROOM;
+            }
+            (material, mesh, space)
+        });
+        let parts = parts.map(|(material, mesh, space)| Part {
             mesh: stock.meshes.add(mesh),
             space,
             coat: stock.coat(material, images),
@@ -59,10 +98,10 @@ pub(super) fn show(
     mut commands: Commands,
     cast: Res<Cast>,
     mut seen: Local<u32>,
-    things: Query<(Entity, Ref<Thing>)>,
+    things: Query<(Entity, Ref<Thing>, Option<&Flops>)>,
 ) {
     let is_new = std::mem::replace(&mut *seen, cast.version()) != cast.version();
-    for (entity, thing) in &things {
+    for (entity, thing, flops) in &things {
         if !is_new && !thing.is_changed() {
             continue;
         }
@@ -75,6 +114,7 @@ pub(super) fn show(
                     Mesh3d(part.mesh.clone()),
                     part.space,
                     RenderLayers::layer(MAP_LAYER),
+                    flops.copied().unwrap_or_default().tag(),
                 ));
                 cover(&mut child, part.coat.clone());
                 if !part.casts_shadow {

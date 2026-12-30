@@ -64,6 +64,14 @@ impl Names {
         self.paints.get(name)?.as_ref()
     }
 
+    /// Adds a copy of a material, and returns its number with the copy.
+    pub(crate) fn copy(&mut self, number: usize) -> (usize, &mut Material) {
+        let copy = self.materials[number].clone();
+        self.materials.push(copy);
+        let last = self.materials.len() - 1;
+        (last, &mut self.materials[last])
+    }
+
     /// Returns all materials, and the names of all textures with what their pixels stand for.
     pub(crate) fn into_parts(self) -> (Vec<Material>, Vec<(String, Content)>) {
         (self.materials, self.textures)

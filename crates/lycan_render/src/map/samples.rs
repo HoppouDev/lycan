@@ -3,8 +3,8 @@
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_map::{
-    Air, Animations, Bind, Body, Bone, Clouds, Collider, Corners, Drive, Grip, Joint, Light, Limb,
-    Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing, Wardrobe, Weather,
+    Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Drive, Grip, Hold, Joint,
+    Light, Limb, Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing, Wardrobe, Weather,
 };
 use lycan_recording::METERS;
 
@@ -541,6 +541,7 @@ impl Costumes {
     /// The outfit `top=sleeve` has a blue sleeve between both, on a bone of its own.
     /// Its `upgrades.rod_1` is green and 1 m above the hand that holds it, or 3 m to the west of that on the back.
     /// Its `upgrades.bobber_1` is red and 1 m above the rod while nobody fishes.
+    /// Its `fish_22` is yellow with a length of 10 to 30 cm, and 1 m to the south of the hand.
     pub fn sample() -> Self {
         let body = vec![
             bone("root", None, Vec3::ZERO),
@@ -590,6 +591,7 @@ impl Costumes {
         wardrobe.add(rod, vec![colored([0.0, 1.0, 0.0])]);
         wardrobe.grip = Some(Grip {
             hand: 2,
+            fish: 2,
             back: 0,
             stowed: Affine3A::from_translation(Vec3::X * -4.0 / METERS),
             bobber: Affine3A::from_translation(Vec3::Z * 2.0 / METERS),
@@ -600,6 +602,21 @@ impl Costumes {
             vec![lycan_map::Mesh::new(corners, indices)],
         );
         wardrobe.add(bobber, vec![colored([1.0, 0.0, 0.0])]);
+        let (corners, indices) = block(Vec3::ZERO);
+        let mut fish = Thing::new("fish_22", vec![lycan_map::Mesh::new(corners, indices)]);
+        let hold = Hold {
+            outside: Affine3A::from_translation(Vec3::NEG_Y / METERS),
+            inside: Affine3A::IDENTITY,
+        };
+        fish.catch = Some(Catch {
+            range: [10.0, 30.0],
+            length: 0.5 / METERS,
+            is_large: false,
+            caught: hold,
+            small: hold,
+            large: hold,
+        });
+        wardrobe.add(fish, vec![colored([1.0, 1.0, 0.0])]);
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),
             joints: vec![Joint {

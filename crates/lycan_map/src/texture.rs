@@ -185,6 +185,9 @@ impl Pixels {
     }
 }
 
+/// Is the ending of pictures that the game keeps as they are.
+pub(crate) const PICTURE: &str = ".png";
+
 /// Is a texture.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
@@ -237,6 +240,20 @@ impl Texture {
         Texture::new(pixels, data)
     }
 
+    /// Reads a PNG file.
+    fn picture(file: &[u8], most: u32) -> Result<Self, Error> {
+        let reader = png::Decoder::new(Cursor::new(file)).read_info();
+        let size = reader.map_err(|_| Error::Unknown("picture"))?.info().size();
+        let pixels = Pixels {
+            content: Content::Colors,
+            layout: Layout::Flat,
+            size: size.into(),
+            format: Format::Rgba8,
+            levels: 1,
+        };
+        Texture::new(pixels, unpack_png(file, size.into(), most)?)
+    }
+
     /// Returns what its pixels are like.
     #[must_use]
     pub fn pixels(&self) -> &Pixels {
@@ -259,7 +276,10 @@ pub(crate) fn read_all(
 ) -> (Vec<Texture>, Vec<Option<usize>>) {
     let read: Vec<_> = names
         .par_iter()
-        .map(|(name, content)| Texture::read(&folders.open(name, "texture")?, *content, most))
+        .map(|(name, content)| match name.ends_with(PICTURE) {
+            true => Texture::picture(&folders.picture(name)?, most),
+            false => Texture::read(&folders.open(name, "texture")?, *content, most),
+        })
         .collect();
     let mut textures = Vec::with_capacity(names.len());
     let numbers = names.iter().zip(read).map(|((name, _), texture)| {

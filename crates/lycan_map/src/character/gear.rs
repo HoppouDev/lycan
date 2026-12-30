@@ -3,11 +3,13 @@
 use glam::Affine3A;
 use rayon::prelude::*;
 
+use super::fish::Catch;
 use super::keep;
 use super::prefab::Prefab;
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{path, transform};
+use crate::material::{Bend, Kind};
 use crate::mesh::Mesh;
 use crate::model::bones::{self, Bone};
 use crate::model::{self, Part};
@@ -23,6 +25,8 @@ const HELD: &str = "Sandbox.Gameplay.Equipment.EquippableInstance";
 const FISHING: &str = "Sandbox.Gameplay.Fishing.EquippableLogicFishingRod";
 /// Is the bone of bodies and rods at which hands hold them.
 const HAND: &str = "hand_R";
+/// Is the bone of bodies at which they hold fish.
+const FISH: &str = "fish_parent";
 /// Is the place on the body for everything that is not in a hand.
 const BACK: &str = "holster_back";
 
@@ -35,6 +39,8 @@ pub struct Thing {
     ///
     /// A rod is seen from the hand that holds it, and a bobber from its place.
     pub parts: Vec<Mesh>,
+    /// Says how large it is and how people hold it, if it is a fish.
+    pub catch: Option<Catch>,
     /// Are the numbers of the materials of its parts.
     pub(super) materials: Vec<usize>,
 }
@@ -46,16 +52,19 @@ impl Thing {
         Thing {
             name: name.to_owned(),
             parts,
+            catch: None,
             materials: Vec::new(),
         }
     }
 }
 
-/// Says where rods and their bobbers are.
+/// Says where rods, their bobbers and fish are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grip {
     /// Is the number of the bone of the body that holds them.
     pub hand: usize,
+    /// Is the number of the bone of the body that holds fish.
+    pub fish: usize,
     /// Is the number of the attachment on the back, where they are otherwise.
     pub back: usize,
     /// Is where the hand would be that holds a rod on the back, seen from there.
@@ -66,8 +75,10 @@ pub struct Grip {
 
 /// Is a thing whose materials only have names.
 pub(super) struct Item {
-    name: String,
-    parts: Vec<Part>,
+    pub(super) name: String,
+    pub(super) parts: Vec<Part>,
+    /// Says how a fish is held and how it bends.
+    pub(super) fish: Option<(Catch, Bend)>,
 }
 
 impl Item {
@@ -79,10 +90,19 @@ impl Item {
         problems: &mut Vec<String>,
     ) -> Thing {
         let mut thing = Thing::new(&self.name, Vec::new());
+        thing.catch = self.fish.map(|(catch, _)| catch);
         for mut part in self.parts {
             if let Some((material, paint)) = names.material(folders, &part.material, problems) {
                 paint.dress(&mut part.mesh);
-                thing.materials.push(*material);
+                let mut material = *material;
+                if let Some((_, bend)) = self.fish {
+                    let (number, own) = names.copy(material);
+                    material = number;
+                    if let Kind::Fish(fish) = &mut own.kind {
+                        fish.bend = bend;
+                    }
+                }
+                thing.materials.push(material);
                 thing.parts.push(part.mesh);
             }
         }
@@ -120,6 +140,7 @@ fn upgrade(folders: &Folders, name: &str) -> Result<Option<Item>, Error> {
     Ok(Some(Item {
         name: name.to_owned(),
         parts,
+        fish: None,
     }))
 }
 
@@ -190,6 +211,7 @@ impl Grip {
         };
         Ok(Grip {
             hand: find(body, HAND)?,
+            fish: find(body, FISH)?,
             back: find(attachments, BACK)?,
             stowed: origin.place.inverse() * hand(&bones::skeleton(&model)?)?,
             // It is below the hand in the prefab as well.

@@ -91,6 +91,13 @@ impl Folders {
         Resource::open(&self.path(name).ok_or(Error::Missing(kind))?)
     }
 
+    /// Reads a picture, which the game does not compile.
+    pub(crate) fn picture(&self, name: &str) -> Result<Vec<u8>, Error> {
+        let mut paths = self.folders.iter().map(|folder| folder.join(name));
+        let path = paths.find(|path| path.is_file());
+        Ok(fs::read(path.ok_or(Error::Missing("picture"))?)?)
+    }
+
     /// Returns folders that only consist of this one.
     #[cfg(test)]
     pub(crate) fn only(folder: PathBuf) -> Self {

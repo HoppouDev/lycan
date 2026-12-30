@@ -81,12 +81,14 @@ struct Look {
     /// Is the same for the sun that the surface reflects.
     shine_shade: f32,
     brightest: f32,
-    /// Is the color at the bottom of a plant, or at the edge of fur.
+    /// Is the color at the bottom of a plant, or at the edge of fur, or the direction to which a fish bends.
     second: Vec3,
     second_power: f32,
     wind_color: Vec3,
     texture_weight: f32,
     /// Are the speed, the size, the strength and the delay of the wind, or the repeats and the randomness of flowers.
+    ///
+    /// For fish, they are the middle from side to side and in height, the length, and how much they bend.
     wind: Vec4,
     /// Are the speed, the size and the strength of small movements.
     flutter: Vec4,
@@ -98,6 +100,7 @@ struct Look {
     ///
     /// For fur, they are the repeats, the darkness, the shortest hair and whether colors are not linear.
     /// For skin, they are the weight of its colors, how much light from all sides colors the shade, and which covers it has.
+    /// For fish, they are how much they shine on their own, and the same light.
     strands: Vec4,
     /// Are the shortest strand and how many end early, or how wide the edge of fur is.
     ends: Vec2,
@@ -203,6 +206,19 @@ impl Surface {
                 [self.colors_1, self.colors_2] = skin.covers.map(|cover| texture(cover?));
                 Some("SKIN")
             }
+            Kind::Fish(fish) => {
+                let bend = fish.bend;
+                let [x, z] = bend.middle;
+                look.wind = vec4(x, z, bend.length, bend.strength);
+                look.second = bend.toward.into();
+                look.strands = vec4(0.0, fish.ambience, 0.0, 0.0);
+                if let Some(glow) = fish.glow {
+                    look.strands.x = fish.glow_strength;
+                    self.extra = texture(glow);
+                }
+                Some("FISH")
+            }
+            Kind::Unlit => Some("UNLIT"),
             Kind::Plant(plant) => {
                 self.specialize_for_plant(plant, texture);
                 Some("PLANT")
