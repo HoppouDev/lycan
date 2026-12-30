@@ -81,6 +81,8 @@ pub enum EffectKind {
     },
     /// Are drops that fly away from someone who shakes them off.
     Shake,
+    /// Are the drops of dew that burst.
+    Burst,
     /// Are rings around a bobber, for as long as it waits.
     Waiting,
     /// Are rings and splashes around a bobber while a fish bites.
@@ -258,6 +260,7 @@ impl Effect {
             }
             EffectKind::Dust { ahead } => self.dust(ahead, &mut chances).into_iter().collect(),
             EffectKind::Shake => self.shaken(&mut chances),
+            EffectKind::Burst => self.burst(&mut chances),
             EffectKind::Waiting => {
                 let again = self.again(1.0, 1);
                 again
@@ -403,6 +406,28 @@ impl Effect {
         })
     }
 
+    /// Returns the drops of `dewburst.prefab`, which fall through the ground instead of bouncing.
+    fn burst(&self, chances: &mut Chances) -> Vec<Particle> {
+        let all = (0..10).filter_map(|_| {
+            let away = chances.in_ball();
+            let life = chances.between(1.0, 2.0);
+            let size = chances.between(5.0, 8.0) * 1.213;
+            let start = away * 402.39 + Vec3::Z * 9.0;
+            let fallen = Vec3::NEG_Z * 1000.0 * self.age;
+            (self.age < life).then(|| Particle {
+                sprite: Some(Sprite::Drop),
+                place: Vec3::from(self.place.translation)
+                    + away * 20.0
+                    + (start + fallen / 2.0) * self.age,
+                size: Vec2::splat(size),
+                pose: Pose::Along(start + fallen),
+                color: SPLASHING,
+                part: WHOLE,
+            })
+        });
+        all.collect()
+    }
+
     /// Returns the drops of `shake_burst.prefab`, which goes 4 times faster than others.
     fn shaken(&self, chances: &mut Chances) -> Vec<Particle> {
         let time = self.age * 4.0;
@@ -425,7 +450,7 @@ impl Effect {
                     + fallen * time / 6.0,
                 size: Vec2::splat(size),
                 pose: Pose::Along(start + fallen / 2.0),
-                color: vec4(0.795, 0.905, 1.0, 0.74),
+                color: SPLASHING,
                 part: WHOLE,
             })
         });
@@ -461,6 +486,8 @@ impl Effect {
     }
 }
 
+/// Is the color of drops that fly away from someone.
+const SPLASHING: Vec4 = vec4(0.795, 0.905, 1.0, 0.74);
 /// Is all of a picture.
 const WHOLE: (Vec2, f32) = (Vec2::ZERO, 1.0);
 
@@ -707,6 +734,7 @@ mod tests {
             EffectKind::Splash,
             EffectKind::Ripple,
             EffectKind::Shake,
+            EffectKind::Burst,
             EffectKind::Dust { ahead: Vec3::X },
             EffectKind::Leap { is_large: true },
         ] {

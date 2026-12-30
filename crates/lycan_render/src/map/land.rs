@@ -9,7 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
-use lycan_map::{Kind, Light, Material, Placement, Weather};
+use lycan_map::{Dewdrop, Kind, Light, Material, Weather};
 use lycan_recording::METERS;
 
 use super::dew::Drop;
@@ -358,12 +358,13 @@ fn spawn_ground(
 /// Spawns drops of dew below `root`, which grow later.
 fn spawn_dew(
     commands: &mut Commands,
-    drops: &[Placement],
+    drops: &[Dewdrop],
     models: &[Model],
     coats: &[Coat],
     root: Entity,
 ) {
-    for (number, drop) in drops.iter().enumerate() {
+    for (number, dewdrop) in drops.iter().enumerate() {
+        let drop = dewdrop.placement;
         let model = &models[drop.shape];
         // The game has no other dew, and shadows are kept while drops change their size.
         let Coat::Glass(glass) = &coats[model.material] else {
@@ -374,7 +375,7 @@ fn spawn_dew(
             glass.clone(),
             model.space,
             Transform::from_translation(drop.place).with_rotation(drop.turn),
-            Drop::new(number, drop.scale),
+            Drop::new(number, dewdrop),
             Visibility::Hidden,
             NotShadowCaster,
             NoCpuCulling,

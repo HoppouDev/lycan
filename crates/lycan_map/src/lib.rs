@@ -49,4 +49,4 @@ pub use crate::model::physics::{Body, Collider, Drive, Joint, Limb, Ragdoll, Sol
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};
-pub use crate::weather::{Air, Change, Clouds, DEW_GROUPS, Distance, Mist, Rain, Weather};
+pub use crate::weather::{Air, Change, Clouds, DEW_GROUPS, Dewdrop, Distance, Mist, Rain, Weather};

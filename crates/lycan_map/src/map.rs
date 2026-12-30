@@ -19,7 +19,7 @@ use crate::probe::Probe;
 use crate::scene::{Object, Scene};
 use crate::shape::{Placement, Shape};
 use crate::texture::{self, Content, Layout, Texture};
-use crate::weather::Weather;
+use crate::weather::{DEW_GROUPS, Dewdrop, Weather};
 
 /// Is how many inches are left over the highest ground, which is enough for a person with a name.
 const HEADROOM: f32 = 140.0;
@@ -163,16 +163,26 @@ impl Map {
         };
         for part in parts {
             let shape = self.shapes.len();
-            weather.dew.extend(part.places.iter().map(|place| {
-                let (scale, turn, place) = place.to_scale_rotation_translation();
-                Placement {
-                    shape,
-                    place,
-                    turn,
-                    scale,
-                    is_outside: false,
-                }
-            }));
+            let corners = &part.mesh.corners().positions;
+            let corners = || corners.iter().copied();
+            let low = corners().fold(Vec3::INFINITY, Vec3::min);
+            let high = corners().fold(Vec3::NEG_INFINITY, Vec3::max);
+            for whole in &part.places {
+                let (scale, turn, place) = whole.to_scale_rotation_translation();
+                weather.dew.push(Dewdrop {
+                    placement: Placement {
+                        shape,
+                        place,
+                        turn,
+                        scale,
+                        is_outside: false,
+                    },
+                    // Neighbors have numbers that are close, but should not grow together.
+                    group: weather.dew.len() * 7 % DEW_GROUPS,
+                    middle: whole.transform_point3(low.midpoint(high)),
+                    reach: (high.x - low.x) / 2.0 * scale.x + TOUCH,
+                });
+            }
             self.shapes.push(Shape {
                 mesh: part.mesh,
                 material: part.material,
@@ -239,6 +249,9 @@ fn area(bounds: Option<[Vec3; 2]>, ground: Option<&Ground>) -> Area {
     }
     area
 }
+
+/// Is how far from a drop of dew one touches it, in inches.
+const TOUCH: f32 = 10.0;
 
 /// Is a part of a model with all places where it stands.
 struct Part {

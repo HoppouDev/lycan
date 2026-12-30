@@ -49,7 +49,20 @@ pub struct Weather<T = usize> {
     /// Is the rain, if the map can have any.
     pub rain: Option<Rain<T>>,
     /// Are drops that grow on the map after rain, with their full size.
-    pub dew: Vec<Placement>,
+    pub dew: Vec<Dewdrop>,
+}
+
+/// Is a drop of dew.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dewdrop {
+    /// Is where it is, with its full size.
+    pub placement: Placement,
+    /// Is which of the groups it belongs to, whose drops all have the same size.
+    pub group: usize,
+    /// Is its middle in inches.
+    pub middle: Vec3,
+    /// Is how close feet or a head have to be to its middle to touch it, in inches.
+    pub reach: f32,
 }
 
 /// Is a weather with its name.

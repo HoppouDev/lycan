@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use lycan_recording::METERS;
 use lycan_render::{Cast, Effect, EffectKind, Effects, Flops, Thing};
 
+use super::dew::Dew;
 use super::gear::Glitter;
 use super::wake::Wake;
 use crate::playback::Playback;
@@ -18,6 +19,7 @@ pub(crate) fn stir(
     opened: Option<Res<Opened>>,
     cast: Res<Cast>,
     wakes: Query<&Wake>,
+    dew: Res<Dew>,
     shiny: Query<(&Glitter, &Thing, &Flops, &GlobalTransform)>,
     mut effects: ResMut<Effects>,
 ) {
@@ -35,7 +37,12 @@ pub(crate) fn stir(
     let now = opened.map(|opened| opened.begin.since_epoch() + playback.moment);
     let stirred = now.into_iter();
     let stirred = stirred.flat_map(|now| wakes.iter().flat_map(move |wake| wake.effects(now)));
-    let found = Effects(sparkles.chain(stirred).collect());
+    let found = Effects(
+        sparkles
+            .chain(stirred)
+            .chain(dew.bursts.iter().copied())
+            .collect(),
+    );
     effects.set_if_neq(found);
 }
 

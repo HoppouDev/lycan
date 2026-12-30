@@ -13,7 +13,7 @@ use lycan_recording::{METERS, PlayerId};
 use lycan_render::{Cast, Effect, EffectKind, Land};
 
 use super::act::{Act, BEFORE, time};
-use super::{Figure, HEIGHT};
+use super::{Figure, HEAD};
 use crate::playback::guess::{DEEP, SHALLOW};
 use crate::playback::{Playback, Someone, someone};
 use crate::recording::{Kit, Motions, Opened};
@@ -132,7 +132,7 @@ impl Wake {
                     }
                     "fx" if *event.text == *"shake_water" => {
                         if let Some(place) = self.place(at, player, scene) {
-                            let head = place + Vec3::Z * HEIGHT / METERS * 0.8;
+                            let head = place + Vec3::Z * HEAD / METERS;
                             self.stirred.push_back((at, EffectKind::Shake, head));
                         }
                     }
@@ -296,7 +296,7 @@ fn lasting(kit: &Kit, now: Duration) -> Option<(Duration, EffectKind, Vec3)> {
 }
 
 /// Turns a place or a way into inches with z up.
-fn on_map(place: Vec3) -> Vec3 {
+pub(super) fn on_map(place: Vec3) -> Vec3 {
     vec3(place.x, -place.z, place.y) / METERS
 }
 

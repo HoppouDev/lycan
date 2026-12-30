@@ -4,7 +4,7 @@
 
 pub(crate) mod camera;
 pub(crate) mod characters;
-mod dew;
+pub(crate) mod dew;
 pub(crate) mod haze;
 mod heights;
 pub(crate) mod land;
@@ -26,6 +26,7 @@ use bevy::prelude::*;
 use lycan_map::Change;
 
 use self::characters::Cast;
+use self::dew::Touched;
 use self::land::Land;
 use self::materials::face::Face;
 use self::materials::glass::Glass;
@@ -90,6 +91,7 @@ impl Plugin for MapPlugin {
         .init_resource::<Land>()
         .init_resource::<Cast>()
         .init_resource::<Effects>()
+        .init_resource::<Touched>()
         .init_resource::<Casters>()
         .init_resource::<Scenery>()
         .init_resource::<CurrentWeather>()

@@ -3,8 +3,9 @@
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_map::{
-    Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Drive, Grip, Hold, Joint,
-    Light, Limb, Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing, Wardrobe, Weather,
+    Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Dewdrop, Drive, Grip,
+    Hold, Joint, Light, Limb, Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing,
+    Wardrobe, Weather,
 };
 use lycan_recording::METERS;
 
@@ -298,12 +299,18 @@ impl Land {
             if let Some(weather) = &mut ready.weather {
                 weather.mist = Some([Vec3::splat(-1e6), Vec3::splat(1e6)]);
                 weather.blur = Some([0.0; 2]);
-                weather.dew.push(Placement {
-                    shape: ready.shapes.len(),
-                    place: vec3(0.0, 0.0, 3.0) / METERS,
-                    turn: Quat::IDENTITY,
-                    scale: Vec3::splat(1.0 / METERS),
-                    is_outside: false,
+                let place = vec3(0.0, 0.0, 3.0) / METERS;
+                weather.dew.push(Dewdrop {
+                    placement: Placement {
+                        shape: ready.shapes.len(),
+                        place,
+                        turn: Quat::IDENTITY,
+                        scale: Vec3::splat(1.0 / METERS),
+                        is_outside: false,
+                    },
+                    group: 0,
+                    middle: place,
+                    reach: 1.0 / METERS,
                 });
                 ready.shapes.push(ball(ready.materials.len()));
                 ready.materials.push(lycan_map::Material {

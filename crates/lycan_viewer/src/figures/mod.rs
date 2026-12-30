@@ -1,6 +1,7 @@
 //! Shows people as characters, or as capsules while there are none.
 
 pub(crate) mod act;
+pub(crate) mod dew;
 pub(crate) mod effects;
 mod fish;
 pub(crate) mod gear;
@@ -29,6 +30,8 @@ use crate::view::VIEW_LAYER;
 
 /// Is how high a player is who stands, in meters.
 pub(crate) const HEIGHT: f32 = 72.0 * METERS;
+/// Is how high the middle of a head is, in meters.
+const HEAD: f32 = HEIGHT * 0.8;
 /// Is thinner than a player in the game, so that a crowd stays apart.
 pub(crate) const RADIUS: f32 = 0.3;
 
