@@ -13,8 +13,10 @@ pub enum Gear {
     Rod(Arc<str>),
     /// Is the kind of their bobber, such as `upgrades.bobber_1`.
     BobberSkin(Arc<str>),
-    /// Says whether their bobber is away from the rod.
-    IsOut(bool),
+    /// Is how far they are with fishing.
+    Phase(Phase),
+    /// Says whether a fish bites that nobody pulls at yet.
+    Bites(bool),
     /// Is where the bobber is, in inches with z up, which only counts while it is away.
     Bobber(Vec3),
     /// Is what they pulled out of the water, as long as they have it.
@@ -34,8 +36,18 @@ pub struct Fish {
     pub is_shiny: bool,
 }
 
-/// Is the first stage of fishing in which the bobber flies, while there was only aiming before.
-const CASTING: u32 = 2;
+/// Is how far somebody is with fishing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Phase {
+    /// Has the bobber at the rod, also while they aim.
+    Idle,
+    /// Lets the bobber fly.
+    Casting,
+    /// Has the bobber in the water without a fish.
+    Waiting,
+    /// Has a fish on the hook.
+    Playing,
+}
 
 impl Gear {
     /// Reads the value of a channel that refers to these texts, unless it is about something else.
@@ -53,7 +65,13 @@ impl Gear {
         match channel {
             Channel::RodSkin => Some(Gear::Rod(text(value[0])?)),
             Channel::BobberSkin => Some(Gear::BobberSkin(text(value[0])?)),
-            Channel::Stage => Some(Gear::IsOut(value[0] >= CASTING)),
+            Channel::Stage => Some(Gear::Phase(match value[0] {
+                0 | 1 => Phase::Idle,
+                2 => Phase::Casting,
+                3 => Phase::Waiting,
+                _ => Phase::Playing,
+            })),
+            Channel::Bite => Some(Gear::Bites(value[0] == 1)),
             Channel::Bobber => {
                 let place = value.map(|number| number.cast_signed() as f32);
                 Some(Gear::Bobber(place.into()))
@@ -83,9 +101,14 @@ mod tests {
         let below = [7, 5_u32.wrapping_neg(), 0];
         let place = Gear::Bobber(Vec3::new(7.0, -5.0, 0.0));
         assert_eq!(read(Channel::Bobber, below), Some(place));
-        for (stage, is_out) in [(0, false), (1, false), (2, true), (4, true)] {
+        for (stage, known) in [
+            (0, Phase::Idle),
+            (1, Phase::Idle),
+            (2, Phase::Casting),
+            (4, Phase::Playing),
+        ] {
             let gear = read(Channel::Stage, [stage, 0, 0]);
-            assert_eq!(gear, Some(Gear::IsOut(is_out)));
+            assert_eq!(gear, Some(Gear::Phase(known)));
         }
         let fish = Fish {
             kind: "upgrades.rod_1".into(),

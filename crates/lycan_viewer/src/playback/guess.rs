@@ -16,9 +16,9 @@ const DOWNHILL_FALL: f32 = 6.0;
 /// Is how far someone comes down in this time who is still in the air, unless they go forward faster.
 const DOWN: f32 = 15.0;
 /// Is how deep one has to be below the water to start swimming, in inches.
-const DEEP: f32 = 30.0;
+pub(crate) const DEEP: f32 = 30.0;
 /// Is above which depth one stops swimming again.
-const SHALLOW: f32 = 20.0;
+pub(crate) const SHALLOW: f32 = 20.0;
 /// Is the speed at which someone swims with all their strength, in inches per second.
 const SWIMMING: f32 = 100.0;
 

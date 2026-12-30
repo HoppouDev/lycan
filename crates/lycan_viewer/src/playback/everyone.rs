@@ -30,12 +30,17 @@ pub(crate) fn everyone(opened: &Opened, moment: Duration) -> Vec<Someone> {
     })
 }
 
-/// Returns where a player is at a moment, if they are on the shown map.
-pub(crate) fn place(opened: &Opened, moment: Duration, player: PlayerId) -> Option<Vec3> {
+/// Returns a player at a moment without their tilt, if they are on the shown map.
+pub(crate) fn someone(opened: &Opened, moment: Duration, player: PlayerId) -> Option<Someone> {
     let find = |found: PlayerId, entries: [&Entry; 2], share: f32| {
-        (found == player).then(|| between(player, entries, share, Vec2::ZERO).place)
+        (found == player).then(|| between(player, entries, share, Vec2::ZERO))
     };
     pairs(opened, moment, find).into_iter().flatten().next()
+}
+
+/// Returns where a player is at a moment, if they are on the shown map.
+pub(crate) fn place(opened: &Opened, moment: Duration, player: PlayerId) -> Option<Vec3> {
+    someone(opened, moment, player).map(|someone| someone.place)
 }
 
 /// Calls `f` for everyone on the shown map, with their entries before and after a moment, and how far it is between them.

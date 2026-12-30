@@ -597,7 +597,11 @@ mod tests {
         let problems = [
             "physique: there is no Sandbox.PlayerController",
             "rods: there is no prefab",
-            "fx/shiny_sparks.prefab: there is no prefab",
+            "fx/shiny_sparks.prefab, shiny_sparks: there is no prefab",
+            "fx/splash_mouse.prefab, Ripple: there is no prefab",
+            "fx/splash_mouse.prefab, Splash: there is no prefab",
+            "fx/splash_mouse.prefab, Bubbles: there is no prefab",
+            "fx/shake_burst.prefab, shake_burst: there is no prefab",
         ];
         assert_eq!(wardrobe.problems, problems);
         let [rod] = &wardrobe.things[..] else {

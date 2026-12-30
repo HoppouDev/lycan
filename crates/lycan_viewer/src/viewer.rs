@@ -96,6 +96,7 @@ impl Plugin for ViewerPlugin {
                         figures::act::act,
                         figures::swing::swing,
                         figures::gear::hold,
+                        figures::wake::leave,
                         figures::effects::stir,
                     )
                         .chain(),

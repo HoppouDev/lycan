@@ -15,16 +15,34 @@ const SHOWN: &str = "Sandbox.ParticleSpriteRenderer";
 pub enum Sprite {
     /// Shows a sparkle on a shiny fish.
     Sparkle,
+    /// Is a ring on the water.
+    Ripple,
+    /// Has the pictures of a splash one after another.
+    Splash,
+    /// Is a bubble below the water.
+    Bubble,
+    /// Is a drop of water.
+    Drop,
 }
 
 impl Sprite {
     /// Are all pictures, in the order of their numbers.
-    pub const ALL: [Sprite; 1] = [Sprite::Sparkle];
+    pub const ALL: [Sprite; 5] = [
+        Sprite::Sparkle,
+        Sprite::Ripple,
+        Sprite::Splash,
+        Sprite::Bubble,
+        Sprite::Drop,
+    ];
 
     /// Returns the prefab that shows it, and the name of the object in there.
     fn source(self) -> (&'static str, &'static str) {
         match self {
             Sprite::Sparkle => ("fx/shiny_sparks.prefab", "shiny_sparks"),
+            Sprite::Ripple => ("fx/splash_mouse.prefab", "Ripple"),
+            Sprite::Splash => ("fx/splash_mouse.prefab", "Splash"),
+            Sprite::Bubble => ("fx/splash_mouse.prefab", "Bubbles"),
+            Sprite::Drop => ("fx/shake_burst.prefab", "shake_burst"),
         }
     }
 
@@ -48,7 +66,8 @@ pub(super) fn read_all(
     let pictures = Sprite::ALL.map(|sprite| match sprite.read(folders) {
         Ok(picture) => Some(names.texture(&picture, Content::Colors)),
         Err(e) => {
-            problems.push(format!("{}: {e}", sprite.source().0));
+            let (prefab, name) = sprite.source();
+            problems.push(format!("{prefab}, {name}: {e}"));
             None
         }
     });

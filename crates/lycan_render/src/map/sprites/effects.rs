@@ -3,7 +3,9 @@
 //! Where each of their particles is only depends on their age, so a recording can stop and go back.
 
 use bevy::asset::RenderAssetUsages;
-use bevy::math::Affine3A;
+use std::f32::consts::TAU;
+
+use bevy::math::{Affine3A, Vec3A};
 use bevy::mesh::{
     Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexFormat,
 };
@@ -21,9 +23,20 @@ use crate::map::characters::Cast;
 use crate::map::haze::HAZE;
 use crate::map::materials::blend;
 
-/// Is how far a corner is from the middle of its square to the right and up, in inches.
+/// Is how far a corner is from the place of its particle to the right and up, in inches.
 const CORNER: MeshVertexAttribute =
     MeshVertexAttribute::new("Corner", 0x6c79_6361_6e01, VertexFormat::Float32x2);
+
+/// Is the direction in which a particle flies, or 0 for one that looks at the camera.
+const AXIS: MeshVertexAttribute =
+    MeshVertexAttribute::new("Axis", 0x6c79_6361_6e02, VertexFormat::Float32x3);
+/// Is the number of a picture, with a bit for the light of the map.
+const LOOK: MeshVertexAttribute =
+    MeshVertexAttribute::new("Look", 0x6c79_6361_6e03, VertexFormat::Uint32);
+const LIT: u32 = 256;
+
+/// Is the scale of the objects for ripples and splashes in all prefabs of the game.
+const SCALE: f32 = 0.772_797_6;
 
 /// Are all small effects at the shown moment.
 #[derive(Clone, Debug, Default, PartialEq, Resource)]
@@ -50,24 +63,132 @@ pub enum EffectKind {
         /// Is the size in the space of [`Effect::place`].
         size: Vec3,
     },
+    /// Is a splash with bubbles, where someone fell into the water this fast.
+    Dive {
+        /// Is in inches per second.
+        velocity: Vec3,
+    },
+    /// Is a small splash, such as for a step in shallow water.
+    Splash,
+    /// Is a ring around a leg in deeper water.
+    Ripple,
+    /// Are drops that fly away from someone who shakes them off.
+    Shake,
+    /// Are rings around a bobber, for as long as it waits.
+    Waiting,
+    /// Are rings and splashes around a bobber while a fish bites.
+    Biting,
+    /// Is the splash of a fish that leaves the water.
+    Leap {
+        /// Says whether it is a large one.
+        is_large: bool,
+    },
 }
 
-/// Is one picture of an effect, which looks at the camera.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// Is one picture of an effect.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Particle {
+    sprite: Sprite,
     place: Vec3,
-    size: f32,
+    size: Vec2,
+    pose: Pose,
     color: Vec4,
+    /// Is its part of the picture, by its left upper corner and its size.
+    part: (Vec2, f32),
+}
+
+/// Says to where a particle looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pose {
+    /// Looks at the camera, and is turned to the left by this many radians.
+    Rolled(f32),
+    /// Flies in this direction.
+    Along(Vec3),
+    /// Lies on the water.
+    Flat,
+}
+
+/// Says how splashes of one kind fly, whose pictures all are the same.
+#[derive(Clone, Copy, Debug)]
+struct Spray {
+    count: u32,
+    /// Are how wide they are at the start and in the end.
+    sizes: [f32; 2],
+    /// Is how fast they fly to each side at most.
+    sideways: f32,
+    /// Is how fast they fly up, at least and at most.
+    up: [f32; 2],
+    /// Is how fast they fly to anywhere else.
+    anywhere: f32,
+    damping: f32,
+    /// Is how much faster they fall each second.
+    gravity: f32,
+    /// Is for how long they are there, at least and at most.
+    life: [f32; 2],
+    /// Is the radius of the ring on which they begin.
+    ring: f32,
+}
+
+impl Spray {
+    /// Is that of `splash_small.prefab`.
+    const SMALL: Spray = Spray {
+        count: 5,
+        sizes: [7.23, 25.06],
+        sideways: 10.0,
+        up: [41.67, 61.86],
+        anywhere: 0.0,
+        damping: 0.3,
+        gravity: 100.0,
+        life: [0.7, 1.0],
+        ring: 0.0,
+    };
+    /// Is that of `splash_mouse.prefab`.
+    const DIVE: Spray = Spray {
+        count: 10,
+        sizes: [31.71, 102.89],
+        sideways: 50.0,
+        up: [44.85, 276.85],
+        anywhere: 20.0,
+        damping: 1.0,
+        gravity: 200.0,
+        ..Spray::SMALL
+    };
+    /// Is that of `splash_fish_exit_small.prefab`.
+    const LEAP: Spray = Spray {
+        count: 10,
+        sizes: [7.23, 41.13],
+        sideways: 20.0,
+        up: [41.67, 109.7],
+        life: [0.7, 1.5],
+        ..Spray::SMALL
+    };
+    /// Is that of `splash_fish_exit_large.prefab`, whose pictures are shown 3 times larger.
+    const LARGE_LEAP: Spray = Spray {
+        count: 15,
+        sizes: [21.68, 123.39],
+        sideways: 50.0,
+        up: [83.34, 219.4],
+        ring: 5.0,
+        ..Spray::LEAP
+    };
 }
 
 /// Is the material that shows all effects.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
 pub(crate) struct Specks {
     #[texture(0)]
-    #[sampler(1)]
     sparkle: Option<Handle<Image>>,
-    #[texture(2, dimension = "3d")]
-    #[sampler(3)]
+    #[texture(1)]
+    ripple: Option<Handle<Image>>,
+    #[texture(2)]
+    splash: Option<Handle<Image>>,
+    #[texture(3)]
+    bubble: Option<Handle<Image>>,
+    #[texture(4)]
+    #[sampler(10)]
+    drop: Option<Handle<Image>>,
+    #[texture(11, dimension = "3d")]
+    #[sampler(12)]
     haze: Handle<Image>,
 }
 
@@ -81,11 +202,23 @@ impl Chances {
         low + (high - low) * chance(self.0)
     }
 
+    /// Returns a place in a ball with a radius of 1, with fewer near its middle.
+    fn in_ball(&mut self) -> Vec3 {
+        let up = self.between(-1.0, 1.0);
+        let around = Vec2::from_angle(self.between(0.0, TAU)) * (1.0 - up * up).sqrt();
+        around.extend(up) * self.between(0.0, 1.0).cbrt()
+    }
+
     /// Returns a place in a box of this size around the middle.
     fn in_box(&mut self, size: Vec3) -> Vec3 {
         let mut one = || self.between(-0.5, 0.5);
         vec3(one(), one(), one()) * size
     }
+}
+
+impl EffectKind {
+    /// Is after how many seconds nothing is left of any effect, but of those that go on until something ends them.
+    pub const LONGEST: f32 = 2.5;
 }
 
 impl Effect {
@@ -94,7 +227,169 @@ impl Effect {
         let mut chances = Chances(self.seed);
         match self.kind {
             EffectKind::Sparkles { size } => self.sparkles(size, &mut chances),
+            EffectKind::Dive { velocity } => {
+                let mut found = self.spray(&Spray::DIVE, velocity * 0.5, &mut chances);
+                found.extend(self.ring(182.6, 0.45, velocity * 0.2));
+                found.extend(self.bubbles(velocity * vec3(1.2, 1.2, 0.12), &mut chances));
+                found
+            }
+            EffectKind::Splash => {
+                let mut found = self.spray(&Spray::SMALL, Vec3::ZERO, &mut chances);
+                found.extend(self.ring(44.5, 0.45, Vec3::ZERO));
+                found
+            }
+            EffectKind::Ripple => self.ring(44.1, 0.75, Vec3::ZERO).into_iter().collect(),
+            EffectKind::Leap { is_large } => {
+                let (spray, ring) = match is_large {
+                    true => (&Spray::LARGE_LEAP, 166.0),
+                    false => (&Spray::LEAP, 92.9),
+                };
+                let mut found = self.spray(spray, Vec3::ZERO, &mut chances);
+                found.extend(self.ring(ring, 0.45, Vec3::ZERO));
+                found
+            }
+            EffectKind::Shake => self.shaken(&mut chances),
+            EffectKind::Waiting => {
+                let again = self.again(1.0, 1);
+                again
+                    .flat_map(|one| one.ring(30.1, 0.75, Vec3::ZERO))
+                    .collect()
+            }
+            EffectKind::Biting => {
+                let again = self.again(0.5, 2);
+                let spray = Spray {
+                    count: 2,
+                    ..Spray::SMALL
+                };
+                let again = again.flat_map(|one| {
+                    let mut found = one.spray(&spray, Vec3::ZERO, &mut Chances(one.seed));
+                    found.extend(one.ring(30.1, 0.75, Vec3::ZERO));
+                    found
+                });
+                again.collect()
+            }
         }
+    }
+
+    /// Returns the last `count` of those that begin again each time that so many seconds have passed.
+    fn again(self, seconds: f32, count: u32) -> impl Iterator<Item = Effect> {
+        let turn = (self.age / seconds).floor();
+        (0..count).map(move |back| Effect {
+            age: self.age - (turn - back as f32) * seconds,
+            seed: self.seed.wrapping_add((turn as u32).wrapping_sub(back)),
+            ..self
+        })
+    }
+
+    /// Returns a ring on the water that grows up to this size, and drifts away.
+    fn ring(&self, size: f32, alpha: f32, velocity: Vec3) -> Option<Particle> {
+        let share = self.age / 0.75;
+        if !(0.0..1.0).contains(&share) {
+            return None;
+        }
+        let alpha = alpha * along(&[(0.0, 0.0), (0.1, 1.0), (1.0, 0.0)], share);
+        // Waves would hide it right at the height of the water.
+        let place = self.place.translation + Vec3A::Z;
+        Some(Particle {
+            sprite: Sprite::Ripple,
+            place: Vec3::from(place) + velocity.with_z(0.0) * self.age,
+            size: Vec2::splat(size * grown(share)),
+            pose: Pose::Flat,
+            color: Vec3::ONE.extend(alpha),
+            part: WHOLE,
+        })
+    }
+
+    /// Returns splashes that fly up, and with whatever hit the water this fast.
+    fn spray(&self, spray: &Spray, velocity: Vec3, chances: &mut Chances) -> Vec<Particle> {
+        let time = self.age * 1.5;
+        let all = (0..spray.count).filter_map(|_| {
+            let mut at_most = |most: f32, add: f32| chances.between(-most + add * 0.2, most + add);
+            let sideways = [velocity.x, velocity.y].map(|add| at_most(spray.sideways, add));
+            let [low, high] = spray.up;
+            let up = chances.between(low + velocity.z * 0.2, high + velocity.z);
+            let start = Vec2::from(sideways).extend(up) + chances.in_ball() * spray.anywhere;
+            let begin = Vec2::from_angle(chances.between(0.0, TAU)) * spray.ring;
+            let life = chances.between(spray.life[0], spray.life[1]);
+            let stretch = 1.0 + chances.between(0.0, 2.0);
+            let roll = chances.between(-10.0, 10.0).to_radians();
+            let alpha = chances.between(0.028, 0.824) * 0.45;
+            let share = time / life;
+            if !(0.0..1.0).contains(&share) {
+                return None;
+            }
+            let flown = fly(start, spray.damping, Vec3::Z * -spray.gravity, time);
+            let shown = along(&[(0.0, 0.0), (0.411, 0.53), (1.0, 0.0)], share);
+            let [small, large] = spray.sizes;
+            let width = (small + (large - small) * grown(share)) * SCALE;
+            // Its pictures go down one column after another.
+            let picture = (share * 35.0).round();
+            let corner = vec2((picture / 8.0).floor(), picture % 8.0) / 8.0;
+            Some(Particle {
+                sprite: Sprite::Splash,
+                place: Vec3::from(self.place.translation) + begin.extend(0.0) + flown,
+                size: vec2(width, width * stretch),
+                pose: Pose::Rolled(roll),
+                color: Vec3::ONE.extend(shown * alpha),
+                part: (corner, 0.125),
+            })
+        });
+        all.collect()
+    }
+
+    /// Returns the bubbles that someone takes along into the water.
+    fn bubbles(&self, velocity: Vec3, chances: &mut Chances) -> Vec<Particle> {
+        let all = (0..200).filter_map(|_| {
+            let mut side = |add: f32| chances.between(-40.0 + add * 0.2, 40.0 + add);
+            let sideways = vec2(side(velocity.x), side(velocity.y));
+            let down = chances.between(-240.0 + velocity.z, -70.0 + velocity.z * 0.2);
+            let around = Vec2::from_angle(chances.between(0.0, TAU)) * 20.0;
+            let begin = around.extend(0.0) + chances.in_ball() * 10.0;
+            let life = chances.between(0.1, 2.5);
+            let rise = Vec3::Z * chances.between(0.0, 100.0);
+            let size = chances.between(1.0, 5.0);
+            let share = self.age / life;
+            (0.0..1.0).contains(&share).then(|| Particle {
+                sprite: Sprite::Bubble,
+                place: Vec3::from(self.place.translation)
+                    + begin
+                    + fly(sideways.extend(down), 0.5, rise, self.age),
+                size: Vec2::splat(size),
+                pose: Pose::Rolled(0.0),
+                color: Vec3::ONE.extend(1.0 - along(&[(0.0, 0.0), (1.0, 1.0)], share)),
+                part: WHOLE,
+            })
+        });
+        all.collect()
+    }
+
+    /// Returns the drops of `shake_burst.prefab`, which goes 4 times faster than others.
+    fn shaken(&self, chances: &mut Chances) -> Vec<Particle> {
+        let time = self.age * 4.0;
+        let all = (0..20).filter_map(|_| {
+            let away = chances.in_ball();
+            let life = chances.between(1.0, 2.0);
+            let share = time / life;
+            if !(0.0..1.0).contains(&share) {
+                return None;
+            }
+            let start = away * 36.3 + Vec3::Z * 9.0;
+            // They fall faster and faster, with 100 inches per second and second in the end.
+            let fallen = Vec3::NEG_Z * 100.0 * time * time / life;
+            let size = along(&[(0.0, 0.0), (0.4, 6.0), (0.8, 6.0), (1.0, 0.0)], share);
+            Some(Particle {
+                sprite: Sprite::Drop,
+                place: Vec3::from(self.place.translation)
+                    + away * 10.56
+                    + start * time
+                    + fallen * time / 6.0,
+                size: Vec2::splat(size),
+                pose: Pose::Along(start + fallen / 2.0),
+                color: vec4(0.795, 0.905, 1.0, 0.74),
+                part: WHOLE,
+            })
+        });
+        all.collect()
     }
 
     /// Returns the sparkles of `shiny_sparks.prefab`, which come one after another.
@@ -114,13 +409,41 @@ impl Effect {
             let alpha = 0.8 * (1.0 - share * share);
             let width = along(&[(0.0, 0.0), (0.1, 0.99), (0.27, 1.0), (0.85, 0.82)], share);
             found.push(Particle {
+                sprite: Sprite::Sparkle,
                 place,
-                size: 1.216 * width,
+                size: Vec2::splat(1.216 * width),
+                pose: Pose::Rolled(0.0),
                 color: Vec3::splat(bright).extend(alpha),
+                part: WHOLE,
             });
         }
         found
     }
+}
+
+/// Is all of a picture.
+const WHOLE: (Vec2, f32) = (Vec2::ZERO, 1.0);
+
+/// Returns how far a splash or a ring has grown after a share of its time, which is fast at first.
+fn grown(share: f32) -> f32 {
+    share * (1.8867 + share * (0.3411 * share - 1.2277))
+}
+
+/// Returns how far something flies in some time that gets slower and is pulled, like in the game.
+fn fly(mut velocity: Vec3, damping: f32, force: Vec3, time: f32) -> Vec3 {
+    /// Is about a frame of the game.
+    const STEP: f32 = 1.0 / 60.0;
+    let mut place = Vec3::ZERO;
+    let mut left = time;
+    while left > 0.0 {
+        let step = left.min(STEP);
+        let speed = velocity.length();
+        let slower = (speed - speed.max(100.0) * damping * step).max(0.0);
+        velocity = velocity.normalize_or_zero() * slower + force * step;
+        place += velocity * step;
+        left -= step;
+    }
+    place
 }
 
 /// Returns the height of a curve that is flat at each of these points, whose first numbers go up.
@@ -156,11 +479,15 @@ pub(in crate::map) fn draw(
         }
         let specks = Specks {
             sparkle: cast.sprite(Sprite::Sparkle),
+            ripple: cast.sprite(Sprite::Ripple),
+            splash: cast.sprite(Sprite::Splash),
+            bubble: cast.sprite(Sprite::Bubble),
+            drop: cast.sprite(Sprite::Drop),
             haze: HAZE,
         };
         commands.spawn((
             // The graphics card can't have a mesh without corners.
-            Mesh3d(meshes.add(squares(&[Particle::default()]))),
+            Mesh3d(meshes.add(squares(&[NOTHING]))),
             MeshMaterial3d(materials.add(specks)),
             Visibility::Hidden,
             Transform::default(),
@@ -172,7 +499,10 @@ pub(in crate::map) fn draw(
         if !effects.is_changed() && !visibility.is_added() {
             continue;
         }
-        let particles: Vec<_> = effects.0.iter().flat_map(Effect::particles).collect();
+        let particles = effects.0.iter().flat_map(Effect::particles);
+        // Those without a picture would be white.
+        let particles = particles.filter(|one| cast.sprite(one.sprite).is_some());
+        let particles: Vec<_> = particles.collect();
         visibility.set_if_neq(match particles.is_empty() {
             true => Visibility::Hidden,
             false => Visibility::Inherited,
@@ -185,7 +515,19 @@ pub(in crate::map) fn draw(
     }
 }
 
-/// Returns a square for each particle, whose corners all have the place of its middle.
+/// Is a particle that nobody can see.
+const NOTHING: Particle = Particle {
+    sprite: Sprite::Sparkle,
+    place: Vec3::ZERO,
+    size: Vec2::ZERO,
+    pose: Pose::Flat,
+    color: Vec4::ZERO,
+    part: WHOLE,
+};
+
+/// Returns a square for each particle.
+///
+/// The shader turns those to the camera that don't lie on the water, so all of their corners have the same place.
 fn squares(particles: &[Particle]) -> Mesh {
     const CORNERS: [Vec2; 4] = [
         Vec2::new(-0.5, -0.5),
@@ -198,10 +540,34 @@ fn squares(particles: &[Particle]) -> Mesh {
             .iter()
             .flat_map(|one| CORNERS.map(|corner| (one, corner)))
     };
-    let places: Vec<_> = each().map(|(one, _)| one.place).collect();
-    let corners: Vec<_> = each().map(|(one, corner)| corner * one.size).collect();
+    let places: Vec<_> = each()
+        .map(|(one, corner)| match one.pose {
+            Pose::Flat => one.place + (corner * one.size).extend(0.0),
+            _ => one.place,
+        })
+        .collect();
+    let corners: Vec<_> = each()
+        .map(|(one, corner)| match one.pose {
+            Pose::Rolled(roll) => Vec2::from_angle(roll).rotate(corner * one.size),
+            Pose::Along(_) => corner * one.size,
+            Pose::Flat => Vec2::ZERO,
+        })
+        .collect();
+    let axes: Vec<_> = each()
+        .map(|(one, _)| match one.pose {
+            Pose::Along(axis) => axis,
+            _ => Vec3::ZERO,
+        })
+        .collect();
+    let looks: Vec<_> = each()
+        .map(|(one, _)| match one.sprite {
+            // The game doesn't light these.
+            Sprite::Sparkle | Sprite::Drop => one.sprite as u32,
+            _ => one.sprite as u32 | LIT,
+        })
+        .collect();
     let uvs: Vec<_> = each()
-        .map(|(_, corner)| vec2(corner.x + 0.5, 0.5 - corner.y))
+        .map(|(one, corner)| one.part.0 + vec2(corner.x + 0.5, 0.5 - corner.y) * one.part.1)
         .collect();
     let colors: Vec<_> = each().map(|(one, _)| one.color).collect();
     let count = particles.len() as u32;
@@ -214,6 +580,8 @@ fn squares(particles: &[Particle]) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_attribute(CORNER, corners)
+    .with_inserted_attribute(AXIS, axes)
+    .with_inserted_attribute(LOOK, looks)
     .with_inserted_indices(Indices::U32(indices.collect()))
 }
 
@@ -241,6 +609,8 @@ impl Material for Specks {
             Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
             Mesh::ATTRIBUTE_COLOR.at_shader_location(2),
             CORNER.at_shader_location(3),
+            AXIS.at_shader_location(4),
+            LOOK.at_shader_location(5),
         ])?;
         descriptor.vertex.buffers = vec![layout];
         descriptor.primitive.cull_mode = None;
@@ -270,9 +640,62 @@ mod tests {
             assert!(sparkles.len() <= 2, "{} at once", sparkles.len());
             for one in sparkles {
                 let away = (one.place - Vec3::X * 100.0).abs().max_element();
-                assert!(away <= 5.5 && one.size <= 1.216, "{one:?}");
+                assert!(away <= 5.5 && one.size.x <= 1.216, "{one:?}");
             }
         }
+    }
+
+    /// Returns an effect at the middle of the map.
+    fn effect(kind: EffectKind, age: f32) -> Effect {
+        Effect {
+            kind,
+            place: Affine3A::IDENTITY,
+            age,
+            seed: 3,
+        }
+    }
+
+    #[test]
+    fn every_effect_ends_but_those_of_a_bobber() {
+        let velocity = vec3(0.0, 0.0, -300.0);
+        for kind in [
+            EffectKind::Dive { velocity },
+            EffectKind::Splash,
+            EffectKind::Ripple,
+            EffectKind::Shake,
+            EffectKind::Leap { is_large: true },
+        ] {
+            assert!(!effect(kind, 0.1).particles().is_empty(), "{kind:?}");
+            assert_eq!(effect(kind, EffectKind::LONGEST).particles(), []);
+        }
+        for age in [0.3, 1.3, 77.3] {
+            assert_eq!(effect(EffectKind::Waiting, age).particles().len(), 1);
+            assert!(effect(EffectKind::Biting, age).particles().len() > 1);
+        }
+    }
+
+    #[test]
+    fn a_splash_flies_up_and_bubbles_go_down() {
+        let dive = EffectKind::Dive {
+            velocity: vec3(0.0, 0.0, -300.0),
+        };
+        let particles = effect(dive, 0.1).particles();
+        let height = |sprite| {
+            let mut all = particles.iter().filter(|one| one.sprite == sprite);
+            let count = all.clone().count() as f32;
+            all.by_ref().map(|one| one.place.z).sum::<f32>() / count
+        };
+        assert!(height(Sprite::Splash) > 0.0 && height(Sprite::Bubble) < -5.0);
+        assert!((height(Sprite::Ripple) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nothing_flies_backwards_because_it_gets_slower() {
+        let far = |time| fly(Vec3::X * 50.0, 1.0, Vec3::ZERO, time).x;
+        assert!(far(0.1) > 0.0 && far(0.4) > far(0.1));
+        assert!((far(3.0) - far(1.0)).abs() < 1e-4);
+        let fallen = fly(Vec3::ZERO, 0.0, Vec3::NEG_Z * 100.0, 1.0).z;
+        assert!((fallen + 50.0).abs() < 1.0, "{fallen}");
     }
 
     #[test]

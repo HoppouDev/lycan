@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_recording::gear::{Fish, Gear};
+use lycan_recording::gear::{Fish, Gear, Phase};
 use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{METERS, PlayerId, UnixTime};
 use lycan_render::{Cast, Costumes, Land};
@@ -73,12 +73,13 @@ fn colors_at<const N: usize>(stage: &mut Stage, places: [Vec3; N]) -> [Srgba; N]
 fn a_bobber_is_on_the_rod_or_where_it_was_cast() {
     let places = [vec3(1.5, 4.0, 0.0), vec3(-3.0, 2.0, 0.0)];
     let is_red = |color: Srgba| color.red > color.green + 0.3;
-    for is_out in [false, true] {
+    for phase in [Phase::Idle, Phase::Waiting] {
+        let is_out = phase != Phase::Idle;
         let place = vec3(-3.0, 0.0, 2.0) / METERS;
         let gear = vec![
             Gear::BobberSkin("upgrades.bobber_1".into()),
             Gear::Bobber(place),
-            Gear::IsOut(is_out),
+            Gear::Phase(phase),
         ];
         let mut stage = open(gear, true);
         let colors = colors_at(&mut stage, places);
@@ -171,6 +172,30 @@ fn a_shown_fish_is_there_until_it_is_put_away() {
     assert_eq!(is_there, [true, true, false]);
 }
 
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_bobber_that_waits_makes_rings() {
+    let place = vec3(-3.0, 0.0, 0.0) / METERS;
+    let pictures = [Phase::Casting, Phase::Waiting].map(|phase| {
+        let mut stage = open(vec![Gear::Bobber(place), Gear::Phase(phase)], true);
+        // The first ring is halfway out by then.
+        show(&mut stage, Duration::from_millis(5300));
+        put_camera(
+            stage.world(),
+            Transform::from_xyz(-3.0, 3.0, 1.0).looking_at(vec3(-3.0, 0.0, 0.0), Vec3::Y),
+        );
+        take_last_picture(&mut stage)
+    });
+    let [before, after] = &pictures;
+    let size = before.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let changed = pixels.filter(|pixel| {
+        let [one, other] = [before, after].map(|picture| color_at(picture, *pixel));
+        (one.red - other.red).abs() > 0.02
+    });
+    assert!(changed.count() > 200);
+}
+
 /// Counts the pixels of a picture whose color is like this.
 fn count(picture: &Image, is_wanted: impl Fn(Srgba) -> bool) -> usize {
     let size = picture.size();
@@ -183,8 +208,8 @@ fn count(picture: &Image, is_wanted: impl Fn(Srgba) -> bool) -> usize {
 #[ignore = "needs a graphics card"]
 fn a_line_hangs_from_the_rod_to_the_bobber() {
     let place = vec3(-3.0, 0.0, 2.0) / METERS;
-    let pictures = [false, true].map(|is_out| {
-        let mut stage = open(vec![Gear::Bobber(place), Gear::IsOut(is_out)], true);
+    let pictures = [Phase::Idle, Phase::Casting].map(|phase| {
+        let mut stage = open(vec![Gear::Bobber(place), Gear::Phase(phase)], true);
         put_camera(stage.world(), Transform::from_xyz(0.0, 2.0, 6.0));
         take_last_picture(&mut stage)
     });

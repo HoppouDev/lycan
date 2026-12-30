@@ -141,6 +141,7 @@ fn embed_shaders(app: &mut App) {
     embedded_asset!(app, "map/sprites/clouds.wesl");
     embedded_asset!(app, "map/sprites/rain.wesl");
     embedded_asset!(app, "map/sprites/effects.wesl");
+    load_shader_library!(app, "map/sprites/light.wesl");
     embedded_asset!(app, "map/materials/ground.wesl");
     embedded_asset!(app, "map/materials/water.wesl");
     embedded_asset!(app, "map/materials/glass.wesl");

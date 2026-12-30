@@ -8,10 +8,16 @@ use lycan_recording::METERS;
 use lycan_render::{Cast, Effect, EffectKind, Effects, Flops, Thing};
 
 use super::gear::Glitter;
+use super::wake::Wake;
+use crate::playback::Playback;
+use crate::recording::Opened;
 
 /// Shows the effects of this moment.
 pub(crate) fn stir(
+    playback: Res<Playback>,
+    opened: Option<Res<Opened>>,
     cast: Res<Cast>,
+    wakes: Query<&Wake>,
     shiny: Query<(&Glitter, &Thing, &Flops, &GlobalTransform)>,
     mut effects: ResMut<Effects>,
 ) {
@@ -26,7 +32,10 @@ pub(crate) fn stir(
             seed: u32::from(flops.start),
         })
     });
-    let found = Effects(sparkles.collect());
+    let now = opened.map(|opened| opened.begin.since_epoch() + playback.moment);
+    let stirred = now.into_iter();
+    let stirred = stirred.flat_map(|now| wakes.iter().flat_map(move |wake| wake.effects(now)));
+    let found = Effects(sparkles.chain(stirred).collect());
     effects.set_if_neq(found);
 }
 

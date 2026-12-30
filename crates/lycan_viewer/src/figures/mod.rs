@@ -7,6 +7,7 @@ pub(crate) mod gear;
 mod line;
 pub(crate) mod swing;
 pub(crate) mod trails;
+pub(crate) mod wake;
 pub(crate) mod watch;
 
 use std::f32::consts::FRAC_PI_2;
@@ -19,6 +20,7 @@ use lycan_render::colors::color;
 use lycan_render::{Cast, Character, Land};
 
 use self::act::Act;
+use self::wake::Wake;
 use crate::camera::{Followed, Stir};
 use crate::people::{BLUE, CORAL, Chosen, Crowd, WHITE};
 use crate::playback::Someone;
@@ -32,7 +34,7 @@ pub(crate) const RADIUS: f32 = 0.3;
 
 /// Is the figure of a player.
 #[derive(Component, Debug)]
-#[require(Act)]
+#[require(Act, Wake)]
 pub(crate) struct Figure(pub(crate) PlayerId);
 
 /// Has the shape and the colors of capsules.

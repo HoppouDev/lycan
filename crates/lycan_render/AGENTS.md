@@ -137,7 +137,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 | `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
-| `map/sprites/` | Shows clouds, rain and small effects such as sparkles |
+| `map/sprites/` | Shows clouds, rain and small effects such as splashes |
 | `map/heights.rs` | Finds how high the map is for the rain |
 | `map/materials/` | Has the materials of the map and their shaders |
 | `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |

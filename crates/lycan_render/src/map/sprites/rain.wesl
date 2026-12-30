@@ -2,12 +2,12 @@
 //!
 //! The values are those of `ParticleRain`, `ParticleSplashing`, `ParticleRipples` and `trickle.prefab`.
 
-import bevy_pbr::render::mesh_view_bindings::{globals, lights, view};
-import bevy_pbr::render::shadows::fetch_directional_shadow;
+import bevy_pbr::render::mesh_view_bindings::{globals, view};
 import bevy_pbr::render::view_transformations::{depth_ndc_to_view_z, position_world_to_clip};
 import bevy_render::maths::PI_2;
 import lycan_render::map::haze::haze::{behind_haze, haze_until};
 import lycan_render::map::materials::units::INCH;
+import lycan_render::map::sprites::light::light_at;
 
 struct Look {
     middle: vec2<f32>,
@@ -257,17 +257,6 @@ fn vertex(@location(0) corner: vec3<f32>) -> Corner {
     out.position = position_world_to_clip(out.place);
     out.alpha = sprite.alpha;
     return out;
-}
-
-/// Returns the light that falls on something from all sides.
-fn light_at(place: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
-    var light = lights.ambient_color.rgb;
-    if lights.n_directional_lights > 0u {
-        let ahead = (view.view_from_world * vec4<f32>(place, 1.0)).z;
-        light += lights.directional_lights[0].color.rgb
-            * fetch_directional_shadow(0u, vec4<f32>(place, 1.0), vec3<f32>(0.0, 1.0, 0.0), ahead, pixel);
-    }
-    return light;
 }
 
 @fragment

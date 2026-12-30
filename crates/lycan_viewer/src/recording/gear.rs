@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::math::{Vec3, VectorSpace};
 use bevy::platform::collections::HashMap;
 use lycan::session::INTERVAL;
-use lycan_recording::gear::{Fish, Gear};
+use lycan_recording::gear::{Fish, Gear, Phase};
 use lycan_recording::{PlayerId, UnixTime};
 
 /// Has values with the time since when each of them counts, the first one first.
@@ -72,6 +72,10 @@ pub(crate) struct Kit {
     pub(crate) bobbers: Since<Arc<str>>,
     /// Says whether the bobber is away from the rod.
     pub(crate) is_out: Since<bool>,
+    /// Says how far they are with fishing.
+    pub(crate) phase: Since<Phase>,
+    /// Says whether a fish bites.
+    pub(crate) bites: Since<bool>,
     /// Has where the bobber is while it is away, in inches with z up.
     pub(crate) bobber: Since<Vec3>,
     /// Has what they pulled out of the water.
@@ -89,7 +93,11 @@ impl Gears {
         match gear {
             Gear::Rod(kind) => kit.rods.add(time, kind),
             Gear::BobberSkin(kind) => kit.bobbers.add(time, kind),
-            Gear::IsOut(is_out) => kit.is_out.add(time, is_out),
+            Gear::Phase(phase) => {
+                kit.is_out.add(time, phase != Phase::Idle);
+                kit.phase.add(time, phase);
+            }
+            Gear::Bites(bites) => kit.bites.add(time, bites),
             Gear::Catch(fish) => kit.catches.add(time, fish),
             Gear::Shown(fish) => kit.shown.add(time, fish),
             Gear::Bobber(place) => kit.bobber.add(time, place),

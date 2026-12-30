@@ -16,7 +16,7 @@ use crate::playback::{Playback, place};
 use crate::recording::{Motions, Opened};
 
 /// Is how long before a moment it starts after a jump there, when most of what goes on has begun.
-const BEFORE: Duration = Duration::from_secs(8);
+pub(super) const BEFORE: Duration = Duration::from_secs(8);
 /// Is the most time that goes by in one step.
 const STEP: Duration = Duration::from_millis(100);
 /// Is the time of the step in which something new begins, which is about a frame of the game.
@@ -152,6 +152,16 @@ impl Act {
         self.last(names, now).filter(|(ago, _)| *ago <= since)
     }
 
+    /// Returns what happened after a time since 1970 until another one.
+    pub(super) fn between(
+        &self,
+        from: Duration,
+        to: Duration,
+    ) -> impl Iterator<Item = (Duration, &Event)> {
+        let events = self.passed.iter().map(|(at, event)| (*at, event));
+        events.filter(move |(at, _)| from < *at && *at <= to)
+    }
+
     /// Goes on up to a time since 1970, while nothing new is known.
     fn play(&mut self, to: Duration, player: PlayerId, script: Script) {
         let mut at = self.at.unwrap_or(to);
@@ -233,7 +243,7 @@ impl Act {
 }
 
 /// Returns a time since 1970 in whole milliseconds, as recordings have it.
-fn time(since_epoch: Duration) -> UnixTime {
+pub(super) fn time(since_epoch: Duration) -> UnixTime {
     UnixTime::default() + since_epoch
 }
 

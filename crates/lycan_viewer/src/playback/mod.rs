@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 
-pub(crate) use self::everyone::{Someone, everyone, place};
+pub(crate) use self::everyone::{Someone, everyone, place, someone};
 pub(crate) use self::trails::{FRESH, trails};
 use crate::recording::Opened;
 use crate::settings::Settings;
