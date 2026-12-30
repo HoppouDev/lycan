@@ -602,8 +602,6 @@ mod tests {
             "fx/splash_mouse.prefab, Splash: there is no prefab",
             "fx/splash_mouse.prefab, Bubbles: there is no prefab",
             "fx/shake_burst.prefab, shake_burst: there is no prefab",
-            "textures/fx/decal/paw_print.decal, ColorTexture: there is no print",
-            "textures/fx/decal/shoe_print.decal, ColorTexture: there is no print",
         ];
         assert_eq!(wardrobe.problems, problems);
         let [rod] = &wardrobe.things[..] else {

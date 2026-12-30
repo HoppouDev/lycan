@@ -1,7 +1,10 @@
 //! Makes up maps for tests.
 
+use bevy::asset::RenderAssetUsages;
+use bevy::image::ToExtents;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
+use bevy::render::render_resource::{TextureDimension, TextureFormat};
 use lycan_map::{
     Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Dewdrop, Drive, Grip,
     Hold, Joint, Light, Limb, Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing,
@@ -12,7 +15,7 @@ use lycan_recording::METERS;
 use super::characters::Costumes;
 use super::heights::Heights;
 use super::land::Land;
-use super::ready::{Ready, Shape, Standing, image};
+use super::ready::{Ground, Ready, Shape, Standing, image};
 
 /// Are the tiles of a sheet that have the pictures of a face, in the order of `faces`.
 const FACE: [u32; 6] = [5, 0, 10, 15, 3, 12];
@@ -207,6 +210,60 @@ impl Land {
         let mut land = Land::default();
         land.show(Box::new(ready));
         land
+    }
+
+    /// Returns flat gray ground, where shoes leave a dark bowl of 8 inches.
+    pub fn sandy() -> Self {
+        Land::of(&[]).with(|ready| {
+            let bowl = |[x, y]: [u32; 2]| {
+                let away = vec2(x as f32 - 31.5, y as f32 - 31.5).length() / 28.0;
+                let height = (away * away).min(1.0);
+                [(height * 255.0) as u8; 4]
+            };
+            let inside = |[x, y]: [u32; 2]| {
+                let away = vec2(x as f32 - 31.5, y as f32 - 31.5).length();
+                [0, 0, 0, if away < 28.0 { 255 } else { 0 }]
+            };
+            ready.images = vec![
+                pixel([128, 128, 128, 255]),
+                pixel([128, 128, 128, 255]),
+                picture(64, lycan_map::Content::Colors, inside),
+                pixel([128, 128, 255, 255]),
+                picture(64, lycan_map::Content::Numbers, bowl),
+            ];
+            let layer = lycan_map::Layer {
+                colors: 0,
+                bumps: 1,
+                repeats: 1.0,
+                flatness: 1.0,
+                height: 1.0,
+                is_soft: true,
+            };
+            let shoe = lycan_map::Print {
+                colors: 2,
+                bumps: 3,
+                heights: 4,
+                shades: None,
+                shade: [1.0, 0.0, 1.0],
+                size: [8.0; 2],
+                depth: 0.25,
+                strength: 1.0,
+            };
+            ready.ground = Some(Ground {
+                tiles: vec![Plane3d::new(Vec3::Z, Vec2::splat(400.0)).mesh().build()],
+                cover: Image::new(
+                    UVec2::ONE.to_extents(),
+                    TextureDimension::D2,
+                    vec![0; 4],
+                    TextureFormat::R32Uint,
+                    RenderAssetUsages::RENDER_WORLD,
+                ),
+                layers: [layer; 8],
+                sharpness: None,
+                prints: [None, Some(shoe)],
+                soil: None,
+            });
+        })
     }
 
     /// Returns a round shape in the middle, with green water high above it.

@@ -11,6 +11,7 @@ pub(crate) mod land;
 pub(crate) mod light;
 pub(crate) mod line;
 pub(crate) mod materials;
+pub(crate) mod prints;
 pub(crate) mod probes;
 pub(crate) mod ready;
 #[cfg(any(test, feature = "samples"))]
@@ -111,7 +112,15 @@ impl Plugin for MapPlugin {
                     .before(VisibilitySystems::CheckVisibility),
             ),
         )
-        .add_systems(Startup, (light::create, probes::prepare, haze::prepare))
+        .add_systems(
+            Startup,
+            (
+                light::create,
+                probes::prepare,
+                haze::prepare,
+                prints::prepare,
+            ),
+        )
         .add_systems(
             Update,
             (
@@ -120,6 +129,7 @@ impl Plugin for MapPlugin {
                 things::show,
                 line::draw,
                 effects::draw,
+                prints::draw,
             )
                 .chain()
                 .in_set(MapSystems::Place),

@@ -76,7 +76,10 @@ impl Map {
         let scene = Scene::open(folders, name, &mut map.problems)?;
         let mut names = Names::default();
         if let Some((name, place)) = &scene.ground {
-            let ground = map.check(name, Ground::open(folders, name, *place));
+            let mut ground = map.check(name, Ground::open(folders, name, *place));
+            if let Some(ground) = &mut ground {
+                ground.read_prints(folders, &mut map.problems);
+            }
             let mut number = |name: &String, content| Some(names.texture(name, content));
             map.ground = ground.and_then(|ground| ground.with(&mut number));
         }

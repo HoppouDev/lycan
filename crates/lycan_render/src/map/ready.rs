@@ -68,6 +68,8 @@ pub(super) struct Ground {
     pub(super) layers: [lycan_map::Layer; LAYERS],
     /// Is how sharply layers meet, if they do not only fade.
     pub(super) sharpness: Option<f32>,
+    /// Are what bare feet and shoes leave.
+    pub(super) prints: [Option<lycan_map::Print>; 2],
     /// Says where feet leave prints.
     pub(super) soil: Option<Soil>,
 }
@@ -130,10 +132,12 @@ impl Ground {
         let cover = ground.cover().iter().flat_map(|cover| cover.to_le_bytes());
         let (side, sharpness) = (ground.side(), ground.sharpness());
         let cover = cover.collect();
+        let prints = *ground.prints();
         let (tiles, soil) = ground.into_parts();
         Ground {
             layers,
             sharpness,
+            prints,
             soil: Some(soil),
             cover: Image::new(
                 UVec2::splat(side).to_extents(),

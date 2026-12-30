@@ -356,7 +356,13 @@ fn spawn_ground(
     root: Entity,
 ) {
     let cover = stock.images.add(ground.cover);
-    let material = Painted::new(&ground.layers, ground.sharpness, cover, images);
+    let material = Painted::new(
+        &ground.layers,
+        &ground.prints,
+        ground.sharpness,
+        cover,
+        images,
+    );
     let material = MeshMaterial3d(stock.grounds.add(material));
     let tiles = ground.tiles.into_iter().map(|tile| {
         (

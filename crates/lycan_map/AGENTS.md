@@ -19,7 +19,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |
 | `probe.rs` | Reads the pictures that surfaces reflect, and which of them are in front |
 | `weather/` | Reads the weather of a map with everything that shows it, and picks it by the clock like the game |
-| `ground/` | Reads the painted ground, gives it fewer triangles, and knows where feet leave prints |
+| `ground/` | Reads the painted ground, gives it fewer triangles, and knows where feet leave which prints |
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |

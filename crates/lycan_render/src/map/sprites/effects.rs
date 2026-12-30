@@ -34,8 +34,6 @@ const AXIS: MeshVertexAttribute =
 const LOOK: MeshVertexAttribute =
     MeshVertexAttribute::new("Look", 0x6c79_6361_6e03, VertexFormat::Uint32);
 const LIT: u32 = 256;
-/// Is the bit for what lies on the ground, whose mesh is not as exact as its heights.
-const GROUND: u32 = 512;
 /// Is the number of a ball, which has no picture.
 const BALL: u32 = 255;
 
@@ -81,7 +79,7 @@ pub enum EffectKind {
         /// Is the direction in which they look.
         ahead: Vec3,
     },
-    /// Is what a foot leaves on the ground.
+    /// Is what a foot leaves on the ground, which has no particles but changes the ground itself.
     Print {
         /// Is the direction in which they looked.
         ahead: Vec3,
@@ -125,7 +123,7 @@ enum Pose {
     Rolled(f32),
     /// Flies in this direction.
     Along(Vec3),
-    /// Lies on the water or on the ground, and has its right and its upper side in these directions.
+    /// Lies on the water, and has its right and its upper side in these directions.
     Lying([Vec3; 2]),
 }
 
@@ -208,10 +206,6 @@ pub(crate) struct Specks {
     #[texture(4)]
     #[sampler(10)]
     drop: Option<Handle<Image>>,
-    #[texture(5)]
-    paw: Option<Handle<Image>>,
-    #[texture(6)]
-    shoe: Option<Handle<Image>>,
     #[texture(11, dimension = "3d")]
     #[sampler(12)]
     haze: Handle<Image>,
@@ -280,11 +274,7 @@ impl Effect {
                 found
             }
             EffectKind::Dust { ahead } => self.dust(ahead, &mut chances).into_iter().collect(),
-            EffectKind::Print {
-                ahead,
-                normal,
-                has_shoes,
-            } => self.print(ahead, normal, has_shoes).into_iter().collect(),
+            EffectKind::Print { .. } => Vec::new(),
             EffectKind::Shake => self.shaken(&mut chances),
             EffectKind::Burst => self.burst(&mut chances),
             EffectKind::Waiting => {
@@ -428,30 +418,6 @@ impl Effect {
             size: Vec2::splat(size * BALL),
             pose: Pose::Rolled(0.0),
             color: white.extend(alpha),
-            part: WHOLE,
-        })
-    }
-
-    /// Returns what a foot leaves on the ground, which fades in the end (`FootstepFxManager.cs`).
-    ///
-    /// shortcut: it only has its color, add its bumps once it is known how the game lights them.
-    fn print(&self, ahead: Vec3, normal: Vec3, has_shoes: bool) -> Option<Particle> {
-        /// Is for how long it stays as it is, and how long it takes to fade.
-        const STAYS: f32 = 2.0;
-        const FADES: f32 = 10.0;
-        let left = 1.0 - ((self.age - STAYS) / FADES).max(0.0);
-        // Each has its own size in inches, and mixes its color differently with the ground.
-        let (sprite, size, strength) = match has_shoes {
-            true => (Sprite::Shoe, vec2(8.5, 10.3), 0.101),
-            false => (Sprite::Paw, vec2(10.0, 10.0), 0.462),
-        };
-        let up = ahead.reject_from_normalized(normal).normalize_or_zero();
-        (self.age >= 0.0 && left > 0.0).then(|| Particle {
-            sprite: Some(sprite),
-            place: self.place.translation.into(),
-            size,
-            pose: Pose::Lying([up.cross(normal), up]),
-            color: Vec3::ONE.extend(strength * left),
             part: WHOLE,
         })
     }
@@ -600,8 +566,6 @@ pub(in crate::map) fn draw(
             splash: cast.sprite(Sprite::Splash),
             bubble: cast.sprite(Sprite::Bubble),
             drop: cast.sprite(Sprite::Drop),
-            paw: cast.sprite(Sprite::Paw),
-            shoe: cast.sprite(Sprite::Shoe),
             haze: HAZE,
         };
         commands.spawn((
@@ -689,7 +653,6 @@ fn squares(particles: &[Particle]) -> Mesh {
             None => BALL | LIT,
             // The game doesn't light these.
             Some(sprite @ (Sprite::Sparkle | Sprite::Drop)) => sprite as u32,
-            Some(sprite @ (Sprite::Paw | Sprite::Shoe)) => sprite as u32 | LIT | GROUND,
             Some(sprite) => sprite as u32 | LIT,
         })
         .collect();
@@ -816,27 +779,6 @@ mod tests {
         };
         assert!(height(Sprite::Splash) > 0.0 && height(Sprite::Bubble) < -5.0);
         assert!((height(Sprite::Ripple) - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn a_print_points_ahead_on_its_slope_and_fades() {
-        let normal = vec3(-1.0, 0.0, 1.0).normalize();
-        let kind = EffectKind::Print {
-            ahead: Vec3::X,
-            normal,
-            has_shoes: false,
-        };
-        let print = |age| effect(kind, age).particles()[0];
-        let Pose::Lying([right, up]) = print(1.0).pose else {
-            panic!("it should lie on the ground");
-        };
-        assert!(
-            up.abs_diff_eq(vec3(1.0, 0.0, 1.0).normalize(), 1e-6),
-            "{up}"
-        );
-        assert!(right.abs_diff_eq(Vec3::NEG_Y, 1e-6), "{right}");
-        assert!((print(7.0).color.w - print(2.0).color.w / 2.0).abs() < 1e-6);
-        assert_eq!(effect(kind, kind.lasts()).particles(), []);
     }
 
     #[test]

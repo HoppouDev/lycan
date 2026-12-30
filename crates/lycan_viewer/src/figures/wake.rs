@@ -89,6 +89,20 @@ pub(crate) fn leave(
 }
 
 impl Wake {
+    /// Returns the wake of a shoe that stepped on a place at a time since 1970, in inches with z up.
+    #[cfg(test)]
+    pub(crate) fn of_shoe(at: Duration, place: Vec3) -> Self {
+        let kind = EffectKind::Print {
+            ahead: Vec3::Y,
+            normal: Vec3::Z,
+            has_shoes: true,
+        };
+        Wake {
+            stirred: [(at, kind, place)].into(),
+            ..Wake::default()
+        }
+    }
+
     /// Returns everything that can be seen of it at a time since 1970.
     pub(super) fn effects(&self, now: Duration) -> impl Iterator<Item = Effect> {
         let all = self.stirred.iter().chain(&self.lasting);

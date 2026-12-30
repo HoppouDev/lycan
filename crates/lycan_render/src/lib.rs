@@ -151,6 +151,7 @@ fn embed_shaders(app: &mut App) {
     load_shader_library!(app, "map/materials/light.wesl");
     load_shader_library!(app, "map/materials/behind.wesl");
     load_shader_library!(app, "map/materials/bumps.wesl");
+    load_shader_library!(app, "map/materials/prints.wesl");
     load_shader_library!(app, "map/materials/probes.wesl");
     load_shader_library!(app, "map/materials/grade.wesl");
     load_shader_library!(app, "map/materials/contact.wesl");

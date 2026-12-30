@@ -94,6 +94,9 @@ Otherwise the average of the last frames would hide drops.
 
 `surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, `water.wesl` that for water and `glass.wesl` that for glass.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+Footprints are hollows that `prints.wesl` presses into the ground before any light falls on it, like the decals of the game.
+`map/prints.rs` packs all of them into one buffer with a grid, so that each pixel only looks at those near it.
+That buffer always has the same size, because the material would be prepared again otherwise.
 Skin is one of these variants, and `face.wesl` has the port for faces, whose pictures lie above each other.
 Bones move corners in the vertex shader that all passes of `surface.wesl` share.
 Faces are drawn after lenses because of `AFTER_LENSES`, so lenses only tint the skin as in the game.
@@ -138,6 +141,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/sprites/` | Shows clouds, rain and small effects such as splashes |
+| `map/prints.rs` | Tells the ground where feet left prints |
 | `map/heights.rs` | Finds how high the map is for the rain |
 | `map/materials/` | Has the materials of the map and their shaders |
 | `map/samples.rs` | Makes up maps for tests, also for those of `lycan_viewer` with the feature `samples` |

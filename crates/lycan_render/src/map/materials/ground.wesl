@@ -2,6 +2,7 @@
 
 import bevy_pbr::render::forward_io::{FragmentOutput, VertexOutput};
 import lycan_render::map::materials::light::{lit, rough};
+import lycan_render::map::materials::prints::printed;
 
 /// Is how many textures there can be.
 const LAYERS: u32 = 8u;
@@ -154,5 +155,6 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     surface.level = level;
     surface.roughness = color.a;
     surface.shade = shade;
+    surface = printed(surface, dpdx(in.world_position.xyz), dpdy(in.world_position.xyz));
     return FragmentOutput(vec4<f32>(lit(surface), 1.0));
 }

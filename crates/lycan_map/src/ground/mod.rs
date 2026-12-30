@@ -2,6 +2,7 @@
 
 mod grid;
 mod pictures;
+mod print;
 mod soil;
 
 use glam::Affine3A;
@@ -9,6 +10,7 @@ use serde_json::Value;
 
 use self::grid::Grid;
 use self::pictures::Pictures;
+pub use self::print::Print;
 pub use self::soil::Soil;
 use crate::error::Error;
 use crate::folders::Folders;
@@ -36,6 +38,7 @@ pub struct Ground<T = usize> {
     layers: Vec<Layer<T>>,
     sharpness: Option<f32>,
     soil: Soil,
+    prints: [Option<Print<T>>; 2],
 }
 
 impl<T> Ground<T> {
@@ -78,7 +81,13 @@ impl<T> Ground<T> {
         self.sharpness
     }
 
-    /// Replaces all textures, or returns nothing if one of them has no replacement.
+    /// Returns what bare feet and shoes leave on soft ground, unless it can't be shown.
+    #[must_use]
+    pub fn prints(&self) -> &[Option<Print<T>>; 2] {
+        &self.prints
+    }
+
+    /// Replaces all textures, or returns nothing if one of a layer has no replacement.
     pub(crate) fn with<U>(
         self,
         find: &mut impl FnMut(&T, Content) -> Option<U>,
@@ -91,6 +100,7 @@ impl<T> Ground<T> {
             cover: self.cover,
             sharpness: self.sharpness,
             soil: self.soil,
+            prints: self.prints.map(|print| print?.with(find)),
         })
     }
 }
@@ -144,6 +154,7 @@ impl Ground<String> {
             place,
         };
         Ok(Ground {
+            prints: [None, None],
             soil,
             layers,
             tiles,
@@ -151,6 +162,18 @@ impl Ground<String> {
             cover,
             sharpness: sharpness(&json["MaterialSettings"]),
         })
+    }
+
+    /// Reads what feet leave on it, if any part of it is soft.
+    pub(crate) fn read_prints(&mut self, folders: &Folders, problems: &mut Vec<String>) {
+        if self.layers.iter().any(|layer| layer.is_soft) {
+            self.prints = Print::FILES.map(|name| {
+                let print = Print::open(folders, name);
+                print
+                    .map_err(|e| problems.push(format!("{name}: {e}")))
+                    .ok()
+            });
+        }
     }
 }
 
@@ -281,9 +304,14 @@ mod tests {
         )
         .unwrap();
         let place = Affine3A::from_translation(Vec3::new(0.0, 0.0, 10.0));
-        let ground = Ground::open(&Folders::only(folder.clone()), "a.terrain", place).unwrap();
+        let folders = Folders::only(folder.clone());
+        let mut ground = Ground::open(&folders, "a.terrain", place).unwrap();
+        let mut problems = Vec::new();
+        ground.read_prints(&folders, &mut problems);
         fs::remove_dir_all(folder).unwrap();
 
+        // Without the files for prints, everything else is still there.
+        assert_eq!((ground.prints(), problems.len()), (&[None, None], 2));
         assert_eq!(ground.tiles.len(), 4);
         assert_eq!(
             ground.layers,

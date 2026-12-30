@@ -3,7 +3,7 @@
 use super::prefab::Prefab;
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::{sprite, texture};
+use crate::json::sprite;
 use crate::names::Names;
 use crate::texture::Content;
 
@@ -23,25 +23,19 @@ pub enum Sprite {
     Bubble,
     /// Is a drop of water.
     Drop,
-    /// Is what a bare foot leaves on the ground.
-    Paw,
-    /// Is what a shoe leaves on the ground.
-    Shoe,
 }
 
 impl Sprite {
     /// Are all pictures, in the order of their numbers.
-    pub const ALL: [Sprite; 7] = [
+    pub const ALL: [Sprite; 5] = [
         Sprite::Sparkle,
         Sprite::Ripple,
         Sprite::Splash,
         Sprite::Bubble,
         Sprite::Drop,
-        Sprite::Paw,
-        Sprite::Shoe,
     ];
 
-    /// Returns the file that shows it, and the name of the object or of the texture in there.
+    /// Returns the file that shows it, and the name of the object in there.
     fn source(self) -> (&'static str, &'static str) {
         match self {
             Sprite::Sparkle => ("fx/shiny_sparks.prefab", "shiny_sparks"),
@@ -49,18 +43,11 @@ impl Sprite {
             Sprite::Splash => ("fx/splash_mouse.prefab", "Splash"),
             Sprite::Bubble => ("fx/splash_mouse.prefab", "Bubbles"),
             Sprite::Drop => ("fx/shake_burst.prefab", "shake_burst"),
-            Sprite::Paw => ("textures/fx/decal/paw_print.decal", "ColorTexture"),
-            Sprite::Shoe => ("textures/fx/decal/shoe_print.decal", "ColorTexture"),
         }
     }
 
     fn read(self, folders: &Folders) -> Result<String, Error> {
         let (file, name) = self.source();
-        if matches!(self, Sprite::Paw | Sprite::Shoe) {
-            let print = folders.open(file, "print")?.json()?;
-            let picture = texture(&print[name]).ok_or(Error::Missing("picture"))?;
-            return Ok(picture.to_owned());
-        }
         let prefab = folders.open(file, "prefab")?.json()?;
         let prefab = Prefab::new(&prefab["RootObject"]);
         let mut shown = prefab.all(SHOWN);
