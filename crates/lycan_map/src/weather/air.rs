@@ -1,6 +1,6 @@
 //! Describes light, haze, clouds and rain, and blends them from one weather to another.
 
-use glam::{Vec3, Vec4, Vec4Swizzles};
+use glam::{FloatExt, Vec3, Vec4, Vec4Swizzles};
 use serde_json::Value;
 
 use crate::error::Error;
@@ -36,7 +36,7 @@ pub struct Mist {
     pub sun: f32,
 }
 
-/// Is haze that has the color of the sky, and gets denser with the distance.
+/// Is haze that gets denser with the distance.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Distance {
     /// Is from how many inches on it can be seen.
@@ -47,6 +47,10 @@ pub struct Distance {
     pub falloff: f32,
     /// Is multiplied with the color of the sky.
     pub tint: Vec3,
+    /// Is how much of it only has the tint and shines around the sun, instead of the color of the sky.
+    pub plain: f32,
+    /// Is how much of the sky it covers.
+    pub on_sky: f32,
 }
 
 impl Air {
@@ -54,6 +58,8 @@ impl Air {
     pub(super) fn read(values: &Value, sun: Vec3, sky: Vec3) -> Result<Self, Error> {
         let number = |name| number(values, name);
         let color = |name| color(values, name);
+        // Weathers from before the update of December 2026 do not have these.
+        let share = |name| self::number(values, name).unwrap_or(0.0).clamp(0.0, 1.0);
         Ok(Air {
             sun_color: sun * color("SunLightColorMultiplier")?,
             sky_color: sky * color("SunAmbientColorMultiplier")?,
@@ -67,6 +73,8 @@ impl Air {
                 end: number("FogEnd")?,
                 falloff: number("FogFalloff")?,
                 tint: color("FogTint")?,
+                plain: share("FogConstantColor"),
+                on_sky: share("SkyAffect"),
             },
             clouds: number("MaxClouds")?.max(0.0),
             cloud_colors: [color("CloudsColor1")?, color("CloudsColor2")?],
@@ -88,13 +96,28 @@ impl Air {
             },
             distance: Distance {
                 start: number(self.distance.start, other.distance.start),
-                end: number(self.distance.end, other.distance.end),
+                end: self.distance.end_until(&other.distance, share),
                 falloff: number(self.distance.falloff, other.distance.falloff),
                 tint: color(self.distance.tint, other.distance.tint),
+                plain: number(self.distance.plain, other.distance.plain),
+                on_sky: number(self.distance.on_sky, other.distance.on_sky),
             },
             clouds: number(self.clouds, other.clouds),
             cloud_colors: [0, 1].map(|i| color(self.cloud_colors[i], other.cloud_colors[i])),
             rain: number(self.rain, other.rain),
+        }
+    }
+}
+
+impl Distance {
+    /// Returns where the haze hides everything between this one at 0 and another one at 1.
+    ///
+    /// Its density changes evenly, because otherwise all of the change would be at one end.
+    fn end_until(&self, other: &Self, share: f32) -> f32 {
+        let (one, other) = (self.end, other.end);
+        match one > 0.0 && other > 0.0 {
+            true => one.recip().lerp(other.recip(), share).recip(),
+            false => one.lerp(other, share),
         }
     }
 }
@@ -105,4 +128,29 @@ pub(super) fn color(values: &Value, name: &'static str) -> Result<Vec3, Error> {
     color
         .filter(|color| color.is_finite())
         .ok_or(Error::Missing(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn haze_gets_denser_evenly() {
+        let air = |end, plain| Air {
+            distance: Distance {
+                end,
+                plain,
+                ..Distance::default()
+            },
+            ..Air::default()
+        };
+        let half = air(200_000.0, 0.0).blend(&air(10_000.0, 1.0), 0.5).distance;
+        assert!((half.end - 19_047.62).abs() < 0.1, "{}", half.end);
+        assert_eq!(half.plain, 0.5);
+        // There is no density without any haze.
+        assert_eq!(
+            air(0.0, 0.0).blend(&air(10_000.0, 0.0), 0.5).distance.end,
+            5000.0
+        );
+    }
 }

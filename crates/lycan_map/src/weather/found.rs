@@ -190,7 +190,8 @@ mod tests {
             "SunLightColorMultiplier": color, "SunAmbientColorMultiplier": color,
             "MaxClouds": 50, "CloudsColor1": color, "CloudsColor2": color,
             "VolumeFogStrength": 0.05, "VolumeFogTint": "3,3,3,1", "SunFog": 2,
-            "FogStart": 0, "FogEnd": 200_000, "FogFalloff": 3, "FogTint": color, "RainRate": 500,
+            "FogStart": 0, "FogEnd": 200_000, "FogFalloff": 3, "FogTint": color, "SkyAffect": 0.75,
+            "RainRate": 500,
         }});
         let write = |json: &Value| {
             let bytes = file(&[("DATA", json.to_string().as_bytes())], b"");
@@ -218,6 +219,7 @@ mod tests {
         let air = weather.air(&Change::default());
         let expected = (Vec3::ONE, 50.0, 500.0);
         assert_eq!((air.sun_color, air.clouds, air.rain), expected);
+        assert_eq!((air.distance.on_sky, air.distance.plain), (0.75, 0.0));
         assert_eq!(
             weather.mist,
             Some([Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 2.0)])

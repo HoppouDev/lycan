@@ -13,6 +13,17 @@ struct Haze {
     has_sky: u32,
     blur: vec2<f32>,
     mist: vec3<f32>,
+    plain: f32,
+    glow: vec3<f32>,
+    on_sky: f32,
+}
+
+/// Returns how much is hidden at a distance in inches, by haze with this start, end and falloff.
+fn hidden_at(distance: f32, range: vec3<f32>) -> f32 {
+    if range.y <= 0.0 {
+        return 0.0;
+    }
+    return pow(saturate((distance - range.x) / max(range.y - range.x, 0.001)), range.z);
 }
 
 /// Returns a direction as the pictures of the sky have it.

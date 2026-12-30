@@ -50,6 +50,12 @@ pub(crate) struct Haze {
     blur: Vec2,
     /// Is the color of the mist.
     mist: Vec3,
+    /// Is how much of the haze for far away has only its tint, and shines around the sun.
+    plain: f32,
+    /// Is the light of the sun.
+    glow: Vec3,
+    /// Is how much of the sky that haze covers.
+    on_sky: f32,
 }
 
 /// Creates the picture for the haze.
@@ -112,6 +118,9 @@ impl Haze {
             falloff: distance.falloff,
             blur: blur.unwrap_or_default().into(),
             mist: mist.tint,
+            plain: distance.plain,
+            glow: air.sun_color,
+            on_sky: distance.on_sky,
             ..default()
         }
     }

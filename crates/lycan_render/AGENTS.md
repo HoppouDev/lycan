@@ -75,6 +75,7 @@ What throws shadows also leaves shafts of light in mist, but as in the game only
 Each cell looks for the sun at places that never change, because shafts of light flicker otherwise.
 Mist only shows with `HasMist`, because the game has none without volumetric fog.
 It reaches as far as in the game, and a few layers behind that have the haze that hides what is far away.
+That haze has the color of the sky, or its own color with a glow around the sun, or something in between.
 `show.wesl` puts it over everything solid, and the sky behind that, but not behind a map that is cut open.
 Whatever is drawn later, such as water, glass and sprites, has to read the picture itself with `haze.wesl`.
 The view from above has no haze, because nothing is farther away there.

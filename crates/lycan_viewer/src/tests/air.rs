@@ -71,6 +71,7 @@ fn hazy() -> Air {
             end: 8.0 / METERS,
             falloff: 1.0,
             tint: Vec3::splat(0.5),
+            ..default()
         },
         ..default()
     }
@@ -85,6 +86,33 @@ fn haze_takes_its_color_from_the_sky_and_does_not_cover_it() {
     assert!(is_close(middle, [0, 125, 0]), "the shape is {middle:?}");
     let sky = color_at(&picture, uvec2(5, 5));
     assert!(is_close(sky, [19, 207, 3]), "the sky is {sky:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn plain_haze_has_its_own_color_and_covers_the_sky() {
+    let mut air = hazy();
+    air.distance.plain = 1.0;
+    air.distance.tint = Vec3::Z * 0.5;
+    air.distance.on_sky = 1.0;
+    let mut stage = below(BLACK, &[("clear", air)]);
+    let picture = take_last_picture(&mut stage);
+    for pixel in [picture.size() / 2, uvec2(5, 5)] {
+        let color = color_at(&picture, pixel);
+        assert!(color.blue > 0.4 && color.green < 0.3, "it is {color:?}");
+    }
+    // The sun is beside the camera, so the light around it is stronger on one side.
+    air.distance.tint = Vec3::ZERO;
+    air.sun_color = Vec3::X;
+    let mut stage = below(BLACK, &[("clear", air)]);
+    let eye = Transform::from_xyz(0.0, 6.0, 0.0);
+    let mut red = |ahead: Vec3| {
+        put_camera(stage.world(), eye.looking_to(ahead, Vec3::Y));
+        let picture = take_last_picture(&mut stage);
+        color_at(&picture, picture.size() / 2).red
+    };
+    let (toward, away) = (red(vec3(0.66, 0.75, 0.0)), red(vec3(-0.66, 0.2, 0.0)));
+    assert!(toward > away + 0.3, "{toward} is not brighter than {away}");
 }
 
 #[test]

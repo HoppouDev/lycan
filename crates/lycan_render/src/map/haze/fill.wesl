@@ -14,7 +14,7 @@ import bevy_pbr::render::{
 };
 import bevy_render::maths::PI;
 import lycan_render::map::haze::haze::{NEAR_LAYERS, NEAREST, far_ahead, near_ahead};
-import lycan_render::map::haze::look::{Haze, on_sky};
+import lycan_render::map::haze::look::{Haze, hidden_at, on_sky};
 import lycan_render::map::materials::units::INCH;
 
 @group(2) @binding(0) var<uniform> haze: Haze;
@@ -37,6 +37,12 @@ const BALL_AHEAD: f32 = 258.0;
 const BALL_RADIUS: f32 = 1054.0;
 /// Is how many inches away from the camera mist has the last shadows.
 const LAST_SHADOWS: f32 = 3044.0;
+/// Is how far away the sky is in inches, for the haze in front of it.
+const SKY: f32 = 100000.0;
+/// Is over how many inches plain haze blurs the sky, which starts out as blurred as it can be.
+const PLAIN_BLUR: f32 = 2000.0;
+/// Is how fast the glow of plain haze gets darker away from the sun (`SunLobe`).
+const LOBE: f32 = 3.248;
 /// Is a depth that everything has which is not too far away to throw a shadow in the ball.
 const HIGHEST: f32 = 0.99999;
 
@@ -107,11 +113,17 @@ fn around(place: vec3<f32>) -> vec3<f32> {
 }
 
 /// Returns the color of the haze that hides what is far away, and how much it hides (`Calculate`).
-fn far_haze(direction: vec3<f32>, distance: f32) -> vec4<f32> {
-    let share = saturate((distance - haze.start) / max(haze.end - haze.start, 0.001));
-    let level = mix(haze.blur.x, haze.blur.y, share) * f32(textureNumLevels(sky) - 1u);
+///
+/// The game blends all values of two hazes, of which one is plain.
+fn far_haze(direction: vec3<f32>, toward_sun: f32, distance: f32) -> vec4<f32> {
+    let range = mix(vec2<f32>(haze.start, haze.end), vec2<f32>(0.0, PLAIN_BLUR), haze.plain);
+    let blur = mix(haze.blur, vec2<f32>(1.0, 0.0), haze.plain);
+    let share = saturate((distance - range.x) / max(range.y - range.x, 0.001));
+    let level = mix(blur.x, blur.y, share) * f32(textureNumLevels(sky) - 1u);
     let color = textureSampleLevel(sky, smooth_sampler, on_sky(direction), level).rgb;
-    return vec4<f32>(color * haze.tint, pow(share, haze.falloff));
+    let glow = haze.glow * haze.plain * pow(1.0 + LOBE * (1.0 - toward_sun), -1.5);
+    let hidden = hidden_at(distance, vec3<f32>(haze.start, haze.end, haze.falloff));
+    return vec4<f32>(mix(color, vec3<f32>(1.0), haze.plain) * haze.tint + glow, hidden);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -130,7 +142,8 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
     let sight = sight_through((vec2<f32>(id.xy) + 0.5) / across);
     let direction = normalize(sight);
     let stretch = length(sight);
-    let phase = scattered(dot(direction, lights.directional_lights[0].direction_to_light));
+    let toward_sun = dot(direction, lights.directional_lights[0].direction_to_light);
+    let phase = scattered(toward_sun);
 
     var light = vec3<f32>(0.0);
     var thickness = 0.0;
@@ -156,10 +169,10 @@ fn fill(@builtin(global_invocation_id) id: vec3<u32>) {
             let first = NEAR_LAYERS - 1u;
             ahead = far_ahead(f32(i - first), f32(size.z - 1u - NEAR_LAYERS));
         }
-        // The game puts mist in front of the other haze, which never covers the sky.
+        // The game puts mist in front of the other haze, which covers only a part of the sky.
         let is_sky = i == size.z - 1u;
-        let far = far_haze(direction, ahead * stretch);
-        let hidden = select(far.a, 0.0, is_sky || haze.end <= 0.0);
+        let far = far_haze(direction, toward_sun, select(ahead * stretch, SKY, is_sky));
+        let hidden = far.a * select(1.0, haze.on_sky, is_sky);
         let left = exp(-thickness);
         let shown = vec4<f32>(light + left * hidden * far.rgb, left * (1.0 - hidden));
         textureStore(picture, vec3<u32>(id.xy, i), shown);
