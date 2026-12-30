@@ -1973,6 +1973,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "clr-profiler-il"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f348215fbc3f9e2af06174b63531f186191a0a4b7ea85bc07ed0efd9801d9143"
+dependencies = [
+ "bitflags 2.13.2",
+ "clr-profiler-sys",
+]
+
+[[package]]
+name = "clr-profiler-sys"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8e2bad4702105948cbd6f48b34a0291b3b2097ebb13d09dc4c63c116cbca728"
+dependencies = [
+ "bitflags 2.13.2",
+]
+
+[[package]]
+name = "clrhook"
+version = "0.1.0"
+source = "git+https://github.com/HoppouDev/clrhook.git#6987a69c5af18cce9ff8ad2d1e0444edcb664286"
+dependencies = [
+ "clr-profiler-il",
+ "clr-profiler-sys",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "clru"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4178,6 +4207,16 @@ dependencies = [
  "lycan_recording",
  "mat",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "lycan_hooks"
+version = "0.1.0"
+dependencies = [
+ "clrhook",
+ "lycan",
+ "lycan_map",
+ "mat",
 ]
 
 [[package]]

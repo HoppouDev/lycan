@@ -1,0 +1,20 @@
+[package]
+name = "lycan_hooks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+clrhook.workspace = true
+lycan.workspace = true
+
+[dev-dependencies]
+lycan_map.workspace = true
+mat.workspace = true
+
+[lints]
+workspace = true

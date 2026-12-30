@@ -46,10 +46,9 @@ impl Folders {
         let item = items
             .filter(|item| item.join(&scene).is_file())
             .max_by_key(changed)?;
-        let game = |library: &PathBuf| library.join("steamapps/common/sbox");
         let shared = libraries
             .iter()
-            .flat_map(|library| SHARED.map(|folder| game(library).join(folder)));
+            .flat_map(|library| SHARED.map(|folder| installed(library).join(folder)));
         let folders = [item].into_iter().chain(shared).collect();
         Some(Folders { folders })
     }
@@ -73,6 +72,20 @@ impl Folders {
             folders: vec![folder],
         }
     }
+}
+
+/// Returns the folder with the game itself, if it is on this computer.
+pub fn game() -> Option<PathBuf> {
+    let steam = env::home_dir()?.join(".local/share/Steam");
+    let folders = libraries(&steam).into_iter();
+    folders
+        .map(|library| installed(&library))
+        .find(|folder| folder.is_dir())
+}
+
+/// Returns where the game is when a library of Steam has it.
+fn installed(library: &Path) -> PathBuf {
+    library.join("steamapps/common/sbox")
 }
 
 /// Returns the name of the compiled form of a file.

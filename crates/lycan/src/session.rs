@@ -9,6 +9,7 @@ use mat::{Memory, Process};
 use crate::error::Result;
 use crate::facts::{self, Facts, Look, Watch};
 use crate::game::GAME;
+use crate::hooks;
 use crate::objects::Objects;
 use crate::players::{self, Index, Sample};
 use crate::server::{self, Server};
@@ -51,6 +52,8 @@ pub struct Session {
     index: Index,
     watch: Watch,
     checks_left: u32,
+    /// Tells whether loading the hooks was tried, which needs no second time.
+    was_loaded: bool,
 }
 
 impl Session {
@@ -67,6 +70,7 @@ impl Session {
             index: Index::default(),
             watch: Watch::default(),
             checks_left: CHECKS,
+            was_loaded: false,
         })
     }
 
@@ -109,6 +113,30 @@ impl Session {
         Ok(State::Playing(samples))
     }
 
+    /// Looks for the hooks while nobody is found, loads them if they are missing, and returns what there is to say.
+    ///
+    /// This changes the running game, and without them short events can get lost.
+    pub fn hook(&mut self) -> Option<String> {
+        if self.watch.has_hooks() {
+            return None;
+        }
+        let mut news = None;
+        let mut ring = hooks::ring(&self.sbox, &self.objects.map);
+        if ring.is_none() && !self.was_loaded && hooks::can_load(&self.sbox, &self.objects.map) {
+            self.was_loaded = true;
+            news = Some(hooks::load(&self.sbox));
+            // Only a new map has the library.
+            if let Ok(map) = self.sbox.map() {
+                self.objects = Objects::new(map);
+                ring = hooks::ring(&self.sbox, &self.objects.map);
+            }
+        }
+        if let Some(ring) = ring {
+            self.watch.use_hooks(ring);
+        }
+        news
+    }
+
     /// Reads the server that the players are on, or nothing when nobody else can join.
     ///
     /// # Errors
@@ -133,14 +161,18 @@ impl Session {
 
     /// Reads what the animations of the players that were read last follow, each with their place in the samples.
     ///
-    /// Signals are only noticed during [`Session::wait`], and whoever can't be read right now is missing.
+    /// Without hooks, signals are only noticed during [`Session::wait`], and whoever can't be read right now is missing.
     pub fn motions(&mut self, samples: &[Sample]) -> Vec<(usize, Motion)> {
         let (watch, look) = self.look(samples);
         watch.motions(&look)
     }
 
-    /// Waits for some time, and notices the signals to animations meanwhile.
+    /// Waits for some time, and without hooks notices the signals to animations meanwhile.
     pub fn wait(&mut self, samples: &[Sample], time: Duration) {
+        if self.watch.is_hooked() {
+            sleep(time);
+            return;
+        }
         let end = Instant::now() + time;
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             sleep(left.min(GLANCE_INTERVAL));
@@ -155,7 +187,7 @@ impl Session {
         watch.read(&look)
     }
 
-    /// Notices what others call, for the next facts.
+    /// Notices what others call for the next facts, unless hooks do so.
     pub(crate) fn listen(&mut self, samples: &[Sample]) {
         let (watch, look) = self.look(samples);
         watch.listen(&look);

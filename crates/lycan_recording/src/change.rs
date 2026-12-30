@@ -79,14 +79,19 @@ pub enum Channel {
     RodSkin = 23,
     /// Has the skin of the bobber as a text.
     BobberSkin = 24,
-    /// Is a note of the minigame, which somebody else hit or missed.
+    /// Is a note of the minigame that somebody hit or missed.
     ///
+    /// The player at this computer is only in here with [hooks](Channel::Hooked).
     /// First comes how many milliseconds before the capture this was.
     /// Then comes 0 for up, 1 for down, 2 for left, 3 for right, 4 for a miss, and 5 when this got lost.
     Note = 25,
-    /// Is a new rank of somebody else, with how many milliseconds before the capture they got it.
+    /// Is a new rank of somebody, with how many milliseconds before the capture they got it.
+    ///
+    /// The player at this computer is only in here with [hooks](Channel::Hooked).
     RankUp = 26,
-    /// Is a photo that somebody else took, with how many milliseconds before the capture this was.
+    /// Is a photo that somebody took, with how many milliseconds before the capture this was.
+    ///
+    /// The player at this computer is only in here with [hooks](Channel::Hooked).
     PhotoTaken = 27,
     /// Has what somebody does until they end it, with up to three at once and the lowest number first.
     ///
@@ -94,7 +99,7 @@ pub enum Channel {
     Emote = 28,
     /// Is a gesture, with 2 for a wave, 7 for a nod, and 8 for shaking the head.
     ///
-    /// The same one twice in a row only counts once, because the game does not tell them apart.
+    /// Without [hooks](Channel::Hooked) the same one twice in a row only counts once, because the game does not tell them apart.
     Gesture = 29,
     /// Has 1 for holding a hand with the left one or 2 with the right one, and then whose it is as a line in `players.txt`.
     HeldHand = 30,
@@ -138,13 +143,25 @@ pub enum Channel {
     Signal = 41,
     /// Has how far the whole body of a player is tilted, first down and then to its right, in tenths of a degree.
     Tilt = 42,
+    /// Is a call that a player sent to others and that has no channel of its own, such as `SwingSeat.Push`.
+    ///
+    /// First comes how many milliseconds before the capture this was, and then its class and method as a text.
+    /// Only [hooks](Channel::Hooked) tell these, and those of somebody without a player belong to the world.
+    Call = 43,
+    /// Has 1 while hooks in the game tell what happens, so that no note, rank-up, photo, gesture or signal is missing.
+    ///
+    /// Without them, short events can get lost, and those of the player at this computer are missing.
+    Hooked = 44,
 }
 
 impl Channel {
     /// Returns whether a change tells that something happened, rather than how it is from now on.
     pub fn is_event(self) -> bool {
-        use Channel::{Chat, Gesture, Note, PhotoTaken, RankUp, Signal};
-        matches!(self, Note | RankUp | PhotoTaken | Gesture | Chat | Signal)
+        use Channel::{Call, Chat, Gesture, Note, PhotoTaken, RankUp, Signal};
+        matches!(
+            self,
+            Note | RankUp | PhotoTaken | Gesture | Chat | Signal | Call
+        )
     }
 
     /// Returns whether the first number says what the others are about, so that each one of them counts on its own.

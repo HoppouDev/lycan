@@ -11,6 +11,8 @@ use mat::Ptr64;
 use super::{Facts, Look, stored};
 use crate::error::Result;
 use crate::game::text;
+use crate::players::Sample;
+use crate::ring;
 use crate::server::owners;
 use crate::types::call::CallEntry;
 use crate::types::guid::Guid;
@@ -18,9 +20,19 @@ use crate::types::guid::Guid;
 const CALLS: &str = "[package.pom.mouse_fishing!Sandbox.RpcGuard._buckets]";
 
 /// Is in the place of a direction that can't be read.
-const LOST: i32 = 5;
+pub(super) const LOST: i32 = 5;
 
-/// Follows the calls of others.
+/// Are calls that other channels already have, with more to know about them.
+const KNOWN: [&str; 6] = [
+    "AddToLogBroadcast",
+    "AnimatorJump",
+    "BroadcastChatMessage",
+    "BroadcastInput",
+    "BroadcastInputSound",
+    "StartAction",
+];
+
+/// Follows the calls of others, and with hooks also those of the player at this computer.
 #[derive(Debug)]
 pub(super) struct Calls {
     /// Has the calls as they were last, and nothing before the first look at them.
@@ -34,10 +46,13 @@ pub(super) struct Calls {
 /// Is something that a player did.
 #[derive(Debug)]
 struct Event {
-    player: Guid,
+    /// Is the connection of the player, or nothing for the one at this computer.
+    player: Option<Guid>,
     channel: Channel,
     /// Is where a note went, as far as it could be read.
     direction: Option<i32>,
+    /// Is the class and method of a call that has no channel of its own.
+    name: Option<String>,
     at: Instant,
 }
 
@@ -57,24 +72,47 @@ impl Calls {
         self.result = self.notice(look);
     }
 
+    /// Notices a call that the hooks saw.
+    pub(super) fn hear(&mut self, call: ring::Event) {
+        let method = call.text.rsplit('.').next().unwrap_or_default();
+        if KNOWN.contains(&method) {
+            return;
+        }
+        let channel = channel(method).unwrap_or(Channel::Call);
+        let player = Guid(call.id);
+        self.events.push(Event {
+            player: (player != Guid::default()).then_some(player),
+            channel,
+            direction: None,
+            name: (channel == Channel::Call).then_some(call.text),
+            at: call.at,
+        });
+    }
+
     /// Adds the events since the last time.
     pub(super) fn read(&mut self, look: &Look, facts: &mut Facts) -> Result<()> {
         if !self.events.is_empty() {
             let owners = owners(look.sbox, &look.objects.map, look.samples)?;
             for event in self.events.drain(..) {
+                let player = event.of(look.samples, &owners);
+                let ago = event.at.elapsed().as_millis() as u32;
+                if let Some(name) = event.name {
+                    // A server without a player of its own calls something too.
+                    facts.add(player, event.channel, [ago.into(), name.into()]);
+                    continue;
+                }
                 // Whoever left has no player any more.
-                let Some(player) = owners.iter().position(|owner| *owner == event.player) else {
+                let Some(player) = player else {
                     continue;
                 };
                 let value = match event.channel {
                     Channel::Note => {
                         // The players were read again since then, in case the garbage collector moved them.
-                        let direction = event.direction.or_else(|| direction(look, event.player));
-                        direction.unwrap_or(LOST)
+                        let lost = || event.player.and_then(|player| direction(look, player));
+                        event.direction.or_else(lost).unwrap_or(LOST)
                     }
                     _ => 0,
                 };
-                let ago = event.at.elapsed().as_millis() as u32;
                 facts.add(Some(player), event.channel, [ago.into(), value.into()]);
             }
         }
@@ -92,18 +130,16 @@ impl Calls {
         let mut events = Vec::new();
         for call in new_calls(self.known.as_deref(), &calls) {
             let at = Instant::now();
-            let channel = match text(look.sbox, call.name.into())?.as_str() {
-                "BroadcastInputSound" => Channel::Note,
-                "BroadcastRankUpFX" => Channel::RankUp,
-                "TakePhotoFx" => Channel::PhotoTaken,
-                _ => continue,
+            let Some(channel) = channel(&text(look.sbox, call.name.into())?) else {
+                continue;
             };
             let is_note = channel == Channel::Note;
             events.push(Event {
-                player: call.caller,
+                player: Some(call.caller),
                 channel,
                 // The next note replaces it, so this can't wait for the capture.
                 direction: is_note.then(|| direction(look, call.caller)).flatten(),
+                name: None,
                 at,
             });
         }
@@ -111,6 +147,26 @@ impl Calls {
         self.events.append(&mut events);
         self.known = Some(calls);
         Ok(())
+    }
+}
+
+impl Event {
+    /// Returns the place of the player in the samples, whose owners are in the same order.
+    fn of(&self, samples: &[Sample], owners: &[Guid]) -> Option<usize> {
+        match self.player {
+            Some(player) => owners.iter().position(|owner| *owner == player),
+            None => samples.iter().position(|sample| sample.is_local),
+        }
+    }
+}
+
+/// Returns the channel that only consists of calls to this method.
+fn channel(method: &str) -> Option<Channel> {
+    match method {
+        "BroadcastInputSound" => Some(Channel::Note),
+        "BroadcastRankUpFX" => Some(Channel::RankUp),
+        "TakePhotoFx" => Some(Channel::PhotoTaken),
+        _ => None,
     }
 }
 
@@ -147,6 +203,7 @@ mod tests {
     use mat::bytemuck::Zeroable;
 
     use super::*;
+    use crate::players::tests::sample;
 
     /// Returns calls with these hash codes and times.
     fn calls<const N: usize>(calls: [(u32, f32); N]) -> [CallEntry; N] {
@@ -161,6 +218,39 @@ mod tests {
     fn new(known: Option<&[CallEntry]>, now: &[CallEntry]) -> Vec<u32> {
         let calls = new_calls(known, now);
         calls.iter().map(|call| call.hash_code).collect()
+    }
+
+    #[test]
+    fn a_call_without_a_caller_is_from_the_player_at_this_computer() {
+        let mut samples = ["other", "own"].map(|name| sample(name, "map"));
+        samples[0].is_local = false;
+        samples[1].is_local = true;
+        let owners = [Guid([1; 16]), Guid([2; 16])];
+        let mut calls = Calls::default();
+        for (id, text) in [
+            (0, "Some.TakePhotoFx"),
+            (1, "SwingSeat.Push"),
+            (1, "Some.BroadcastInput"),
+            (9, "SwingSeat.Push"),
+        ] {
+            calls.hear(ring::Event {
+                kind: ring::Kind::Call,
+                id: [id; 16],
+                text: text.to_owned(),
+                at: Instant::now(),
+            });
+        }
+        let found: Vec<_> = calls
+            .events
+            .iter()
+            .map(|event| (event.channel, event.of(&samples, &owners)))
+            .collect();
+        let expected = [
+            (Channel::PhotoTaken, Some(1)),
+            (Channel::Call, Some(0)),
+            (Channel::Call, None),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

@@ -13,6 +13,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `players/layout.rs` | Checks that the classes of the game are still as we know them |
 | `server.rs` | Reads the server and who is connected |
 | `facts/` | Reads what else gets recorded, with a file for each group of channels |
+| `hooks.rs` | Loads the library of `lycan_hooks` into the game, and finds it there |
+| `ring.rs` | Describes the memory in which the hooks leave events, for both sides |
 | `game.rs` | Finds things by their names in the game's code |
 | `types/` | Mirrors the engine's classes as they lie in memory, with a file for each |
 | `objects.rs` | Reads objects of a gamemode by the names of their fields |
@@ -36,8 +38,10 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - A group that can't be read is left out with a message, so that an update of the game never stops a recording.
 - The player at this computer always gets id 0, so a recording can only start with them.
 - Captures are in the order of time, so date them with `clock::unix_time` and not with `SystemTime`.
-- The game keeps only the last call of each kind, so `Session::listen` has to run every `LISTEN_INTERVAL`, also between captures.
-- Signals to animations are gone after a few milliseconds, so whoever needs them waits with `Session::wait`, which looks at each one of these.
+- Hooks only count once `facts/hooked.rs` knows that they see everything, and until then everything is read as if there were none.
+- The hooks stay in the game until it closes, so a change to the layout of `Ring` needs a new number in the name `LYCAN_RING_1`.
+- Without hooks, the game keeps only the last call of each kind, so `Session::listen` has to run every `LISTEN_INTERVAL`, also between captures.
+- Without hooks, signals to animations are gone after a few milliseconds, so whoever needs them waits with `Session::wait`, which looks at each one of these.
 - A capture is written in one piece, so that a recorder can be stopped at any time.
 - A busy disk can hold up a write for half a second, so the thread that reads must never use the disk.
 - A recorder locks its captures, and nothing may delete a recording while they are locked.

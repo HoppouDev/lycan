@@ -4,6 +4,7 @@
 
 mod calls;
 mod fishing;
+mod hooked;
 mod looks;
 mod motions;
 mod moves;
@@ -19,6 +20,7 @@ use lycan_recording::motion::Motion;
 use mat::{Addr, Memory, Process, Ptr64};
 
 use self::calls::Calls;
+use self::hooked::{Hooked, Source};
 pub(crate) use self::looks::outfits;
 use self::motions::Motions;
 use self::talk::Talk;
@@ -27,6 +29,7 @@ use crate::error::{Error, Result};
 use crate::game::{entries, find, text};
 use crate::objects::{Object, Objects};
 use crate::players::{Index, Sample};
+use crate::ring::Kind;
 use crate::server::owners;
 use crate::session::INTERVAL;
 use crate::types::game_object::GameObject;
@@ -303,37 +306,68 @@ pub(crate) struct Watch {
     calls: Calls,
     talk: Talk,
     motions: Motions,
+    hooked: Hooked,
     /// Belongs to those that remember something.
-    memory_failures: [Failures; 3],
+    memory_failures: [Failures; 4],
 }
 
 impl Watch {
+    /// Takes what happens from the hooks, whose events are at this address.
+    pub(crate) fn use_hooks(&mut self, ring: Addr) {
+        self.hooked = Hooked::new(ring);
+    }
+
+    /// Returns whether there are hooks, even if they can still miss something.
+    pub(crate) fn has_hooks(&self) -> bool {
+        self.hooked.is_there()
+    }
+
+    /// Returns whether hooks tell everything, so that nobody has to listen.
+    pub(crate) fn is_hooked(&self) -> bool {
+        self.hooked.source() == Source::Hooks
+    }
+
     /// Notices what others called since the last time.
     pub(crate) fn listen(&mut self, look: &Look) {
-        if look.is_mouse() {
+        if look.is_mouse() && !self.is_hooked() {
             self.calls.listen(look);
         }
     }
 
     /// Notices the signals to animations since the last time.
     pub(crate) fn listen_to_motions(&mut self, look: &Look) {
-        self.motions.listen(look);
+        if !self.is_hooked() {
+            self.motions.listen(look);
+        }
     }
 
     /// Reads only what animations follow, and leaves out what can't be read right now.
     pub(crate) fn motions(&mut self, look: &Look) -> Vec<(usize, Motion)> {
-        let mut motions = Vec::new();
+        let mut facts = Facts::default();
         if look.is_mouse() {
             // Whatever is missing now most likely comes with the next look.
-            let _ = self.motions.read(look, &mut motions);
+            let _ = self.hear(look, &mut facts);
+            let _ = self.motions.read(look, &mut facts, self.hooked.source());
         }
-        motions
+        facts.motions
     }
 
     /// Forgets calls and signals, because those from a time without players have no capture.
     pub(crate) fn pause(&mut self) {
         self.calls = Calls::default();
         self.motions = Motions::default();
+        self.hooked.pause();
+    }
+
+    /// Takes what the hooks told since the last time.
+    fn hear(&mut self, look: &Look, facts: &mut Facts) -> Result<()> {
+        for event in self.hooked.read(look, facts)? {
+            match event.kind {
+                Kind::Signal => self.motions.hear(&event),
+                Kind::Call => self.calls.hear(event),
+            }
+        }
+        Ok(())
     }
 
     /// Reads the groups whose turn it is.
@@ -348,13 +382,17 @@ impl Watch {
             }
         }
         if look.is_mouse() {
+            let hooked = self.hear(look, &mut facts);
+            facts.add(None, Channel::Hooked, [self.is_hooked().into()]);
+            let source = self.hooked.source();
             let calls = self.calls.read(look, &mut facts);
-            let talk = self.talk.read(look, &mut facts);
-            let motions = self.motions.read(look, &mut facts.motions);
+            let talk = self.talk.read(look, &mut facts, source);
+            let motions = self.motions.read(look, &mut facts, source);
             let results = [
                 ("notes, rank-ups and photos", calls),
                 ("chat and gestures", talk),
                 ("animations", motions),
+                ("what the hooks tell", hooked),
             ];
             for ((name, result), failures) in results.into_iter().zip(&mut self.memory_failures) {
                 if let Some(e) = failures.count(result) {

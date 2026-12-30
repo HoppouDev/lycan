@@ -1,14 +1,14 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-# Keeps `cargo run` short.
-default-members = ["crates/lycan_viewer"]
+# Keeps `cargo run` short, and lets `cargo build` also build the hooks, which `cargo run` leaves out.
+default-members = ["crates/lycan_hooks", "crates/lycan_viewer"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-# This is the release that mat needs.
-rust-version = "1.100.0"
+# This is the release that clrhook needs.
+rust-version = "1.100.1"
 
 [workspace.dependencies]
 # The viewer draws 3D meshes and lines into pictures, which Slint shows in its window.
@@ -32,6 +32,8 @@ bevy = {
   ]
 }
 bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
+# Lets Rust functions run when methods of the game do.
+clrhook = { git = "https://github.com/HoppouDev/clrhook.git" }
 colorous = { version = "1.0.16", default-features = false }
 # Only the benchmark uses it, and no plots or threads of it.
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }

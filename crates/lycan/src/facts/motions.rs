@@ -7,13 +7,18 @@ use std::mem;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use lycan_recording::change::Channel;
 use lycan_recording::motion::{FACE, Motion, Setting};
 use mat::{Addr, Memory, Ptr64};
 
-use super::{Look, stored};
+use super::calls::LOST;
+use super::hooked::Source;
+use super::talk::GESTURES;
+use super::{Facts, Look, stored};
 use crate::error::Result;
 use crate::game::{entries, find, text};
 use crate::objects::Object;
+use crate::ring::{ACTION, DIRECTION, Event, PRESSED};
 use crate::types::animation::{AnimationEntry, SignalEntry};
 use crate::types::dictionary::{Dictionary, DictionaryEntry};
 use crate::types::guid::Guid;
@@ -29,8 +34,6 @@ const RESETS: &str = "package.pom.mouse_fishing!Sandbox.PlayerAnimGraphResetSyst
 /// Is where an array has its length.
 const LENGTH: u64 = 8;
 
-/// Is the only signal that has a value of its own.
-const ACTION: &str = "action";
 /// Are on while an action goes on that began with its signal.
 const LASTING: [&str; 2] = ["action_loop", "action_loop_idle"];
 /// Are signals, whose stored values say nothing.
@@ -76,7 +79,9 @@ pub(super) struct Motions {
     /// Has the signals as they were last.
     known: Vec<SignalEntry>,
     /// Has the last action of each model, and when it was last there.
-    actions: HashMap<Addr, (Arc<str>, Instant)>,
+    actions: HashMap<Guid, (Arc<str>, Instant)>,
+    /// Has where the next note of each model goes, which only hooks tell.
+    directions: HashMap<Guid, String>,
     /// Has the ids of everyone who was there last time.
     present: HashSet<Guid>,
     /// Has the signals that no capture has yet.
@@ -88,10 +93,13 @@ pub(super) struct Motions {
 /// Is a signal that a model got.
 #[derive(Debug)]
 struct Signal {
-    model: Addr,
+    /// Is the id of the model.
+    model: Guid,
     name: Arc<str>,
     value: Option<Arc<str>>,
     at: Instant,
+    /// Is the note or gesture that hooks saw with it, and what that is in the choices of the game.
+    fact: Option<(Channel, Option<Arc<str>>)>,
 }
 
 impl Default for Motions {
@@ -102,6 +110,7 @@ impl Default for Motions {
             version: 0,
             known: Vec::new(),
             actions: HashMap::new(),
+            directions: HashMap::new(),
             present: HashSet::new(),
             new: Vec::new(),
             result: Ok(()),
@@ -140,27 +149,93 @@ impl Motions {
 
     fn add(&mut self, look: &Look, signal: &SignalEntry) -> Result<()> {
         let at = Instant::now();
-        let model = signal.model.into();
+        let model = look.read(signal.model)?;
+        let id: Guid = model.get("_id._a")?;
         let name = text(look.sbox, signal.name.into())?;
         let mut value = None;
         if name == ACTION {
-            let [action] = stored::read(look, &look.read(model)?, [ACTION])?;
-            let Some(action) = action.and_then(|action| self.choice(ACTION, action)) else {
+            let [action] = stored::read(look, &model, [ACTION])?;
+            value = action.and_then(|action| self.choice(ACTION, action));
+            let Some(action) = &value else {
                 return Ok(());
             };
-            let before = self.actions.insert(model, (Arc::clone(&action), at));
-            if before.is_some_and(|(last, seen)| last == action && at - seen < PAUSE) {
+            if !self.is_new(id, action, at) {
                 return Ok(());
             }
-            value = Some(action);
         }
+        self.new.push(Signal {
+            model: id,
+            name: name.into(),
+            value,
+            at,
+            fact: None,
+        });
+        Ok(())
+    }
+
+    /// Notices a signal that the hooks saw.
+    pub(super) fn hear(&mut self, signal: &Event) {
+        let (name, value) = match signal.text.split_once(' ') {
+            Some((name, value)) => (name, Some(value)),
+            None => (signal.text.as_str(), None),
+        };
+        let model = Guid(signal.id);
+        let value: Option<Arc<str>> = match (name, value) {
+            (DIRECTION, Some(direction)) => {
+                self.directions.insert(model, direction.to_owned());
+                return;
+            }
+            (_, value) => value.map(Arc::from),
+        };
+        let fact = match &value {
+            Some(action) if !self.is_new(model, action, signal.at) => return,
+            Some(action) => Some((Channel::Gesture, Some(Arc::clone(action)))),
+            None if name == PRESSED => {
+                let direction = self.directions.get(&model).map(|text| text.as_str().into());
+                Some((Channel::Note, direction))
+            }
+            None => None,
+        };
         self.new.push(Signal {
             model,
             name: name.into(),
             value,
-            at,
+            at: signal.at,
+            fact,
         });
-        Ok(())
+    }
+
+    /// Returns whether a model did something else before, or this one some time ago.
+    fn is_new(&mut self, model: Guid, action: &Arc<str>, at: Instant) -> bool {
+        let before = self.actions.insert(model, (Arc::clone(action), at));
+        before.is_none_or(|(last, seen)| {
+            last != *action || at.saturating_duration_since(seen) >= PAUSE
+        })
+    }
+
+    /// Returns which choice a text is.
+    fn number(&self, name: &str, choice: &str) -> Option<i32> {
+        let place = self
+            .choices
+            .get(name)?
+            .iter()
+            .position(|one| **one == *choice)?;
+        i32::try_from(place).ok()
+    }
+
+    /// Adds the note or the gesture that a signal stands for.
+    fn add_fact(&self, player: usize, signal: &Signal, facts: &mut Facts) {
+        let Some((channel, choice)) = &signal.fact else {
+            return;
+        };
+        let number = |name| self.number(name, choice.as_deref()?);
+        if *channel == Channel::Note {
+            let ago = signal.at.elapsed().as_millis() as u32;
+            let direction = number(DIRECTION).unwrap_or(LOST);
+            facts.add(Some(player), *channel, [ago.into(), direction.into()]);
+        } else if let Some(gesture) = number(ACTION).filter(|action| GESTURES.contains(action)) {
+            facts.add(Some(player), *channel, [gesture.into()]);
+        }
     }
 
     /// Returns what a number stands for, if it is a choice.
@@ -170,27 +245,29 @@ impl Motions {
     }
 
     /// Adds the values of everyone as they are now, and the signals since the last time.
-    pub(super) fn read(&mut self, look: &Look, motions: &mut Vec<(usize, Motion)>) -> Result<()> {
+    pub(super) fn read(&mut self, look: &Look, facts: &mut Facts, source: Source) -> Result<()> {
         if self.choices.is_empty() {
             self.choices = choices(look)?;
         }
-        // The garbage collector can move the signals at any time.
-        self.signals = Some(signals(look)?);
+        if source == Source::Traces {
+            // The garbage collector can move the signals at any time.
+            self.signals = Some(signals(look)?);
+        }
         let mut models = Vec::new();
         let mut present = HashSet::new();
         let result = look.each(|player, mouse| {
             let animation = look.follow(mouse, "PlayerAnimationController")?;
             let model = look.follow(&animation, "PlayerModel")?;
-            models.push((model.at(), player));
+            models.push((model.get::<Guid>("_id._a")?, player));
             let id: Guid = mouse.get("_id._a")?;
             let values = self.values(look, mouse, &animation, &model)?;
             let values = values.into_iter().map(|(name, value)| Motion::Value {
                 name: name.into(),
                 value,
             });
-            motions.extend(values.map(|motion| (player, motion)));
+            facts.motions.extend(values.map(|motion| (player, motion)));
             let [pitch, roll] = look.samples[player].tilt;
-            motions.push((player, Motion::Tilt { pitch, roll }));
+            facts.motions.push((player, Motion::Tilt { pitch, roll }));
             if !self.present.contains(&id)
                 && let Some(value) = self.lasting(look, &model)?
             {
@@ -199,22 +276,23 @@ impl Motions {
                     value: Some(value),
                     ago: Duration::ZERO,
                 };
-                motions.push((player, signal));
+                facts.motions.push((player, signal));
             }
             present.insert(id);
             Ok(())
         });
-        for signal in self.new.drain(..) {
+        for signal in mem::take(&mut self.new) {
             // Whoever left has no model any more.
             let Some((_, player)) = models.iter().find(|(model, _)| *model == signal.model) else {
                 continue;
             };
+            self.add_fact(*player, &signal, facts);
             let motion = Motion::Signal {
                 name: signal.name,
                 value: signal.value,
                 ago: signal.at.elapsed(),
             };
-            motions.push((*player, motion));
+            facts.motions.push((*player, motion));
         }
         self.present = present;
         self.actions.retain(|_, (_, seen)| seen.elapsed() < PAUSE);
@@ -373,10 +451,76 @@ mod tests {
     use glam::{EulerRot, Quat, Vec3};
     use lycan_map::{Actor, Animations, Value, Wardrobe};
 
+    use super::super::{Fact, Word};
     use super::*;
     use crate::players::Sample;
+    use crate::ring::Kind;
     use crate::session::{INTERVAL, Session, State};
     use crate::types::game_object::GameObject;
+
+    /// Returns the notes and gestures of a model, for signals at these times in milliseconds.
+    fn facts<const N: usize>(signals: [(u64, &str); N]) -> Vec<(Channel, u32)> {
+        let choices = |names: &[&str]| names.iter().map(|name| Arc::from(*name)).collect();
+        let mut motions = Motions::default();
+        let directions = choices(&["UP", "DOWN", "LEFT", "RIGHT", "FAIL"]);
+        motions.choices.insert(DIRECTION.to_owned(), directions);
+        let actions = choices(&["NONE", "FALLING", "WAVE", "CLAP"]);
+        motions.choices.insert(ACTION.to_owned(), actions);
+        let start = Instant::now();
+        for (time, text) in signals {
+            motions.hear(&Event {
+                kind: Kind::Signal,
+                id: [1; 16],
+                text: text.to_owned(),
+                at: start + Duration::from_millis(time),
+            });
+        }
+        let mut facts = Facts::default();
+        for signal in &motions.new {
+            motions.add_fact(0, signal, &mut facts);
+        }
+        let number = |word: &Word| match word {
+            Word::Number(number) => *number,
+            other => panic!("{other:?}"),
+        };
+        let value = |fact: &Fact| match fact.channel {
+            Channel::Note => number(&fact.value[1]),
+            _ => number(&fact.value[0]),
+        };
+        let facts = facts.list.iter();
+        facts.map(|fact| (fact.channel, value(fact))).collect()
+    }
+
+    #[test]
+    fn a_note_goes_where_the_last_direction_was() {
+        let found = facts([
+            (0, "fish_input_pressed"),
+            (1, "fish_input_type LEFT"),
+            (1, "fish_input_pressed"),
+            (2, "fish_input_pressed"),
+            (3, "fish_input_type FAIL"),
+            (3, "fish_input_pressed"),
+            (4, "jump"),
+        ]);
+        let directions = found.into_iter().map(|(channel, value)| {
+            assert_eq!(channel, Channel::Note);
+            value
+        });
+        assert_eq!(directions.collect::<Vec<_>>(), [LOST as u32, 2, 2, 4]);
+    }
+
+    #[test]
+    fn a_gesture_counts_again_after_a_pause() {
+        let found = facts([
+            (0, "action WAVE"),
+            (100, "action WAVE"),
+            (250, "action WAVE"),
+            (600, "action WAVE"),
+            (610, "action CLAP"),
+            (620, "action WAVE"),
+        ]);
+        assert_eq!(found, [(Channel::Gesture, 2); 3]);
+    }
 
     #[test]
     fn numbers_only_change_in_whole_steps() {

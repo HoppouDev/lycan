@@ -101,6 +101,10 @@ fn follow(
             State::Playing(samples) if *has_started || samples[0].is_local => Arc::new(samples),
             _ => {
                 show("looking for you in the sandbox gamemode or Mouse Fishing");
+                if let Some(news) = session.hook() {
+                    show("");
+                    eprintln!("{news}");
+                }
                 sleep(SEARCH_INTERVAL);
                 continue;
             }

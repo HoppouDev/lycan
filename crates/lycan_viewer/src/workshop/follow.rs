@@ -53,6 +53,9 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
                 Ok(State::Playing(_) | State::Searching) => {
                     let text = "Looking for you in the sandbox gamemode or Mouse Fishing";
                     self.wait(text.to_owned())?;
+                    if let Some(news) = session.hook() {
+                        eprintln!("{news}");
+                    }
                     sleep(SEARCH_INTERVAL);
                 }
                 Err(e) => {

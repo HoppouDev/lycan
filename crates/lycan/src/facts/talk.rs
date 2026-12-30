@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use lycan_recording::change::Channel;
 use mat::Ptr64;
 
+use super::hooked::Source;
 use super::{Facts, Look, stored};
 use crate::error::Result;
 use crate::game::{entries, text};
@@ -14,7 +15,7 @@ use crate::objects::Object;
 use crate::types::guid::Guid;
 
 /// Has the numbers of a wave, a nod and a shake of the head.
-const GESTURES: [i32; 3] = [2, 7, 8];
+pub(super) const GESTURES: [i32; 3] = [2, 7, 8];
 
 /// Follows what people say.
 #[derive(Debug, Default)]
@@ -35,8 +36,8 @@ struct Said {
 }
 
 impl Talk {
-    /// Adds what is new since the last look.
-    pub(super) fn read(&mut self, look: &Look, facts: &mut Facts) -> Result<()> {
+    /// Adds what is new since the last look, without the gestures when hooks tell them.
+    pub(super) fn read(&mut self, look: &Look, facts: &mut Facts, source: Source) -> Result<()> {
         look.each(|player, mouse| {
             let animation = look.follow(mouse, "PlayerAnimationController")?;
             let model = look.follow(&animation, "PlayerModel")?;
@@ -61,7 +62,9 @@ impl Talk {
             }
             // Everything stays new until all of it was read.
             self.known.insert(id, now);
-            if let Some(gesture) = now.gesture_since(before) {
+            if source == Source::Traces
+                && let Some(gesture) = now.gesture_since(before)
+            {
                 facts.add(Some(player), Channel::Gesture, [gesture.into()]);
             }
             for message in new {

@@ -6,12 +6,14 @@ pub mod clock;
 pub mod ids;
 pub mod players;
 pub mod recorder;
+pub mod ring;
 pub mod server;
 pub mod session;
 
 mod error;
 mod facts;
 mod game;
+mod hooks;
 mod objects;
 mod types;
 

@@ -10,6 +10,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 | Module | Job |
 | --- | --- |
 | [lycan](crates/lycan/AGENTS.md) | Reads the running game and records it |
+| [lycan_hooks](crates/lycan_hooks/AGENTS.md) | Runs inside the game and notices what is over too soon to be read from outside |
 | [lycan_map](crates/lycan_map/AGENTS.md) | Reads the maps and characters of the game from the files that Steam keeps |
 | [lycan_recording](crates/lycan_recording/AGENTS.md) | Describes and loads recordings |
 | [lycan_render](crates/lycan_render/AGENTS.md) | Draws voxels and the map with its own shaders |
@@ -19,6 +20,8 @@ Read the `AGENTS.md` of a module before you change anything in it.
 
 `lycan_viewer` uses all others, and `lycan`, `lycan_volume` and `lycan_render` use `lycan_recording`.
 `lycan_render` also uses `lycan_map` and `lycan_volume`, and the tests of `lycan` use `lycan_map`.
+`lycan_hooks` uses `lycan` for the memory that both share, and its test uses `lycan_map`.
+No crate uses `lycan_hooks`, because `lycan` loads the built library into the game.
 No crate may depend on `lycan_viewer`.
 
 These folders are no source code of this project:
@@ -31,10 +34,12 @@ These folders are no source code of this project:
 
 | Command | Job |
 | --- | --- |
+| `cargo build --release` | Builds the program and the hooks, which `cargo run` alone leaves out, so run it before the others |
 | `cargo run --release` | Shows the running game, or else the newest recording |
 | `cargo run --release -- positions/<time>` | Opens a recording |
-| `cargo run --profile dist` | Is the same as the first with 6 % less work for the processor, but takes 5 minutes to build after each change |
+| `cargo run --profile dist` | Is the same as the first with 6 % less work for the processor, but takes 5 minutes to build after each change, and needs `cargo build --profile dist` for the hooks |
 | `cargo run --release -- record` | Records without a window until it is stopped |
+| `cargo install --locked --git https://github.com/HoppouDev/clrhook.git clrhook_cli` | Installs the command that loads the hooks, without which lycan only reads the game and misses short events |
 
 ## Checks
 
@@ -67,5 +72,7 @@ Messages follow [Conventional Commits](https://www.conventionalcommits.org), suc
 - Try out recording in another folder, because recordings go to `positions` in the current one.
 - Never stop a recorder that you did not start.
 - Only read the memory of the game, and never write to it.
+  The hooks of `lycan_hooks` are the one exception, and they may only watch.
+- Only the user starts lycan while the game runs, because it loads the hooks.
 - Versions of dependencies are only in the main `Cargo.toml`.
 - Update the `AGENTS.md` of a module in the same change that makes it wrong, and add a new module to the table above.
