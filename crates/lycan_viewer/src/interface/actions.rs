@@ -186,6 +186,12 @@ impl Controls<'_, '_> {
                     self.objects.show(object, !is_shown);
                 }
             }
+            Action::ShowCollider => {
+                if let Some(object) = picked {
+                    let is_outlined = self.objects.is_outlined(object);
+                    self.objects.outline(object, !is_outlined);
+                }
+            }
             Action::ResetObject => {
                 if let Some(object) = picked {
                     self.objects.reset(object);

@@ -200,12 +200,25 @@ export component ObjectCard inherits Card {
                 }
             }
 
+            // Both stay there for every object, because one that vanishes would take the keyboard with it.
             SwitchRow {
                 text: "Shown";
+                hint: Show.object.is-drawn ? "" : "There is nothing to see.";
+                enabled: Show.object.is-drawn;
                 checked <=> Show.shows-object;
 
                 toggled => {
                     Do.act(Action.show-object, 0);
+                }
+            }
+
+            SwitchRow {
+                text: Show.object.collider != "" ? Show.object.collider : "No collider";
+                enabled: Show.object.collider != "";
+                checked <=> Show.shows-collider;
+
+                toggled => {
+                    Do.act(Action.show-collider, 0);
                 }
             }
         }

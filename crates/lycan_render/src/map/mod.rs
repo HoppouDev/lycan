@@ -13,6 +13,7 @@ pub(crate) mod light;
 pub(crate) mod line;
 pub(crate) mod materials;
 pub(crate) mod objects;
+mod outlines;
 pub(crate) mod prints;
 pub(crate) mod probes;
 pub(crate) mod ready;
@@ -130,6 +131,7 @@ impl Plugin for MapPlugin {
             (
                 land::place,
                 objects::follow,
+                outlines::draw,
                 characters::dress,
                 things::show,
                 line::draw,

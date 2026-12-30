@@ -133,6 +133,8 @@ Each `Part` keeps the place that the map gave it, and its new place is always wo
 Objects take everything along that is in them.
 While someone still moves an object, voxels wait, and they start over once `Objects::hold` lets go of it.
 The rain, water, dew, prints and reflections stay where the map had them.
+`outlines::draw` shows what others bump into of an object as lines, which `lycan_map` has as `Obstacle`.
+It only makes them for objects with `Objects::outline`, because the shapes of a map have millions of edges.
 
 ## Files
 
@@ -146,6 +148,7 @@ The rain, water, dew, prints and reflections stay where the map had them.
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
 | `map/objects.rs` | Changes where objects of the map are, and whether they are shown |
+| `map/outlines.rs` | Draws what others bump into of objects as lines |
 | `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |
 | `map/things.rs` | Shows what characters hold |
 | `map/line.rs` | Draws fishing lines |

@@ -6,6 +6,7 @@ export component SwitchRow inherits Rectangle {
     in property <string> text;
     in property <string> hint;
     in property <string> tooltip <=> switch.tooltip;
+    in property <bool> enabled <=> switch.enabled;
     in-out property <bool> checked <=> switch.checked;
 
     callback toggled <=> switch.checked-state-changed;
@@ -14,6 +15,8 @@ export component SwitchRow inherits Rectangle {
 
     // The name belongs to the switch, as in every other program.
     TouchArea {
+        enabled: root.enabled;
+
         clicked => {
             switch.toggle();
         }
@@ -28,7 +31,7 @@ export component SwitchRow inherits Rectangle {
 
             MaterialText {
                 text: root.text;
-                color: Theme.text;
+                color: root.enabled ? Theme.text : Theme.quiet;
             }
 
             if root.hint != "" : MaterialText {

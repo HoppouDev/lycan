@@ -6,9 +6,9 @@ use bevy::math::Affine3A;
 use bevy::prelude::*;
 use bevy::render::render_resource::{TextureDimension, TextureFormat};
 use lycan_map::{
-    Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Dewdrop, Drive, Grip,
-    Hold, Joint, Light, Limb, Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing,
-    Wardrobe, Weather,
+    Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Dewdrop, Drive, Form,
+    Grip, Hold, Joint, Light, Limb, Obstacle, Piece, Placement, Ragdoll, Rain, Skinned, Solid,
+    Swing, Thing, Wardrobe, Weather,
 };
 use lycan_recording::METERS;
 
@@ -204,6 +204,11 @@ impl Land {
             place: copy.place.translation,
             turn: copy.place.rotation,
             scale: copy.place.scale,
+            // People bump into balls as they look.
+            obstacles: vec![Obstacle {
+                form: Form::Shown,
+                is_trigger: false,
+            }],
         });
         let ready = Ready {
             images: Vec::new(),

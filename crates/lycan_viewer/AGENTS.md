@@ -80,6 +80,7 @@ Someone who is picked stays so meanwhile, but only the card of the object is sho
 The numbers in its card become an `Edit`, which `objects::edit` gives to `Objects::put` in the units of the s&box editor.
 The arrows, rings and the knob of `objects/handles.rs` do the same with the mouse, and `steer` leaves alone what `Handles::at` finds.
 They are drawn as they are in the last frame, so nothing else has to know the camera to find them.
+Objects of which the map shows nothing are only there to bump into, or notice people, so nobody can click on them, and the list says so.
 There are thousands of objects, so the list follows the camera only every few seconds.
 
 ### Layers

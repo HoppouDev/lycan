@@ -4,6 +4,7 @@
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
+use lycan_map::Form;
 use lycan_recording::METERS;
 
 use super::land::Land;
@@ -31,6 +32,10 @@ pub struct Object {
     /// Is missing while it is where the map has it.
     change: Option<Change>,
     is_hidden: bool,
+    /// Says whether what others bump into is shown as lines.
+    is_outlined: bool,
+    /// Says whether the map shows it, and it is not only there to bump into.
+    is_drawn: bool,
 }
 
 /// Moves, turns and resizes everything, and keeps its form.
@@ -103,11 +108,23 @@ fn largest(scale: Vec3) -> f32 {
 
 impl Object {
     /// Returns where the map has it, in inches with z up.
-    fn original(&self) -> Transform {
+    pub(super) fn original(&self) -> Transform {
         Transform {
             translation: self.known.place,
             rotation: self.known.turn,
             scale: self.known.scale,
+        }
+    }
+}
+
+impl Object {
+    /// Makes the box large enough for corners of something at a place.
+    fn cover(&mut self, place: &Transform, corners: &[Vec3]) {
+        let to_object = self.known.turn.inverse();
+        for corner in corners {
+            let corner = to_object * (place.transform_point(*corner) - self.known.place);
+            let [low, high] = self.space.unwrap_or([corner; 2]);
+            self.space = Some([low.min(corner), high.max(corner)]);
         }
     }
 }
@@ -119,6 +136,8 @@ impl Objects {
             space: None,
             change: None,
             is_hidden: false,
+            is_outlined: false,
+            is_drawn: false,
         });
         Objects {
             all: all.collect(),
@@ -126,16 +145,23 @@ impl Objects {
         }
     }
 
-    /// Makes the box of an object large enough for something at a place.
-    pub(super) fn cover(&mut self, object: usize, place: &Transform, corners: [Vec3; 8]) {
-        let Some(object) = self.all.get_mut(object) else {
-            return;
-        };
-        let to_object = object.known.turn.inverse();
-        for corner in corners {
-            let corner = to_object * (place.transform_point(corner) - object.known.place);
-            let [low, high] = object.space.unwrap_or([corner; 2]);
-            object.space = Some([low.min(corner), high.max(corner)]);
+    /// Makes the box of an object large enough for something at a place that the map shows of it.
+    pub(super) fn cover(&mut self, object: usize, place: &Transform, corners: &[Vec3]) {
+        if let Some(object) = self.all.get_mut(object) {
+            object.is_drawn = true;
+            object.cover(place, corners);
+        }
+    }
+
+    /// Gives a box to objects of which the map shows nothing, but that others bump into.
+    pub(super) fn enclose_obstacles(&mut self) {
+        for object in self.all.iter_mut().filter(|object| !object.is_drawn) {
+            let place = object.original();
+            for obstacle in object.known.obstacles.clone() {
+                if let Form::Own(wire) = &obstacle.form {
+                    object.cover(&place, &wire.corners);
+                }
+            }
         }
     }
 
@@ -204,7 +230,31 @@ impl Objects {
     /// Returns whether an object itself differs from the map.
     pub fn differs(&self, object: usize) -> bool {
         self.get(object)
-            .is_some_and(|object| object.is_hidden || object.change.is_some())
+            .is_some_and(|object| object.is_hidden || object.is_outlined || object.change.is_some())
+    }
+
+    /// Returns whether the map shows anything of an object, and it is not only there to bump into.
+    pub fn is_drawn(&self, object: usize) -> bool {
+        self.get(object).is_some_and(|object| object.is_drawn)
+    }
+
+    /// Returns whether what others bump into of an object is shown as lines.
+    pub fn is_outlined(&self, object: usize) -> bool {
+        self.get(object).is_some_and(|object| object.is_outlined)
+    }
+
+    /// Returns all objects with such lines.
+    pub(super) fn outlined(&self) -> impl Iterator<Item = usize> {
+        let all = self.all.iter().enumerate();
+        all.filter_map(|(number, object)| object.is_outlined.then_some(number))
+    }
+
+    /// Shows what others bump into of an object as lines, or hides them.
+    pub fn outline(&mut self, object: usize, is_outlined: bool) {
+        if let Some(object) = self.all.get_mut(object) {
+            object.is_outlined = is_outlined && !object.known.obstacles.is_empty();
+            self.is_due = true;
+        }
     }
 
     /// Puts an object somewhere else, with everything in it.
@@ -233,6 +283,7 @@ impl Objects {
     pub fn reset(&mut self, object: usize) {
         if let Some(object) = self.all.get_mut(object) {
             (object.change, object.is_hidden) = (None, false);
+            object.is_outlined = false;
             self.is_due = true;
         }
     }
@@ -313,6 +364,7 @@ mod tests {
             place,
             turn: Quat::from_rotation_z(turn),
             scale: vec3(2.0, 1.0, 1.0),
+            obstacles: Vec::new(),
         };
         Objects::new(vec![
             object("billboard", None, vec3(100.0, 50.0, 0.0), 0.5),
@@ -373,7 +425,7 @@ mod tests {
         let corners = [-1.0, 1.0].map(|x| [-1.0, 1.0].map(|y| [0.0, 4.0].map(|z| vec3(x, y, z))));
         let corners: Vec<Vec3> = corners.into_iter().flatten().flatten().collect();
         let place = objects.place(0).unwrap();
-        objects.cover(0, &place, corners.try_into().unwrap());
+        objects.cover(0, &place, &corners);
         let space = objects.space(0).unwrap();
         assert!((space.scale / METERS).distance(vec3(4.0, 2.0, 4.0)) < 1e-3);
         assert!((space.translation / METERS).distance(vec3(100.0, 2.0, -50.0)) < 1e-3);

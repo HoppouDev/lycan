@@ -2,6 +2,8 @@
 
 use glam::{Affine3A, Quat, Vec3};
 
+use crate::obstacle::Obstacle;
+
 /// Is something on a map that has a name.
 ///
 /// The game merges large parts of a landscape into a few models.
@@ -20,6 +22,8 @@ pub struct Object {
     pub turn: Quat,
     /// Is how much larger it is on each axis.
     pub scale: Vec3,
+    /// Are what others bump into, and what notices them.
+    pub obstacles: Vec<Obstacle>,
 }
 
 impl Object {
@@ -33,6 +37,7 @@ impl Object {
             place,
             turn,
             scale,
+            obstacles: Vec::new(),
         }
     }
 }

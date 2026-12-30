@@ -32,7 +32,12 @@ const PERSON: [Action; 5] = [
 ];
 
 /// Are buttons of the list of objects and of the card about one.
-const OBJECT: [Action; 3] = [Action::Clear, Action::ShowObject, Action::ResetObject];
+const OBJECT: [Action; 4] = [
+    Action::Clear,
+    Action::ShowObject,
+    Action::ShowCollider,
+    Action::ResetObject,
+];
 
 /// Is a number that was asked for, with its object, what was typed and how many steps to go on.
 type Change = (i32, Field, String, i32);
@@ -215,6 +220,8 @@ fn show_scene(typist: &Typist) {
     show.set_object(Object {
         x: "1.5".into(),
         is_changed: true,
+        is_drawn: true,
+        collider: "Collider".into(),
         ..Object::default()
     });
     show.set_has_object(true);

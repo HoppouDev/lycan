@@ -207,3 +207,36 @@ fn dragging_an_arrow_moves_the_object_and_not_the_camera() {
         "something is left"
     );
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn colliders_are_lines_that_the_map_can_hide() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    // The second one is behind the first one.
+    let near = (Vec3::ZERO, Vec3::splat(4.0), false);
+    let far = (vec3(0.0, -6.0, 0.0), Vec3::splat(2.0), false);
+    let world = stage.world();
+    world.insert_resource(Land::of(&[near, far]));
+    let eye = Transform::from_xyz(0.0, 12.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, eye);
+    let before = take_last_picture(&mut stage);
+    let mut with = |object: usize, is_outlined: bool| {
+        let mut objects = stage.world().resource_mut::<Objects>();
+        objects.outline(object, is_outlined);
+        assert_eq!(objects.differs(object), is_outlined);
+        take_last_picture(&mut stage)
+    };
+    let behind = with(1, true);
+    assert!(
+        largest_difference(&before, &behind) < 0.02,
+        "a wall doesn't hide it"
+    );
+    let in_front = with(0, true);
+    assert!(
+        largest_difference(&before, &in_front) > 0.2,
+        "there are no lines"
+    );
+    with(0, false);
+    let after = with(1, false);
+    assert!(largest_difference(&before, &after) < 0.02, "lines are left");
+}

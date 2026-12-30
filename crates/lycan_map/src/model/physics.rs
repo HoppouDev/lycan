@@ -2,6 +2,7 @@
 
 use glam::{Quat, Vec3};
 use heatel::kv3::Value;
+use serde_json::Value as Json;
 
 use super::bones::{Bone, find};
 use crate::error::Error;
@@ -75,6 +76,51 @@ pub enum Solid {
         /// Are the lengths of its sides.
         size: Vec3,
     },
+}
+
+impl Solid {
+    /// Reads the form of a collider, or returns nothing for other components.
+    pub(crate) fn read(component: &Json) -> Option<Result<Self, Error>> {
+        let kind = component["__type"].as_str()?;
+        if !kind.starts_with("Sandbox.") || !kind.ends_with("Collider") {
+            return None;
+        }
+        let vector = |name| {
+            let vector = json::numbers(&component[name]).map(Vec3::from_array);
+            vector.ok_or(Error::Missing(name))
+        };
+        let read = || match kind {
+            "Sandbox.CapsuleCollider" => Ok(Solid::Capsule {
+                ends: [vector("Start")?, vector("End")?],
+                radius: json::number(component, "Radius")?,
+            }),
+            // This is a capsule without any length.
+            "Sandbox.SphereCollider" => Ok(Solid::Capsule {
+                ends: [vector("Center")?; 2],
+                radius: json::number(component, "Radius")?,
+            }),
+            "Sandbox.BoxCollider" => Ok(Solid::Box {
+                center: vector("Center")?,
+                size: vector("Scale")?,
+            }),
+            _ => Err(Error::Unknown("collider")),
+        };
+        Some(read())
+    }
+
+    /// Returns the same form somewhere else.
+    pub(crate) fn moved(self, by: Vec3) -> Self {
+        match self {
+            Solid::Capsule { ends, radius } => Solid::Capsule {
+                ends: ends.map(|end| end + by),
+                radius,
+            },
+            Solid::Box { center, size } => Solid::Box {
+                center: center + by,
+                size,
+            },
+        }
+    }
 }
 
 /// Is something that others can touch.

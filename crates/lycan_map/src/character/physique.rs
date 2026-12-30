@@ -171,35 +171,14 @@ impl Pace {
     }
 }
 
-/// Returns the form of a collider, or nothing for other components.
+/// Returns the form of a collider in a player, or nothing for other components.
 fn solid(component: &Value, place: Affine3A) -> Option<Result<Solid, Error>> {
-    let kind = component["__type"].as_str()?;
-    if !kind.starts_with("Sandbox.") || !kind.ends_with("Collider") {
-        return None;
+    let solid = Solid::read(component)?;
+    // No object of a player that others can touch is turned or has another size.
+    if !place.matrix3.abs_diff_eq(Mat3A::IDENTITY, 1e-3) {
+        return Some(Err(Error::Unknown("collider")));
     }
-    let vector = |name| {
-        let vector = numbers(&component[name]).map(Vec3::from_array);
-        vector.ok_or(Error::Missing(name))
-    };
-    let read = || {
-        // No object of a player that others can touch is turned or has another size.
-        if !place.matrix3.abs_diff_eq(Mat3A::IDENTITY, 1e-3) {
-            return Err(Error::Unknown("collider"));
-        }
-        let point = |name| Ok::<_, Error>(place.transform_point3(vector(name)?));
-        match kind {
-            "Sandbox.CapsuleCollider" => Ok(Solid::Capsule {
-                ends: [point("Start")?, point("End")?],
-                radius: number(component, "Radius")?,
-            }),
-            "Sandbox.BoxCollider" => Ok(Solid::Box {
-                center: point("Center")?,
-                size: vector("Scale")?,
-            }),
-            _ => Err(Error::Unknown("collider")),
-        }
-    };
-    Some(read())
+    Some(solid.map(|solid| solid.moved(place.translation.into())))
 }
 
 /// Returns a surface with everything that a collider changes about it.
@@ -319,7 +298,7 @@ mod tests {
     #[test]
     fn rejects_colliders_that_it_can_not_describe() {
         let ball = read(|player| {
-            player["Children"][0]["Components"][0]["__type"] = "Sandbox.SphereCollider".into();
+            player["Children"][0]["Components"][0]["__type"] = "Sandbox.HullCollider".into();
         });
         assert!(matches!(ball, Err(Error::Unknown("collider"))));
         let turned = read(|player| player["Children"][0]["Rotation"] = "0,0,1,0".into());

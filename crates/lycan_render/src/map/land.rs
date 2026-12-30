@@ -207,6 +207,22 @@ struct Model {
     material: usize,
 }
 
+impl Model {
+    /// Returns places around which a box for the model fits.
+    ///
+    /// Meshes that are there once are already turned, so the box of their object stands in another direction.
+    /// The corners of their box would make it far too large.
+    fn ends(&self, meshes: &Assets<Mesh>, is_away: bool) -> Vec<Vec3> {
+        let mesh = self.forms.first().filter(|_| is_away);
+        let mesh = mesh.and_then(|(mesh, _)| meshes.get(mesh));
+        let places = mesh.and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION));
+        match places.and_then(|places| places.as_float3()) {
+            Some(places) => places.iter().copied().map(Vec3::from).collect(),
+            None => corners(&self.space).to_vec(),
+        }
+    }
+}
+
 /// Puts a map into the world that was prepared meanwhile.
 pub(super) fn place(
     mut commands: Commands,
@@ -238,10 +254,14 @@ pub(super) fn place(
     let models: Vec<_> = shapes.map(|shape| stock.model(shape)).collect();
     *objects = Objects::new(ready.objects);
     for copy in &ready.copies {
-        if let Some(object) = copy.object {
-            objects.cover(object, &copy.place, corners(&models[copy.shape].space));
+        let known = copy.object.and_then(|object| objects.get(object));
+        if let Some((object, known)) = copy.object.zip(known) {
+            let away = known.known.turn.angle_between(copy.place.rotation);
+            let ends = models[copy.shape].ends(&stock.meshes, away > 1e-3);
+            objects.cover(object, &copy.place, &ends);
         }
     }
+    objects.enclose_obstacles();
     spawn_copies(&mut commands, ready.copies, &models, &coats, |copy| {
         if copy.is_outside { outside } else { root }
     });
@@ -480,4 +500,28 @@ fn range<T>(forms: &[(T, f32)], form: usize, space: &Aabb, scale: Vec3) -> Visib
         None => f32::INFINITY,
     };
     VisibilityRange::abrupt(from(form), from(form + 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boxes_fit_meshes_that_were_turned_before() {
+        let mut meshes = Assets::<Mesh>::default();
+        let turn = Quat::from_rotation_z(0.7);
+        let mesh = Cuboid::new(10.0, 1.0, 1.0).mesh().build().rotated_by(turn);
+        let model = Model {
+            space: mesh.get_aabb().unwrap(),
+            forms: vec![(Mesh3d(meshes.add(mesh)), 0.0)],
+            material: 0,
+        };
+        let height = |is_away| {
+            let ends = model.ends(&meshes, is_away).into_iter();
+            let heights = ends.map(|end| (turn.inverse() * end).y);
+            heights.fold(0.0, f32::max)
+        };
+        assert!((height(true) - 0.5).abs() < 1e-3);
+        assert!(height(false) > 2.0);
+    }
 }

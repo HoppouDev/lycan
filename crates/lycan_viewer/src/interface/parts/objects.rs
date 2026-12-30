@@ -179,7 +179,7 @@ pub(super) fn arrange(
     }
     let listed = objects.all().iter().enumerate();
     let listed = listed.filter_map(|(object, known)| {
-        // Nothing can be seen of the others.
+        // The others were taken apart, or are broken.
         let space = objects.space(object)?;
         let is_found = known.known.name.to_lowercase().contains(&catalog.search);
         let (name, number) = split(&known.known.name);
@@ -226,17 +226,23 @@ pub(super) fn show(
     }
     let picked = inspector.picked();
     let row = |&(object, away): &(usize, f32)| {
-        let is_here = objects.is_shown(object);
+        let is_drawn = objects.is_drawn(object);
+        let is_here = is_drawn && objects.is_shown(object);
+        let known = objects.get(object);
         Row {
             number: object as i32,
-            name: objects
-                .get(object)
-                .map(|object| short(&object.known.name))
+            name: known
+                .map(|known| short(&known.known.name))
                 .unwrap_or_default()
                 .into(),
             note: match is_here {
                 true => format!("{away:.0} m").into(),
-                false => "hidden".into(),
+                false if is_drawn => "hidden".into(),
+                false => known
+                    .map(collider)
+                    .unwrap_or_default()
+                    .to_lowercase()
+                    .into(),
             },
             is_you: false,
             is_here,
@@ -280,6 +286,16 @@ fn written(number: f32) -> SharedString {
     number.to_string().into()
 }
 
+/// Names what others bump into of an object, or what notices them, if it has either.
+fn collider(object: &lycan_render::Object) -> &'static str {
+    let obstacles = &object.known.obstacles;
+    match obstacles.iter().all(|obstacle| obstacle.is_trigger) {
+        _ if obstacles.is_empty() => "",
+        true => "Trigger zone",
+        false => "Collider",
+    }
+}
+
 /// Tells about the picked object.
 pub(super) fn show_picked(
     front: NonSend<Front>,
@@ -314,7 +330,10 @@ pub(super) fn show_picked(
             roll: written(angles.z),
             size: written(size(&place)),
             is_changed: objects.differs(number),
+            is_drawn: objects.is_drawn(number),
+            collider: collider(object).into(),
         });
+        show.set_shows_collider(objects.is_outlined(number));
         show.set_shows_object(objects.is_visible(number));
     }
 }

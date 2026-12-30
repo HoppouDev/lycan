@@ -14,6 +14,7 @@ use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, numbers};
 use crate::light::Light;
+use crate::model::physics::Solid;
 use crate::object::{Object, stem};
 use crate::probe::Probe;
 use crate::weather::Found;
@@ -39,12 +40,31 @@ impl Standing {
     }
 }
 
+/// Is a collider of an object.
+#[derive(Clone, Debug)]
+pub(crate) struct Collider {
+    /// Is the number of its object.
+    pub(crate) object: usize,
+    pub(crate) form: Collides,
+    /// Says whether it only notices who is in it.
+    pub(crate) is_trigger: bool,
+}
+
+/// Is what others collide with.
+#[derive(Clone, Debug)]
+pub(crate) enum Collides {
+    Solid(Solid),
+    /// Has the name of a model, which knows its form.
+    Model(String),
+}
+
 /// Has what a scene says about its map.
 #[derive(Debug, Default)]
 pub(crate) struct Scene {
     pub(crate) objects: Vec<Object>,
     /// Are the models of all objects.
     pub(crate) models: Vec<Standing>,
+    pub(crate) colliders: Vec<Collider>,
     /// Are drops of water, which only show up after rain.
     pub(crate) dew: Vec<Standing>,
     /// Is the file of the ground, and where its corner is.
@@ -173,6 +193,11 @@ mod tests {
                     },
                 }]},
                 { "Enabled": false, "Components": [model("d", "d.vmdl")] },
+                { "Name": "zone", "Components": [
+                    { "__type": "Sandbox.SphereCollider", "Center": "1,2,3", "Radius": 4, "IsTrigger": true },
+                    { "__type": "Sandbox.ModelCollider", "Model": { "Path": "b.vmdl" }, "IsTrigger": false },
+                    { "__type": "Sandbox.BoxCollider", "__enabled": false, "Center": "0,0,0", "Scale": "1,1,1" },
+                ]},
                 { "Components": [model("e", "models/dev/box.vmdl")] },
                 { "Rotation": "0,0.70710677,0,0.70710677", "Components": [
                     { "__type": "Sandbox.DirectionalLight" },
@@ -199,8 +224,18 @@ mod tests {
         let names: Vec<&str> = scene.models.iter().map(|o| o.model.as_str()).collect();
         assert_eq!(names, ["b.vmdl", "c.vmdl", "g.vmdl"]);
         let numbers: Vec<_> = scene.models.iter().map(|model| model.object).collect();
-        assert_eq!(numbers, [Some(0), Some(1), Some(2)]);
-        // What is off, only for the editor or without a model is no object.
+        assert_eq!(numbers, [Some(0), Some(1), Some(3)]);
+        let colliders = &scene.colliders[..];
+        let [zone, wall] = colliders else {
+            panic!("{colliders:?}");
+        };
+        assert!(zone.object == 2 && zone.is_trigger);
+        let center = Vec3::new(1.0, 2.0, 3.0);
+        let form = |collider: &Collider| matches!(collider.form, Collides::Solid(Solid::Capsule { ends, radius: 4.0 }) if ends == [center; 2]);
+        assert!(form(zone));
+        assert!(wall.object == 2 && !wall.is_trigger);
+        assert!(matches!(&wall.form, Collides::Model(name) if name == "b.vmdl"));
+        // What is off, only for the editor or without a model and a collider is no object.
         let objects = scene.objects.iter();
         let objects: Vec<_> = objects
             .map(|object| (&*object.name, &*object.within, object.parent))
@@ -208,6 +243,7 @@ mod tests {
         let expected = [
             ("moss (1)", "Environment", None),
             ("leaf", "Environment/moss (1)", Some(0)),
+            ("zone", "", None),
             ("g 1", "Painted plants", None),
         ];
         assert_eq!(objects, expected);

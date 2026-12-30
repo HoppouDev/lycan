@@ -6,10 +6,11 @@ use glam::Affine3A;
 use serde_json::Value;
 
 use super::prefab::patch;
-use super::{Scene, Standing};
+use super::{Collider, Collides, Scene, Standing};
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, path, transform};
+use crate::model::physics::Solid;
 use crate::object::{Object, join};
 use crate::probe::Probe;
 
@@ -35,7 +36,7 @@ struct Parent<'a> {
     place: Affine3A,
     /// Has its name after those of what it is in itself.
     names: &'a str,
-    /// Is the number of the last object above that has a model.
+    /// Is the number of the last object above that has a model or a collider.
     object: Option<usize>,
 }
 
@@ -98,15 +99,16 @@ impl<'a> Walk<'a> {
         }
         let place = parent.place * transform(object);
         let number = self.scene.objects.len();
-        let mut has_model = false;
+        let mut is_known = false;
         for component in list(&object["Components"]) {
-            has_model |= self.add(component, place, number);
+            is_known |= self.add(component, place, number);
+            is_known |= self.add_collider(component, number);
             if component["__enabled"] != false {
                 self.scene.weather.add(component, place, id, parent.id);
             }
         }
         let name = object["Name"].as_str().unwrap_or("Object");
-        if has_model {
+        if is_known {
             self.scene.objects.push(Object {
                 parent: parent.object,
                 ..Object::new(name.to_owned(), parent.names.to_owned(), place)
@@ -117,7 +119,7 @@ impl<'a> Walk<'a> {
             id,
             place,
             names: &names,
-            object: has_model.then_some(number).or(parent.object),
+            object: is_known.then_some(number).or(parent.object),
         };
         // Children of a prefab can be prefabs too, but plain ones never end up in themselves.
         for child in list(&object["Children"]) {
@@ -144,6 +146,33 @@ impl<'a> Walk<'a> {
         };
         self.prefabs.insert(name.to_owned(), root.clone());
         root
+    }
+
+    /// Adds a component of the object with this number if it is a collider, and returns whether it is.
+    fn add_collider(&mut self, component: &Value, object: usize) -> bool {
+        if component["__enabled"] == false {
+            return false;
+        }
+        let form = if component["__type"] == "Sandbox.ModelCollider" {
+            path(&component["Model"]).map(|model| Collides::Model(model.to_owned()))
+        } else {
+            match Solid::read(component) {
+                Some(Err(e)) => {
+                    self.problems.push(format!("a collider: {e}"));
+                    None
+                }
+                solid => solid.and_then(Result::ok).map(Collides::Solid),
+            }
+        };
+        let Some(form) = form else {
+            return false;
+        };
+        self.scene.colliders.push(Collider {
+            object,
+            form,
+            is_trigger: component["IsTrigger"] == true,
+        });
+        true
     }
 
     /// Adds a component of the object with this number, and returns whether that shows a model.

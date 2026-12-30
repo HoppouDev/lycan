@@ -18,6 +18,8 @@ export enum Action {
     pick-object,
     // Shows or hides the picked object.
     show-object,
+    // Shows or hides what others bump into of the picked object.
+    show-collider,
     // Puts the picked object back to how the game has it.
     reset-object,
     // Goes to the nearest moment at which the picked person was there.
@@ -199,6 +201,10 @@ export struct Object {
     roll: string,
     size: string,
     is-changed: bool,
+    // Is false when the map shows nothing of it, and it only has a collider.
+    is-drawn: bool,
+    // Names its collider, and is empty without one.
+    collider: string,
 }
 
 // Is a part of the time, with both ends from 0 to 1.
@@ -329,6 +335,7 @@ export global Show {
     in property <bool> has-object;
     in property <Object> object;
     in-out property <bool> shows-object;
+    in-out property <bool> shows-collider;
 
     in property <bool> is-playing;
     in property <string> time;

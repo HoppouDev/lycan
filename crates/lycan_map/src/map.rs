@@ -1,6 +1,7 @@
 //! Reads a whole map.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use glam::{Affine3A, Vec3};
 use rayon::prelude::*;
@@ -15,9 +16,10 @@ use crate::mesh::Mesh;
 use crate::model;
 use crate::names::Names;
 use crate::object::{Object, join, stem};
+use crate::obstacle::{Form, Obstacle, Wire};
 use crate::pieces::{Group, arrange, thinner};
 use crate::probe::Probe;
-use crate::scene::{Scene, Standing};
+use crate::scene::{Collider, Collides, Scene, Standing};
 use crate::shape::{Placement, Shape};
 use crate::texture::{self, Content, Layout, Texture};
 use crate::weather::{DEW_GROUPS, Dewdrop, Weather};
@@ -111,7 +113,12 @@ impl Map {
         let dew = map.read_models(folders, &scene.dew, &mut names);
         let (materials, textures) = names.into_parts();
         map.materials = materials;
+        let landscapes = map.read_colliders(folders, &scene.colliders, &parts);
         map.arrange(parts);
+        for landscape in landscapes {
+            // Its pieces have them now.
+            map.objects[landscape].obstacles.clear();
+        }
         map.add_dew(dew);
         map.read_textures(folders, &textures);
         Ok(map)
@@ -159,6 +166,52 @@ impl Map {
         parts
     }
 
+    /// Reads what others collide with, and returns the objects that will be taken apart.
+    fn read_colliders(
+        &mut self,
+        folders: &Folders,
+        colliders: &[Collider],
+        parts: &[Part],
+    ) -> BTreeSet<usize> {
+        let landscapes = parts.iter().filter(|part| part.landscape.is_some());
+        let landscapes = landscapes.filter_map(|part| part.places.first()?.1);
+        let landscapes: BTreeSet<usize> = landscapes.collect();
+        let models = colliders
+            .iter()
+            .filter_map(|collider| match &collider.form {
+                Collides::Model(name) if !landscapes.contains(&collider.object) => {
+                    Some(name.as_str())
+                }
+                _ => None,
+            });
+        let models: BTreeSet<&str> = models.collect();
+        let read = |name: &&str| Wire::read(&folders.open(name, "model")?);
+        let models: Vec<_> = models.into_iter().collect();
+        let read: Vec<_> = models.par_iter().map(read).collect();
+        let mut wires = HashMap::new();
+        for (name, wire) in models.into_iter().zip(read) {
+            if let Some(wire) = self.check(name, wire) {
+                wires.insert(name, Arc::new(wire));
+            }
+        }
+        for collider in colliders {
+            let form = match &collider.form {
+                // The game collides with the same triangles that it shows.
+                Collides::Model(_) if landscapes.contains(&collider.object) => Some(Form::Shown),
+                Collides::Model(name) => wires.get(name.as_str()).cloned().map(Form::Own),
+                Collides::Solid(solid) => Some(Form::Own(Arc::new(Wire::of(solid)))),
+            };
+            let form = form.filter(|form| match form {
+                Form::Own(wire) => !wire.edges.is_empty(),
+                Form::Shown => true,
+            });
+            let is_trigger = collider.is_trigger;
+            let obstacle = form.map(|form| Obstacle { form, is_trigger });
+            self.objects[collider.object].obstacles.extend(obstacle);
+        }
+        landscapes
+    }
+
     /// Turns the parts of models into shapes, of which as little as possible has to be drawn.
     fn arrange(&mut self, parts: Vec<Part>) {
         let arranged: Vec<_> = parts
@@ -201,6 +254,8 @@ impl Map {
         counts: &mut HashMap<String, usize>,
     ) -> HashMap<Option<usize>, usize> {
         let landscape = landscape.map(|object| &self.objects[object]);
+        let obstacles = landscape.map(|object| object.obstacles.clone());
+        let obstacles = obstacles.unwrap_or_default();
         let within = landscape.map(|object| join(&object.within, &object.name));
         let within = within.unwrap_or_default();
         let count = counts.entry(name.to_owned()).or_default();
@@ -214,8 +269,10 @@ impl Map {
                 }
             };
             let place = Affine3A::from_translation(middle);
-            let piece = Object::new(name, within.clone(), place);
-            self.objects.push(piece);
+            self.objects.push(Object {
+                obstacles: obstacles.clone(),
+                ..Object::new(name, within.clone(), place)
+            });
             (number, self.objects.len() - 1)
         };
         pieces.into_iter().map(add).collect()
@@ -466,6 +523,25 @@ mod tests {
         assert!(parts[named("bottle").unwrap()] > 0);
         let shown = parts.iter().filter(|parts| **parts > 0).count();
         assert!(shown > 2000);
+        let has = |object: &Object, form: fn(&Form) -> bool| {
+            object.obstacles.iter().any(|obstacle| form(&obstacle.form))
+        };
+        assert!(has(
+            &map.objects[named("bottle").unwrap()],
+            |form| matches!(form, Form::Own(_))
+        ));
+        let objects = map.objects.iter().zip(&parts);
+        // Whoever walks here stands on the rocks themselves.
+        let rocks = objects
+            .clone()
+            .filter(|(object, _)| has(object, |form| *form == Form::Shown));
+        assert!(rocks.clone().count() > 500 && rocks.clone().all(|(_, parts)| *parts > 0));
+        let hidden = objects.filter(|(object, parts)| **parts == 0 && !object.obstacles.is_empty());
+        // These are zones that notice people, invisible walls and seats of swings.
+        assert!(hidden.count() > 30);
+        let colliders =
+            |problem: &&String| problem.contains("collider") || problem.contains("hull");
+        assert_eq!(map.problems.iter().find(colliders), None);
         let parents = map.objects.iter().filter_map(|object| object.parent);
         assert!(parents.clone().count() > 0);
         assert!(parents.max().unwrap() < map.objects.len());
