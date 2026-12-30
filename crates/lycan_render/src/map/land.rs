@@ -9,7 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
-use lycan_map::{Dewdrop, Kind, Light, Material, Weather};
+use lycan_map::{Dewdrop, Kind, Light, Material, Soil, Weather};
 use lycan_recording::METERS;
 
 use super::dew::Drop;
@@ -50,6 +50,8 @@ pub struct Land {
     pub(super) weather: Option<Weather>,
     /// Is missing without a map.
     heights: Option<Heights>,
+    /// Is missing without any painted ground.
+    soil: Option<Soil>,
 }
 
 impl Land {
@@ -102,6 +104,17 @@ impl Land {
     pub fn water(&self, place: Vec3) -> Option<f32> {
         let ground = vec2(place.x, -place.z) / METERS;
         Some(self.heights.as_ref()?.water(ground)? * METERS)
+    }
+
+    /// Returns where someone at a place leaves prints, and the direction of the ground, in inches with z up.
+    ///
+    /// The place is in meters, and has to be on sand or mud instead of something that lies on it.
+    pub fn print(&self, place: Vec3) -> Option<[Vec3; 2]> {
+        /// Is how far from the ground someone still stands on it.
+        const NEAR: f32 = 4.0;
+        let place = vec3(place.x, -place.z, place.y) / METERS;
+        let found = self.soil.as_ref()?.print(place)?;
+        ((found[0].z - place.z).abs() < NEAR).then_some(found)
     }
 
     /// Returns whether a place is where one can walk.
@@ -209,7 +222,9 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
     spawn_copies(&mut commands, ready.copies, &models, &coats, |copy| {
         if copy.is_outside { outside } else { root }
     });
-    if let Some(ground) = ready.ground {
+    let mut soil = None;
+    if let Some(mut ground) = ready.ground {
+        soil = ground.soil.take();
         spawn_ground(&mut commands, ground, &mut stock, &images, root);
     }
     for (rank, probe) in ready.probes.iter().enumerate() {
@@ -228,6 +243,7 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
     }
     *land = Land {
         next: None,
+        soil,
         root: Some(root),
         outside: Some(outside),
         low: ready.low,

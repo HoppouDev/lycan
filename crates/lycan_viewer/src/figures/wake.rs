@@ -103,6 +103,8 @@ impl Wake {
     }
 
     /// Finds out what somebody stirred up until a time since 1970.
+    ///
+    /// shortcut: older prints are missing after a jump, let animations start earlier if that stands out.
     fn go_to(&mut self, now: Duration, player: PlayerId, act: &Act, scene: Scene) {
         if self.at == Some(now) {
             return;
@@ -147,8 +149,8 @@ impl Wake {
         }
         self.at = Some(now);
         self.lasting = kit.and_then(|kit| lasting(kit, now));
-        let old = now.saturating_sub(Duration::from_secs_f32(EffectKind::LONGEST));
-        self.stirred.retain(|(at, ..)| *at >= old);
+        self.stirred
+            .retain(|(at, kind, _)| *at + Duration::from_secs_f32(kind.lasts()) > now);
     }
 
     /// Follows somebody for a short time, who may get into the water or land on the ground meanwhile.
@@ -213,12 +215,23 @@ impl Wake {
             return;
         };
         self.steps[foot] = Some(at);
+        let ahead = Vec2::from_angle(now.yaw);
+        let aside = ahead.perp() * if foot == 0 { ASIDE } else { -ASIDE };
+        // The view has y up, and the south where the map has the lowest y.
+        let below = now.place + vec3(aside.x, 0.0, -aside.y) * METERS;
+        if let Some([place, normal]) = scene.land.print(below) {
+            let outfit = scene.opened.outfit(player, scene.moment(at));
+            let kind = EffectKind::Print {
+                ahead: ahead.extend(0.0),
+                normal,
+                has_shoes: has_shoes(&outfit),
+            };
+            self.stirred.push_back((at, kind, place));
+        }
         let depth = scene.depth(now.place);
         if depth <= 0.0 {
             return;
         }
-        let left = Vec2::from_angle(now.yaw).perp();
-        let aside = left * if foot == 0 { ASIDE } else { -ASIDE };
         let place = on_map(now.place) + aside.extend(depth);
         let kind = match depth < PUDDLE {
             true => EffectKind::Splash,
@@ -275,6 +288,15 @@ impl Scene<'_> {
         let water = self.land.water(place);
         water.map_or(0.0, |water| (water - place.y) / METERS)
     }
+}
+
+/// Returns whether an outfit has something on its feet.
+fn has_shoes(outfit: &str) -> bool {
+    let mut parts = outfit.split_whitespace();
+    parts.any(|part| {
+        part.strip_prefix("feet=")
+            .is_some_and(|shoes| !shoes.is_empty())
+    })
 }
 
 /// Returns whether someone splashes who gets into the water this fast, in inches per second with z up.
@@ -382,6 +404,12 @@ mod tests {
             None,
         ];
         assert_eq!(kinds, expected);
+    }
+
+    #[test]
+    fn only_shoes_count_as_shoes() {
+        assert!(has_shoes("hair=hair_3 feet=boots_1"));
+        assert!(!has_shoes("hair=hair_3 feet=") && !has_shoes("top=feet"));
     }
 
     #[test]

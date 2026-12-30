@@ -12,6 +12,8 @@ import lycan_render::map::sprites::light::light_at;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var splash: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var bubble: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var drop: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var paw: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var shoe: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var picture_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var haze: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var haze_sampler: sampler;
@@ -22,6 +24,10 @@ const BRIGHTEST: f32 = 8.0;
 const MOST: f32 = 0.98;
 /// Is the bit of a look that says whether the light of the map falls on it, like in `effects.rs`.
 const LIT: u32 = 256u;
+/// Is the bit for what lies on the ground.
+const GROUND: u32 = 512u;
+/// Is how many inches nearer that counts, because the mesh of the ground may be a bit higher there.
+const NEARER: f32 = 3.0;
 /// Is the number of a ball, which has no picture.
 const BALL: u32 = 255u;
 
@@ -58,6 +64,11 @@ fn vertex(
     }
     out.place += (right * corner.x + up * corner.y) * INCH;
     out.position = position_world_to_clip(out.place);
+    if (look & GROUND) != 0u {
+        let nearer = out.place + normalize(view.world_position - out.place) * NEARER * INCH;
+        let there = position_world_to_clip(nearer);
+        out.position.z = there.z / there.w * out.position.w;
+    }
     out.uv = uv;
     out.color = color;
     out.look = look;
@@ -90,6 +101,8 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
         case 2u: { color = textureSampleGrad(splash, picture_sampler, in.uv, right, down); }
         case 3u: { color = textureSampleGrad(bubble, picture_sampler, in.uv, right, down); }
         case 4u: { color = textureSampleGrad(drop, picture_sampler, in.uv, right, down); }
+        case 5u: { color = textureSampleGrad(paw, picture_sampler, in.uv, right, down); }
+        case 6u: { color = textureSampleGrad(shoe, picture_sampler, in.uv, right, down); }
         default: { color = textureSampleGrad(sparkle, picture_sampler, in.uv, right, down); }
     }
     color *= in.color;

@@ -2,15 +2,17 @@
 
 mod grid;
 mod pictures;
+mod soil;
 
 use glam::Affine3A;
 use serde_json::Value;
 
 use self::grid::Grid;
 use self::pictures::Pictures;
+pub use self::soil::Soil;
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::list;
+use crate::json::{list, path};
 use crate::mesh::Mesh;
 use crate::resource::Resource;
 use crate::texture::Content;
@@ -21,6 +23,8 @@ const REPEAT: f32 = 32.0;
 const MOST: u32 = 8192;
 /// Is how sharply layers meet in the game, if the map does not say it.
 const SHARPNESS: f32 = 0.87;
+/// Are the surfaces on which feet leave prints.
+const SOFT: [&str; 2] = ["terrain_sand.surface", "terrain_mud.surface"];
 
 /// Is the painted ground of a map, with numbers of textures.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +35,7 @@ pub struct Ground<T = usize> {
     cover: Vec<u32>,
     layers: Vec<Layer<T>>,
     sharpness: Option<f32>,
+    soil: Soil,
 }
 
 impl<T> Ground<T> {
@@ -40,10 +45,10 @@ impl<T> Ground<T> {
         &self.tiles
     }
 
-    /// Returns only the parts of the ground.
+    /// Returns only the parts of the ground, and where feet leave prints.
     #[must_use]
-    pub fn into_tiles(self) -> Vec<Mesh> {
-        self.tiles
+    pub fn into_parts(self) -> (Vec<Mesh>, Soil) {
+        (self.tiles, self.soil)
     }
 
     /// Returns how many samples there are on each side.
@@ -85,6 +90,7 @@ impl<T> Ground<T> {
             side: self.side,
             cover: self.cover,
             sharpness: self.sharpness,
+            soil: self.soil,
         })
     }
 }
@@ -118,11 +124,28 @@ impl Ground<String> {
             place,
         };
         let tiles = grid.tiles();
+        let heights = grid.heights;
         let layers = list(&json["Materials"]).iter();
         let layers = layers
             .map(|layer| Layer::open(folders, layer["Path"].as_str().unwrap_or_default(), size));
+        let layers = layers.collect::<Result<Vec<_>, _>>()?;
+        let is_soft = cover.iter().map(|cover| {
+            let is_covered = (cover >> 10) & 255 >= 128;
+            let layer = if is_covered { cover >> 5 } else { *cover } & 31;
+            layers
+                .get(layer as usize)
+                .is_some_and(|layer| layer.is_soft)
+        });
+        let soil = Soil {
+            side: side as usize,
+            size,
+            heights,
+            is_soft: is_soft.collect(),
+            place,
+        };
         Ok(Ground {
-            layers: layers.collect::<Result<_, _>>()?,
+            soil,
+            layers,
             tiles,
             side,
             cover,
@@ -151,6 +174,8 @@ pub struct Layer<T = usize> {
     pub flatness: f32,
     /// Is multiplied with the height where layers meet.
     pub height: f32,
+    /// Says whether feet leave prints on it.
+    pub is_soft: bool,
 }
 
 impl<T> Layer<T> {
@@ -162,6 +187,7 @@ impl<T> Layer<T> {
             repeats: self.repeats,
             flatness: self.flatness,
             height: self.height,
+            is_soft: self.is_soft,
         })
     }
 }
@@ -169,11 +195,12 @@ impl<T> Layer<T> {
 impl Layer<String> {
     /// Reads a layer of ground with this size.
     fn open(folders: &Folders, name: &str, size: f32) -> Result<Self, Error> {
-        let path = folders
+        let file = folders
             .path(name)
             .ok_or(Error::Missing("layer of the ground"))?;
-        let json = Resource::open(&path)?.json()?;
+        let json = Resource::open(&file)?.json()?;
         let number = |name: &str| json[name].as_f64().unwrap_or(1.0) as f32;
+        let surface = path(&json["Surface"]).unwrap_or_default();
         let texture = |what| format!("{}_tmat_{what}.generated.vtex", name.trim_suffix(".tmat"));
         Ok(Layer {
             colors: texture("bcr"),
@@ -181,6 +208,7 @@ impl Layer<String> {
             repeats: size / REPEAT / number("UVScale").max(f32::EPSILON),
             flatness: 1.0 / number("NormalStrength").max(f32::EPSILON),
             height: number("HeightBlendStrength"),
+            is_soft: SOFT.iter().any(|soft| surface.ends_with(soft)),
         })
     }
 }
@@ -226,7 +254,7 @@ mod tests {
             "splatmap",
             4,
             count,
-            &3_u32.to_le_bytes().repeat(count as usize),
+            &0_u32.to_le_bytes().repeat(count as usize),
         ));
         let json = json!({
             "Resolution": SIDE, "TerrainSize": 6500.0, "TerrainHeight": 500.0,
@@ -243,7 +271,13 @@ mod tests {
         fs::write(folder.join("a.terrain_c"), bytes).unwrap();
         fs::write(
             folder.join("sand.tmat_c"),
-            file(&[("DATA", b"{\"UVScale\":2,\"NormalStrength\":4}")], b""),
+            file(
+                &[(
+                    "DATA",
+                    b"{\"UVScale\":2,\"NormalStrength\":4,\"Surface\":\"a/terrain_mud.surface\"}",
+                )],
+                b"",
+            ),
         )
         .unwrap();
         let place = Affine3A::from_translation(Vec3::new(0.0, 0.0, 10.0));
@@ -259,10 +293,13 @@ mod tests {
                 repeats: 6500.0 / 64.0,
                 flatness: 0.25,
                 height: 1.0,
+                is_soft: true,
             }]
         );
         assert_eq!(ground.sharpness, Some(0.5));
-        assert!(ground.cover.iter().all(|cover| *cover == 3));
+        assert!(ground.cover.iter().all(|cover| *cover == 0));
+        let [print, _] = ground.soil.print(Vec3::new(3250.0, 3250.0, 0.0)).unwrap();
+        assert!((print.z - 510.0).abs() < 0.1, "{print}");
         let triangles: usize = ground.tiles.iter().map(Mesh::len).sum();
         assert!(triangles < 2 * 64 * 64 / 4, "{triangles} triangles");
         let places = ground

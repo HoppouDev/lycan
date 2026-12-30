@@ -12,7 +12,7 @@ use bevy::render::render_resource::{
     Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
     TextureViewDimension,
 };
-use lycan_map::{Light, Weather};
+use lycan_map::{Light, Soil, Weather};
 use lycan_recording::METERS;
 
 use super::heights::Heights;
@@ -68,6 +68,8 @@ pub(super) struct Ground {
     pub(super) layers: [lycan_map::Layer; LAYERS],
     /// Is how sharply layers meet, if they do not only fade.
     pub(super) sharpness: Option<f32>,
+    /// Says where feet leave prints.
+    pub(super) soil: Option<Soil>,
 }
 
 impl Ready {
@@ -126,17 +128,21 @@ impl Ground {
         let layer = |i: usize| ground.layers()[i.min(ground.layers().len() - 1)];
         let layers = std::array::from_fn(layer);
         let cover = ground.cover().iter().flat_map(|cover| cover.to_le_bytes());
+        let (side, sharpness) = (ground.side(), ground.sharpness());
+        let cover = cover.collect();
+        let (tiles, soil) = ground.into_parts();
         Ground {
             layers,
-            sharpness: ground.sharpness(),
+            sharpness,
+            soil: Some(soil),
             cover: Image::new(
-                UVec2::splat(ground.side()).to_extents(),
+                UVec2::splat(side).to_extents(),
                 TextureDimension::D2,
-                cover.collect(),
+                cover,
                 TextureFormat::R32Uint,
                 RenderAssetUsages::RENDER_WORLD,
             ),
-            tiles: ground.into_tiles().into_iter().map(mesh).collect(),
+            tiles: tiles.into_iter().map(mesh).collect(),
         }
     }
 }

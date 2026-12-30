@@ -36,7 +36,7 @@ pub use crate::character::{
 pub use crate::cut::Area;
 pub use crate::error::Error;
 pub use crate::folders::game;
-pub use crate::ground::{Ground, Layer};
+pub use crate::ground::{Ground, Layer, Soil};
 pub use crate::light::Light;
 pub use crate::map::Map;
 pub use crate::material::{
