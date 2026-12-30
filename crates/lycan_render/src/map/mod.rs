@@ -2,6 +2,7 @@
 //!
 //! `layer.rs` keeps the last picture of it, because the map only moves while its view is live.
 
+pub(crate) mod blur;
 pub(crate) mod camera;
 pub(crate) mod characters;
 pub(crate) mod dew;

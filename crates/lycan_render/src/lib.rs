@@ -30,6 +30,7 @@ use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
+use self::map::blur;
 use self::map::haze::{self, Haze};
 
 pub use self::map::camera::{Backdrop, MapView, add_camera};
@@ -77,6 +78,7 @@ impl Plugin for RenderPlugin {
                 (
                     voxels::prepare,
                     average::prepare,
+                    blur::prepare,
                     // Only Bevy's own pipeline tells whether shaders can have several pictures.
                     haze::prepare_passes.after(MeshPipelineSystems),
                 ),
@@ -89,6 +91,9 @@ impl Plugin for RenderPlugin {
                     map::shadows::leave_out.in_set(RenderSystems::PrepareViews),
                     map::shadows::check.in_set(RenderSystems::Cleanup),
                     average::create_sums.in_set(RenderSystems::PrepareResources),
+                    blur::replace
+                        .after(RenderSystems::PrepareResourcesFlush)
+                        .before(RenderSystems::PrepareBindGroups),
                 ),
             )
             .add_systems(
@@ -106,6 +111,10 @@ impl Plugin for RenderPlugin {
                     haze::show
                         .in_set(Core3dSystems::MainPass)
                         .after(main_opaque_pass_3d)
+                        .before(main_transmissive_pass_3d),
+                    blur::fill
+                        .in_set(Core3dSystems::MainPass)
+                        .after(haze::show)
                         .before(main_transmissive_pass_3d),
                     average::draw.in_set(Core3dSystems::EarlyPostProcess),
                     average::bend
@@ -139,6 +148,8 @@ fn embed_shaders(app: &mut App) {
     embedded_asset!(app, "map/haze/show.wesl");
     load_shader_library!(app, "map/haze/haze.wesl");
     load_shader_library!(app, "map/haze/look.wesl");
+    embedded_asset!(app, "map/blur/mask.wesl");
+    embedded_asset!(app, "map/blur/shrink.wesl");
     embedded_asset!(app, "map/sprites/clouds.wesl");
     embedded_asset!(app, "map/sprites/rain.wesl");
     embedded_asset!(app, "map/sprites/effects.wesl");

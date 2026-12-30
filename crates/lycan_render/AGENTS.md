@@ -107,6 +107,10 @@ Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both 
 
 The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
 Bevy draws water and glass after everything else on the map and gives them the picture and the depth of that, so rays end at the ground below the water.
+`map/blur/` replaces that picture, because Bevy's has no faces and no blurred copies for rough glass.
+Each copy is half as large as the last, with the filter of the game, and glass picks one by its roughness and by how far away things are behind it.
+What is in front of the nearest glass or water gets the blurred colors of the last frame instead, or it would smear into the glass around it.
+Only faces and lenses are drawn again for it, so glass hides rain, clouds and splashes behind it.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 
 ## Characters
@@ -140,6 +144,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 | `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
+| `map/blur/` | Makes the picture that glass and water show of what is behind them |
 | `map/sprites/` | Shows clouds, rain and small effects such as splashes |
 | `map/prints.rs` | Tells the ground where feet left prints |
 | `map/heights.rs` | Finds how high the map is for the rain |

@@ -491,6 +491,27 @@ impl Land {
         })
     }
 
+    /// Returns the same map with clear glass 4 meters south of its middle.
+    pub fn behind_glass(self, roughness: f32) -> Self {
+        self.with(|ready| {
+            let mut copy = ready.copies[0].clone();
+            copy.shape = ready.shapes.len();
+            copy.place.translation = vec3(0.0, -4.0, 0.0) / METERS;
+            copy.place.scale = vec3(20.0, 0.1, 20.0) / METERS;
+            ready.copies.push(copy);
+            ready.shapes.push(ball(ready.materials.len()));
+            ready.materials.push(lycan_map::Material {
+                roughness,
+                kind: lycan_map::Kind::Glass(lycan_map::Glass {
+                    absorption: 0.0,
+                    blur: 1.0,
+                    refraction: 1.0,
+                }),
+                ..surface()
+            });
+        })
+    }
+
     /// Returns the same map with shapes that are plants, which get this color in the wind.
     pub fn windy(self, color: [f32; 3]) -> Self {
         self.with(|ready| {

@@ -34,24 +34,15 @@ struct Look {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var haze: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var haze_sampler: sampler;
 
-/// Is the size at which the game reads its picture where glass blurs the most, as a power of 2.
+/// Is the number of the copy that glass reads where it blurs the most, each of which is half as large as the last.
 const BLURRIEST: f32 = 7.0;
-/// Is how many places in the picture are mixed.
-const PLACES: u32 = 8u;
-/// Is the angle in radians between two of them, which never lets them line up.
-const TURN: f32 = 2.3999632;
 
-/// Returns the picture behind the glass, which has no smaller sizes to read as in the game.
+/// Returns the picture behind the glass, in a smaller copy the more it blurs.
+///
+/// Beside the view, the picture goes on like in a mirror.
 fn blurred(uv: vec2<f32>, size: f32) -> vec3<f32> {
-    let reach = (exp2(size) - 1.0) / view.viewport.zw;
-    var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < PLACES; i++) {
-        let angle = f32(i) * TURN;
-        let away = sqrt((f32(i) + 0.5) / f32(PLACES)) * vec2<f32>(cos(angle), sin(angle));
-        let at = saturate(uv + away * reach);
-        sum += textureSampleLevel(view_transmission_texture, view_transmission_sampler, at, 0.0).rgb;
-    }
-    return sum / f32(PLACES);
+    let mirrored = 1.0 - abs(1.0 - abs(uv));
+    return textureSampleLevel(view_transmission_texture, view_transmission_sampler, mirrored, size).rgb;
 }
 
 @fragment
