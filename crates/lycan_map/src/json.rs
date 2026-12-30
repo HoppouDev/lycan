@@ -20,6 +20,12 @@ pub(crate) fn texture(value: &Value) -> Option<&str> {
     value["compiled"].as_str().or_else(|| path(value))
 }
 
+/// Returns the texture of a component that shows a picture on particles.
+pub(crate) fn sprite(component: &Value) -> Option<&str> {
+    let animations = &component["Sprite"]["data"]["Animations"];
+    texture(&animations[0]["Frames"][0]["Texture"])
+}
+
 /// Reads a number that has to be there.
 pub(crate) fn number(values: &Value, name: &'static str) -> Result<f32, Error> {
     let number = values[name].as_f64().map(|number| number as f32);

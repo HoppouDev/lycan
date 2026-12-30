@@ -58,6 +58,7 @@ People of whom only places are known move as `playback/guess.rs` guesses.
 The recorded value for sitting is also on while someone slides, so `Act` first finds out who really sits.
 `Act` keeps the events of the animations of the last seconds, such as the one at which a hand takes a rod.
 `gear.rs` puts things where they are by those events and by what `recording/gear.rs` knows, so it needs nothing from the last frame.
+`effects.rs` then lists all small effects of the moment for `lycan_render`, which works out their particles from their age.
 Recordings say which face someone makes, so there are no rules for that either.
 They are capsules while there is no wardrobe, such as in other games.
 `Rest::is_live` lets the map go on for as long as there is one.

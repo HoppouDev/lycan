@@ -5,6 +5,7 @@ mod gear;
 mod outfit;
 mod physique;
 mod prefab;
+mod sprites;
 mod swing;
 
 use rayon::prelude::*;
@@ -16,6 +17,7 @@ use self::outfit::{Dye, Element, pictures};
 pub use self::outfit::{Outfit, Worn};
 pub use self::physique::{Pace, Physique, Swim, Trigger, Walk};
 use self::prefab::Prefab;
+pub use self::sprites::Sprite;
 pub use self::swing::{Lean, STEPS, Swing, Weight};
 use crate::animation::Animations;
 use crate::error::Error;
@@ -75,6 +77,8 @@ pub struct Wardrobe {
     pub things: Vec<Thing>,
     /// Says where they have their rods, unless that is broken.
     pub grip: Option<Grip>,
+    /// Are the numbers of the textures of small effects, in the order of [`Sprite::ALL`].
+    pub sprites: Vec<Option<usize>>,
     /// Are the textures of all materials.
     pub textures: Vec<Texture>,
     /// Says what is left out because it is broken or missing.
@@ -158,6 +162,7 @@ impl Wardrobe {
             animations: None,
             things: Vec::new(),
             grip: None,
+            sprites: Vec::new(),
             textures: Vec::new(),
             problems: Vec::new(),
             materials,
@@ -259,6 +264,7 @@ impl Wardrobe {
             .collect();
         let grip = Grip::read(folders, &pieces[0].bones, &attachments);
         let grip = check(&mut problems, "rods", grip.map(Some));
+        let sprites = sprites::read_all(folders, &mut names, &mut problems);
         let mut number = |name: &String, content| Some(names.texture(name, content));
         let mut numbered = |elements: Vec<Element<String>>| -> Vec<Element> {
             let elements = elements.iter();
@@ -288,6 +294,7 @@ impl Wardrobe {
             animations,
             things,
             grip,
+            sprites: sprites.iter().map(|one| numbers[(*one)?]).collect(),
             textures,
             problems,
             materials: materials.iter().map(|one| one.with(&mut find)).collect(),
@@ -590,6 +597,7 @@ mod tests {
         let problems = [
             "physique: there is no Sandbox.PlayerController",
             "rods: there is no prefab",
+            "fx/shiny_sparks.prefab: there is no prefab",
         ];
         assert_eq!(wardrobe.problems, problems);
         let [rod] = &wardrobe.things[..] else {
@@ -748,6 +756,7 @@ mod tests {
         let names: Vec<_> = wardrobe.things.iter().map(|thing| &*thing.name).collect();
         let fish = wardrobe.things.iter().filter(|thing| thing.catch.is_some());
         assert_eq!(fish.count(), 67);
+        assert!(wardrobe.sprites.iter().all(Option::is_some));
         for kind in 1..=5 {
             for name in ["rod", "bobber"] {
                 let name = format!("upgrades.{name}_{kind}");

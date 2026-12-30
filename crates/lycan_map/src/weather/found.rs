@@ -8,7 +8,7 @@ use super::clock::Clock;
 use super::{Clouds, Preset, Rain, Weather};
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::{list, number, numbers, path, texture};
+use crate::json::{list, number, numbers, path, sprite};
 
 /// Has the components of a scene that belong to its weather.
 #[derive(Debug, Default)]
@@ -50,13 +50,12 @@ impl Found {
                     .map(<[f32; 2]>::from);
             }
             "Sandbox.ParticleSpriteRenderer" => {
-                self.sprites
-                    .extend(picture(component).map(|picture| Sprite {
-                        id: id.to_owned(),
-                        parent: parent.to_owned(),
-                        picture: picture.to_owned(),
-                        place: place.translation.into(),
-                    }));
+                self.sprites.extend(sprite(component).map(|picture| Sprite {
+                    id: id.to_owned(),
+                    parent: parent.to_owned(),
+                    picture: picture.to_owned(),
+                    place: place.translation.into(),
+                }));
             }
             _ => {}
         }
@@ -131,12 +130,6 @@ fn mist(bounds: &Value, place: Affine3A) -> Option<[Vec3; 2]> {
     };
     let (low, high) = corner("Mins").zip(corner("Maxs"))?;
     low.cmplt(high).all().then_some([low, high])
-}
-
-/// Returns the texture of a sprite.
-fn picture(component: &Value) -> Option<&str> {
-    let animations = &component["Sprite"]["data"]["Animations"];
-    texture(&animations[0]["Frames"][0]["Texture"])
 }
 
 #[cfg(test)]

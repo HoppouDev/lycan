@@ -38,6 +38,7 @@ pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
 pub use self::map::line::Line;
 pub use self::map::ready::Ready;
+pub use self::map::sprites::effects::{Effect, EffectKind, Effects};
 pub use self::map::things::{Flops, Thing, Way};
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};
 pub use self::rest::{HIGH, Halved, Rest, STILL, shake};
@@ -139,6 +140,7 @@ fn embed_shaders(app: &mut App) {
     load_shader_library!(app, "map/haze/look.wesl");
     embedded_asset!(app, "map/sprites/clouds.wesl");
     embedded_asset!(app, "map/sprites/rain.wesl");
+    embedded_asset!(app, "map/sprites/effects.wesl");
     embedded_asset!(app, "map/materials/ground.wesl");
     embedded_asset!(app, "map/materials/water.wesl");
     embedded_asset!(app, "map/materials/glass.wesl");

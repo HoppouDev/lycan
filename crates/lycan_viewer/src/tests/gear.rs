@@ -90,8 +90,7 @@ fn a_bobber_is_on_the_rod_or_where_it_was_cast() {
 #[ignore = "needs a graphics card"]
 fn a_long_fish_is_larger() {
     let counts = [10.0, 30.0].map(|length| {
-        let kind = "fish_22".into();
-        let mut stage = open(vec![Gear::Catch(Some(Fish { kind, length }))], true);
+        let mut stage = open(vec![Gear::Catch(Some(caught(length, false)))], true);
         put_camera(stage.world(), Transform::from_xyz(0.0, 2.0, 12.0));
         count(&take_last_picture(&mut stage), |color| {
             color.red.min(color.green) > color.blue + 0.3
@@ -101,6 +100,54 @@ fn a_long_fish_is_larger() {
     // It is wider and higher, and a bit nearer.
     let expected = (1.25_f32 / 0.75).powi(2);
     assert!((ratio / expected - 1.0).abs() < 0.15, "{counts:?} pixels");
+}
+
+/// Returns a fish of this many centimeters.
+fn caught(length: f32, is_shiny: bool) -> Fish {
+    Fish {
+        kind: "fish_22".into(),
+        length,
+        is_shiny,
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_shiny_fish_shines_at_its_edges() {
+    let counts = [false, true].map(|is_shiny| {
+        let mut stage = open(vec![Gear::Catch(Some(caught(20.0, is_shiny)))], true);
+        // It was caught long enough ago to shine by now.
+        show(&mut stage, Duration::from_secs(9));
+        // From a corner, it has steep sides.
+        let camera = Transform::from_xyz(3.0, 3.0, 5.0);
+        put_camera(
+            stage.world(),
+            camera.looking_at(vec3(0.0, 1.5, 1.0), Vec3::Y),
+        );
+        count(&take_last_picture(&mut stage), |color| {
+            color.blue > 0.8 && color.red < 0.8
+        })
+    });
+    assert!(counts[1] > counts[0] + 100, "{counts:?} pixels");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_shiny_fish_sparkles() {
+    let mut stage = open(vec![Gear::Catch(Some(caught(20.0, true)))], true);
+    let camera = Transform::from_xyz(1.5, 2.0, 2.5);
+    put_camera(
+        stage.world(),
+        camera.looking_at(vec3(1.5, 2.0, 1.0), Vec3::Y),
+    );
+    let counts = [6.0, 7.5, 8.0, 8.5, 9.0].map(|moment| {
+        show(&mut stage, Duration::from_secs_f32(moment));
+        count(&take_last_picture(&mut stage), |color| {
+            color.red.min(color.green).min(color.blue) > 0.9
+        })
+    });
+    assert_eq!(counts[0], 0, "it is not revealed yet");
+    assert!(counts.iter().any(|count| *count > 20), "{counts:?} pixels");
 }
 
 /// Counts the pixels of a picture whose color is like this.

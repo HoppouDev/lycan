@@ -39,6 +39,14 @@ fn surface() -> lycan_map::Material {
 
 /// Returns a square texture whose pixels have the numbers that `color` returns.
 fn picture(side: u32, content: lycan_map::Content, color: impl Fn([u32; 2]) -> [u8; 4]) -> Image {
+    image(texture(side, content, color))
+}
+
+fn texture(
+    side: u32,
+    content: lycan_map::Content,
+    color: impl Fn([u32; 2]) -> [u8; 4],
+) -> lycan_map::Texture {
     let pixels = lycan_map::Pixels {
         content,
         layout: lycan_map::Layout::Flat,
@@ -48,7 +56,7 @@ fn picture(side: u32, content: lycan_map::Content, color: impl Fn([u32; 2]) -> [
     };
     let colors = (0..side * side).flat_map(|pixel| color([pixel % side, pixel / side]));
     let texture = lycan_map::Texture::new(pixels, colors.collect());
-    image(texture.expect("a square picture should be a valid texture"))
+    texture.expect("a square picture should be a valid texture")
 }
 
 /// Returns a texture that only has this number.
@@ -541,7 +549,7 @@ impl Costumes {
     /// The outfit `top=sleeve` has a blue sleeve between both, on a bone of its own.
     /// Its `upgrades.rod_1` is green and 1 m above the hand that holds it, or 3 m to the west of that on the back.
     /// Its `upgrades.bobber_1` is red and 1 m above the rod while nobody fishes.
-    /// Its `fish_22` is yellow with a length of 10 to 30 cm, and 1 m to the south of the hand.
+    /// Its `fish_22` is yellow with blue edges if it shines, with a length of 10 to 30 cm, and 1 m to the south of the hand.
     pub fn sample() -> Self {
         let body = vec![
             bone("root", None, Vec3::ZERO),
@@ -610,13 +618,16 @@ impl Costumes {
         };
         fish.catch = Some(Catch {
             range: [10.0, 30.0],
-            length: 0.5 / METERS,
+            space: [Vec3::splat(-0.25 / METERS), Vec3::splat(0.25 / METERS)],
             is_large: false,
             caught: hold,
             small: hold,
             large: hold,
         });
-        wardrobe.add(fish, vec![colored([1.0, 1.0, 0.0])]);
+        let white = texture(1, lycan_map::Content::Colors, |_| [255; 4]);
+        wardrobe.textures.push(white);
+        wardrobe.sprites = vec![Some(0); lycan_map::Sprite::ALL.len()];
+        wardrobe.add(fish, vec![scales()]);
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),
             joints: vec![Joint {
@@ -632,6 +643,29 @@ impl Costumes {
             }],
         };
         Costumes::new(wardrobe)
+    }
+}
+
+/// Returns the material of a yellow fish, whose edges are blue if it shines.
+fn scales() -> lycan_map::Material {
+    lycan_map::Material {
+        kind: lycan_map::Kind::Fish(lycan_map::Fish {
+            ambience: 0.0,
+            glow: None,
+            glow_strength: 0.0,
+            shimmer: Some(lycan_map::Shimmer {
+                colors: 0,
+                noise: 0,
+                waves: [0.0; 4],
+                edges: [1.0, 0.0, 1.0, -1.0],
+                strength: [0.0; 2],
+                rim: [0.0, 0.0, 1.0],
+                rim_shape: [1.0, 5.0],
+            }),
+            bend: lycan_map::Bend::default(),
+        }),
+        color: [1.0, 1.0, 0.0, 1.0],
+        ..surface()
     }
 }
 

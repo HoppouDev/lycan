@@ -10,7 +10,7 @@ use lycan_map::Hold;
 use lycan_render::{Cast, Flops, Way};
 
 use super::act::Act;
-use super::gear::{Held, Role, curve};
+use super::gear::{Glitter, Held, Role, curve};
 use crate::recording::Kit;
 
 /// Is after how much time every fish is in the hand, even if its jump is not known.
@@ -20,6 +20,13 @@ const VANISHING: Duration = Duration::from_millis(200);
 /// Is how high a fish jumps over the hand in inches, and how many times higher a large one does.
 const HEIGHT: f32 = 150.0;
 const LARGER: f32 = 1.9;
+
+/// Is how long a shiny fish looks like any other after its animation shows it, and once more for special sizes.
+const HIDDEN: f32 = 1.5;
+/// Is how long it takes from then on until it shines.
+const REVEALING: f32 = 0.5;
+/// Is after how much time it shines, even if its animation is not known.
+const SURELY: Duration = Duration::from_secs(7);
 
 /// Returns the fish that somebody pulled out of the water, once it can be seen.
 pub(super) fn caught(
@@ -33,6 +40,7 @@ pub(super) fn caught(
     let fish = fish.as_ref()?;
     let known = cast.catch(&fish.kind)?;
     let mut size = known.size(fish.length);
+    let age = fish.is_shiny.then(|| shines_for(act, now, since, size));
     if let Some((ago, _)) = act.last_within(&["fish_destroy"], now, since) {
         size *= 1.0 - ago.div_duration_f32(VANISHING);
     }
@@ -57,9 +65,27 @@ pub(super) fn caught(
             way: Way::Caught,
             // The time of the catch is as good as any number.
             start: (now - since).subsec_micros() as u16,
+            shine: age.map_or(0, shine),
         },
+        glitter: Glitter(age.filter(|age| *age > 0.0)),
         place,
     })
+}
+
+/// Returns for how many seconds a caught fish of this size has been shining, which is below 0 before that.
+fn shines_for(act: &Act, now: Duration, since: Duration, size: f32) -> f32 {
+    let Some((ago, _)) = act.last_within(&["fish_catch_fx_start"], now, since) else {
+        return since.as_secs_f32() - SURELY.as_secs_f32();
+    };
+    // Very small and very large ones first get an effect for that.
+    let is_special = !(0.85..1.1).contains(&size);
+    ago.as_secs_f32() - if is_special { 2.0 * HIDDEN } else { HIDDEN }
+}
+
+/// Returns how much a fish shines after this many seconds, from 0 to 255.
+fn shine(age: f32) -> u8 {
+    let share = (age / REVEALING).clamp(0.0, 1.0);
+    ((share * FRAC_PI_2).sin() * 255.0) as u8
 }
 
 /// Returns where a fish is after a share of its jump from the water into a hand.
@@ -85,6 +111,12 @@ fn jump(hold: &Hold, size: f32, palm: Affine3A, water: Vec3, height: f32, share:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shiny_fish_starts_to_shine() {
+        assert_eq!([-1.0, 0.0, 0.5, 9.0].map(shine), [0, 0, 255, 255]);
+        assert!((100..255).contains(&shine(0.25)));
+    }
 
     #[test]
     fn a_fish_jumps_over_the_hand() {

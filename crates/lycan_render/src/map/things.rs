@@ -32,6 +32,8 @@ pub struct Flops {
     pub way: Way,
     /// Is another number for each fish, so that they don't all move together.
     pub start: u16,
+    /// Is how much it shines from 0 to 255, if it is a shiny one.
+    pub shine: u8,
 }
 
 /// Says how somebody holds a fish.
@@ -49,7 +51,7 @@ pub enum Way {
 impl Flops {
     /// Returns the number for the shader.
     fn tag(self) -> MeshTag {
-        MeshTag::new((self.way as u32) << 8 | u32::from(self.start) << 16)
+        MeshTag::new(u32::from(self.shine) | (self.way as u32) << 8 | u32::from(self.start) << 16)
     }
 }
 
@@ -98,11 +100,19 @@ pub(super) fn show(
     mut commands: Commands,
     cast: Res<Cast>,
     mut seen: Local<u32>,
-    things: Query<(Entity, Ref<Thing>, Option<&Flops>)>,
+    things: Query<(Entity, Ref<Thing>, Option<Ref<Flops>>, Option<&Children>)>,
+    mut tags: Query<&mut MeshTag>,
 ) {
     let is_new = std::mem::replace(&mut *seen, cast.version()) != cast.version();
-    for (entity, thing, flops) in &things {
+    for (entity, thing, flops, parts) in &things {
+        let tag = flops.as_deref().copied().unwrap_or_default().tag();
         if !is_new && !thing.is_changed() {
+            if flops.is_some_and(|flops| flops.is_changed()) {
+                let mut tags = tags.iter_many_mut(parts.into_iter().flatten());
+                while let Some(Ok(mut old)) = tags.fetch_next() {
+                    old.set_if_neq(tag.clone());
+                }
+            }
             continue;
         }
         let mut entity = commands.entity(entity);
@@ -114,7 +124,7 @@ pub(super) fn show(
                     Mesh3d(part.mesh.clone()),
                     part.space,
                     RenderLayers::layer(MAP_LAYER),
-                    flops.copied().unwrap_or_default().tag(),
+                    tag.clone(),
                 ));
                 cover(&mut child, part.coat.clone());
                 if !part.casts_shadow {

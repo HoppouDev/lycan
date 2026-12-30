@@ -216,6 +216,15 @@ impl Surface {
                     look.strands.x = fish.glow_strength;
                     self.extra = texture(glow);
                 }
+                if let Some(shimmer) = fish.shimmer {
+                    look.layers[0] = shimmer.edges.into();
+                    look.layers[1] = shimmer.waves.into();
+                    look.layers[2] = Vec3::from_array(shimmer.rim).extend(shimmer.rim_shape[1]);
+                    let [color, own] = shimmer.strength;
+                    look.layers[3] = vec4(color, own, shimmer.rim_shape[0], 0.0);
+                    self.colors_1 = texture(shimmer.colors);
+                    self.colors_2 = texture(shimmer.noise);
+                }
                 Some("FISH")
             }
             Kind::Unlit => Some("UNLIT"),

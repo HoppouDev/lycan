@@ -1,6 +1,7 @@
 //! Shows flat pictures in the air of the map, which the game does with particles.
 
 pub(crate) mod clouds;
+pub(crate) mod effects;
 pub(crate) mod rain;
 
 use bevy::asset::RenderAssetUsages;
@@ -47,13 +48,12 @@ fn squares(count: u32) -> Mesh {
 }
 
 /// Returns what all sprites have, besides their squares and their material.
-fn sprites(root: Entity) -> impl Bundle {
+fn sprites() -> impl Bundle {
     (
         EVERYWHERE,
         NoFrustumCulling,
         NotShadowCaster,
         RenderLayers::layer(MAP_LAYER),
-        ChildOf(root),
     )
 }
 

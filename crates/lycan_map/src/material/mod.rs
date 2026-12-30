@@ -16,7 +16,7 @@ mod water;
 
 pub use self::bank::{Bank, BankLayer};
 pub use self::face::{Face, Pictures, Tile};
-pub use self::fish::{Bend, Fish};
+pub use self::fish::{Bend, Fish, Shimmer};
 pub use self::fur::Fur;
 pub use self::fuzz::Fuzz;
 pub use self::glass::Glass;

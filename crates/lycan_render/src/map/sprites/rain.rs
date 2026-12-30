@@ -31,7 +31,7 @@ const NEAR: f32 = 5317.0;
 const HEAVIEST: f32 = 600.0;
 
 /// Hides what is behind, and tells in the alpha of the picture how much of a pixel moves fast.
-const FAST: BlendState = BlendState {
+pub(super) const FAST: BlendState = BlendState {
     alpha: BlendComponent {
         dst_factor: BlendFactor::OneMinusSrcAlpha,
         ..COVERING.alpha
@@ -115,7 +115,8 @@ pub(in crate::map) fn rain(
         Mesh3d(meshes.add(squares(count * PARTS))),
         MeshMaterial3d(falls.add(fall)),
         Visibility::Hidden,
-        sprites(root),
+        ChildOf(root),
+        sprites(),
     )
 }
 

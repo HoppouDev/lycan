@@ -208,7 +208,7 @@ fn swayed(place: vec2<f32>, uv: vec2<f32>, delay: f32) -> vec2<f32> {
 
 /// Returns where the skin of a fish is that flops (`BendAroundOrigin` of `toon_lit_fish.shader`).
 ///
-/// The number of a copy says in 2 bits who holds it, and from bit 16 on when it began.
+/// The number of a copy says from bit 8 on who holds it, and from bit 16 on when it began.
 @if(FISH)
 fn flopped(corner: vec3<f32>, tag: u32) -> vec3<f32> {
     // These are for a fish that was caught, or is shown with one or both hands.
@@ -400,6 +400,34 @@ fn toned(color: vec3<f32>, light: Light) -> vec3<f32> {
     return mix(shade, sun, smoothstep(0.0, 0.05, light.sun.r)) * color + light.shine;
 }
 
+/// Is a shiny fish.
+@if(FISH)
+struct Shining {
+    /// Is the color that its skin has now.
+    color: vec3<f32>,
+    /// Is the light that it adds on its own.
+    light: vec3<f32>,
+}
+
+/// Returns the skin of this color as it shines (`toon_lit_fish.shader`).
+///
+/// The first 8 bits of the number of a copy say how shiny it is now.
+@if(FISH && !PREPASS_PIPELINE)
+fn shimmering(in: VertexOutput, normal: vec3<f32>, color: vec3<f32>) -> Shining {
+    let shiny = f32(get_tag(in.instance_index) & 0xffu) / 255.0;
+    let layers = look.layers;
+    let edge = 1.0 - saturate(dot(normal, to_camera(in.world_position)));
+    let narrow = pow(edge, layers[0].x);
+    let moved = in.uv * layers[1].x + layers[1].zw * now();
+    let at = saturate(narrow + layers[0].y + (read(own.colors_2, moved).r - 0.5) * layers[1].y);
+    // These colors don't repeat.
+    let rainbow = read(own.colors_1, vec2<f32>(clamp(at, 0.01, 0.99), 0.5)).rgb;
+    let weight = saturate(pow(edge, layers[0].z) + layers[0].w) * shiny;
+    let rim = layers[2].rgb * pow(edge, layers[3].z) * layers[2].w * shiny;
+    let mixed = mix(color, color * rainbow, layers[3].x * weight);
+    return Shining(mixed, rainbow * narrow * layers[3].y * weight + rim);
+}
+
 /// Returns the haze in front of something that light goes through.
 ///
 /// The picture already has the haze in front of everything else.
@@ -493,6 +521,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let mask = read(own.extra, in.uv).rgb * vec3<f32>(look.strands.xx, 1.0);
     @if(SKIN)
     surface.color = tanned(surface.color, mask);
+    @if(FISH)
+    let shining = shimmering(in, normal, surface.color);
+    @if(FISH)
+    surface.color = shining.color;
     var light = light_on(surface);
     @if(SHINE)
     light.shine = masked(light.shine, read(own.noise, in.uv * look.shine.x).r, look.shine.y, look.shine.z);
@@ -503,7 +535,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         color = toned(surface.color, light);
     }
     @if(FISH)
-    color = toned(surface.color, light) + surface.color * read(own.extra, in.uv).r * look.strands.x;
+    color = toned(surface.color, light) + shining.light
+        + surface.color * read(own.extra, in.uv).r * look.strands.x;
     @if(BLENDED)
     color = behind_haze(color, haze_before(in.position));
     return FragmentOutput(vec4<f32>(color, look.color.a));

@@ -118,7 +118,8 @@ pub(in crate::map) fn sky(
         Mesh3d(meshes.add(squares(1))),
         MeshMaterial3d(covers.add(cover)),
         Visibility::Hidden,
-        sprites(root),
+        ChildOf(root),
+        sprites(),
     )
 }
 

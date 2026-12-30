@@ -34,6 +34,7 @@ use self::materials::surface::Surface;
 use self::materials::water::Water;
 use self::shadows::Casters;
 use self::sprites::clouds::{self, Cover};
+use self::sprites::effects::{self, Effects, Specks};
 use self::sprites::rain::{self, Fall};
 
 /// Keeps the map apart from everything that the other cameras draw.
@@ -84,9 +85,11 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Surface>::default(),
             MaterialPlugin::<Cover>::default(),
             MaterialPlugin::<Fall>::default(),
+            MaterialPlugin::<Specks>::default(),
         ))
         .init_resource::<Land>()
         .init_resource::<Cast>()
+        .init_resource::<Effects>()
         .init_resource::<Casters>()
         .init_resource::<Scenery>()
         .init_resource::<CurrentWeather>()
@@ -109,7 +112,13 @@ impl Plugin for MapPlugin {
         .add_systems(Startup, (light::create, probes::prepare, haze::prepare))
         .add_systems(
             Update,
-            (land::place, characters::dress, things::show, line::draw)
+            (
+                land::place,
+                characters::dress,
+                things::show,
+                line::draw,
+                effects::draw,
+            )
                 .chain()
                 .in_set(MapSystems::Place),
         )

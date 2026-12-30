@@ -33,19 +33,27 @@ pub(crate) enum Role {
     Catch,
 }
 
+/// Is for how many seconds a shiny fish has been shining, if it is one.
+#[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Glitter(pub(super) Option<f32>);
+
 /// Is a thing that somebody has.
 pub(super) struct Held {
     pub(super) role: Role,
     pub(super) name: Arc<str>,
     pub(super) flops: Flops,
+    pub(super) glitter: Glitter,
     /// Is where it is on the map, in inches with z up.
     pub(super) place: Affine3A,
 }
 
+/// Is what a thing looked like in the last frame.
+type Own = (&'static Thing, &'static Flops, &'static Glitter);
+
 /// Has everything that people had in the last frame.
 #[derive(SystemParam)]
 pub(crate) struct Spawned<'w, 's> {
-    things: Query<'w, 's, (Entity, &'static ChildOf, &'static Role, &'static Thing)>,
+    things: Query<'w, 's, (Entity, &'static ChildOf, &'static Role, Own)>,
     lines: Query<'w, 's, (Entity, &'static ChildOf, &'static mut Line)>,
 }
 
@@ -67,7 +75,7 @@ pub(crate) fn hold(
     let mut old: HashMap<_, _> = spawned
         .things
         .iter()
-        .map(|(entity, on, role, thing)| ((on.parent(), *role), (entity, thing)))
+        .map(|(entity, on, role, own)| ((on.parent(), *role), (entity, own)))
         .collect();
     let mut strings: HashMap<_, _> = spawned
         .lines
@@ -110,10 +118,12 @@ pub(crate) fn hold(
             let place = seen_from(&stand, held.place);
             let name = &held.name;
             match old.remove(&(owner, held.role)) {
-                Some((entity, thing)) => {
+                Some((entity, (thing, flops, glitter))) => {
                     if thing.0 != *name {
-                        let thing = Thing(Arc::clone(name));
-                        commands.entity(entity).insert((thing, held.flops));
+                        commands.entity(entity).insert(Thing(Arc::clone(name)));
+                    }
+                    if (*flops, *glitter) != (held.flops, held.glitter) {
+                        commands.entity(entity).insert((held.flops, held.glitter));
                     }
                     if let Ok(mut old) = bones.places.get_mut(entity) {
                         *old = place;
@@ -121,7 +131,8 @@ pub(crate) fn hold(
                 }
                 None => {
                     let thing = Thing(Arc::clone(name));
-                    commands.spawn((thing, held.role, held.flops, place, ChildOf(owner)));
+                    let look = (held.flops, held.glitter);
+                    commands.spawn((thing, held.role, look, place, ChildOf(owner)));
                 }
             }
         }
@@ -159,6 +170,7 @@ fn held(kit: &Kit, now: Duration, hand: Affine3A, rest: Affine3A) -> Vec<Held> {
             role,
             name,
             flops: Flops::default(),
+            glitter: Glitter::default(),
             place,
         })
     });

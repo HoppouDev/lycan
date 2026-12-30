@@ -25,6 +25,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
 | `character/gear.rs` | Reads what they can hold, such as fishing rods and bobbers |
 | `character/fish.rs` | Reads all fish, their size and how people hold them |
+| `character/sprites.rs` | Finds the pictures of small effects |
 | `animation/` | Reads the animations of the body with what happens in them, and plays the graph of the game that says which of them can be seen |
 | `error.rs` | Says why a file can't be used |
 

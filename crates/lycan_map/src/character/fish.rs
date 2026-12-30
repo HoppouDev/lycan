@@ -33,8 +33,8 @@ const BENDS: [(f32, f32); 5] = [
 pub struct Catch {
     /// Are the shortest and the longest length in centimeters.
     pub range: [f32; 2],
-    /// Is how long the model is in inches at its normal size.
-    pub length: f32,
+    /// Are the lowest and the highest corner of the model at its normal size, in inches.
+    pub space: [Vec3; 2],
     /// Says whether people pull it out of the water with both hands.
     pub is_large: bool,
     /// Is how it lies in the hand after it was caught.
@@ -71,10 +71,15 @@ impl Catch {
         0.75 + 0.5 * share.clamp(0.0, 1.0)
     }
 
+    /// Returns how long the model is at its normal size.
+    fn length(&self) -> f32 {
+        self.space[1].y - self.space[0].y
+    }
+
     /// Returns how people show off a fish of this size, and whether they need both hands.
     #[must_use]
     pub fn shown(&self, size: f32) -> (Hold, bool) {
-        match self.is_large || self.length * size >= LARGE {
+        match self.is_large || self.length() * size >= LARGE {
             true => (self.large, true),
             false => (self.small, false),
         }
@@ -114,7 +119,7 @@ impl Catch {
                 number(fish, "MinCentimeters")?,
                 number(fish, "MaxCentimeters")?,
             ],
-            length: high.y - low.y,
+            space: [low, high],
             is_large: fish["CatchAnimation"] == "LARGE",
             caught,
             small,

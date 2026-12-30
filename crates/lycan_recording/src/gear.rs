@@ -28,6 +28,8 @@ pub struct Fish {
     pub kind: Arc<str>,
     /// Is its length in centimeters.
     pub length: f32,
+    /// Says whether it is one of the rare ones that shine.
+    pub is_shiny: bool,
 }
 
 /// Is the first stage of fishing in which the bobber flies, while there was only aiming before.
@@ -40,7 +42,11 @@ impl Gear {
         let fish = || {
             let kind = text(value[0])?;
             let length = value[1] as f32 / 100.0;
-            Some((!kind.is_empty()).then_some(Fish { kind, length }))
+            Some((!kind.is_empty()).then_some(Fish {
+                kind,
+                length,
+                is_shiny: value[2] == 1,
+            }))
         };
         match channel {
             Channel::RodSkin => Some(Gear::Rod(text(value[0])?)),
@@ -81,6 +87,7 @@ mod tests {
         let fish = Fish {
             kind: "upgrades.rod_1".into(),
             length: 2.71,
+            is_shiny: true,
         };
         assert_eq!(
             read(Channel::Catch, [1, 271, 1]),
