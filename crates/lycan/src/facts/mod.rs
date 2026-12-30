@@ -375,9 +375,12 @@ impl Watch {
     /// Reads only what people have for fishing, and leaves out what can't be read right now.
     pub(crate) fn gear(&mut self, look: &Look) -> Vec<(usize, Gear)> {
         let mut facts = Facts::default();
-        if look.is_mouse() && self.gear_looks.is_multiple_of(SECOND) {
+        if look.is_mouse() {
             // Whatever is missing now most likely comes with the next look.
-            let _ = fishing::gear(look, &mut facts);
+            let _ = fishing::read(look, &mut facts);
+            if self.gear_looks.is_multiple_of(SECOND) {
+                let _ = fishing::gear(look, &mut facts);
+            }
         }
         self.gear_looks = self.gear_looks.wrapping_add(1);
         facts.gear()
