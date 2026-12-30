@@ -21,6 +21,41 @@ const STEP: Duration = Duration::from_millis(100);
 /// Is the time of the step in which something new begins, which is about a frame of the game.
 const FIRST: Duration = Duration::from_millis(15);
 
+/// Is the value that says who sits.
+const SITTING: &str = "sitting";
+
+/// Has the recorded values that say whether someone really sits.
+///
+/// The recorded one for sitting is also on while someone slides, but the animations would then change between both.
+#[derive(Clone, Copy, Debug, Default)]
+struct Seat {
+    sits_or_slides: bool,
+    slides: bool,
+    /// Is on while they rest somewhere, such as on a swing.
+    rests: bool,
+}
+
+impl Seat {
+    /// Notes a recorded value, and returns whether it is one of these.
+    fn note(&mut self, name: &str, value: &Setting) -> bool {
+        let Setting::Number(number) = value else {
+            return false;
+        };
+        let known = match name {
+            SITTING => &mut self.sits_or_slides,
+            "sliding" => &mut self.slides,
+            "action_loop_idle" => &mut self.rests,
+            _ => return false,
+        };
+        *known = *number != 0.0;
+        true
+    }
+
+    fn sits(self) -> bool {
+        self.sits_or_slides && (!self.slides || self.rests)
+    }
+}
+
 /// Is what the character of a figure does.
 #[derive(Component, Debug, Default)]
 pub(crate) struct Act {
@@ -29,6 +64,7 @@ pub(crate) struct Act {
     at: Option<Duration>,
     /// Is how they seem to move, if nothing else is known.
     guess: Option<Guess>,
+    seat: Seat,
     pose: Pose,
     /// Is the name of the face that they make, and empty for their own.
     face: Arc<str>,
@@ -69,6 +105,7 @@ impl Act {
             self.actor = Actor::new(script.animations);
             self.guess = (!is_known).then(Guess::default);
             self.face = Arc::default();
+            self.seat = Seat::default();
             for motion in script.motions.at(player, time(start)) {
                 self.apply(motion, script.animations);
             }
@@ -136,6 +173,13 @@ impl Act {
                 value: Setting::Text(face),
             } if *name == *FACE => self.face = face,
             Motion::Value { name, value } => {
+                if self.seat.note(&name, &value) {
+                    let sits = Value::Flag(self.seat.sits());
+                    self.actor.set(animations, SITTING, sits);
+                }
+                if *name == *SITTING {
+                    return;
+                }
                 let value = match value {
                     Setting::Number(number) => Value::Number(number),
                     Setting::Text(text) => Value::Name(text),
@@ -288,6 +332,22 @@ mod tests {
         let back = turns(&mut act, &motions, [9000, 5709]);
         assert_near(&[back[1]], &[played[173]]);
         assert_near(&[back[1]], &[0.709 * 90.0]);
+    }
+
+    #[test]
+    fn whoever_slides_does_not_sit() {
+        let mut seat = Seat::default();
+        let mut sits = |name, number| {
+            assert!(seat.note(name, &Setting::Number(number)));
+            seat.sits()
+        };
+        assert!(!sits("sliding", 1.0));
+        assert!(!sits("sitting", 1.0));
+        assert!(sits("action_loop_idle", 1.0));
+        assert!(!sits("action_loop_idle", 0.0));
+        assert!(sits("sliding", 0.0));
+        assert!(!sits("sitting", 0.0));
+        assert!(!seat.note("on_ground", &Setting::Number(1.0)));
     }
 
     #[test]
