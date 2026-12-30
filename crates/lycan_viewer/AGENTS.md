@@ -19,6 +19,7 @@ Both run in one thread, and Bevy only goes on when something changed or the map 
 `W`, `A`, `S` and `D` move the camera for as long as they are held, so they don't become an `Action` for `actions.rs`.
 `Desk::listen` notes in `Driving` which keys are held, and `camera::drive` flies where the camera looks, or moves the map in 2D.
 The wheel sets how fast in `Flight`, but it zooms in 2D and while the camera follows someone.
+It then zooms to the eyes of whoever is followed, wherever the mouse is, and stops 1 m before them.
 While a button is held in 3D, the mouse looks around on the spot, or around whoever is followed.
 `Desk::hold` locks and hides it for that, and then only `Ear` hears how it moves, because Slint gets no places any more.
 X11 can't lock it, so there the places have to do.

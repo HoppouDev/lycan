@@ -71,6 +71,8 @@ struct Steering<'a, 'w, 's> {
     controller: &'a mut PanOrbitCamera,
     built: Option<&'a Built>,
     terrain: Terrain<'w, 's>,
+    /// Is where the eyes of whoever is followed are.
+    person: Option<Vec3>,
     /// Says whether the camera looks out of someone's eyes.
     has_eyes: bool,
     /// Is set on the way to 2D, where stopping would leave the camera at any angle.
@@ -123,12 +125,24 @@ impl Steering<'_, '_, '_> {
         })
     }
 
-    /// Zooms toward a place.
+    /// Zooms toward whoever is followed, or else toward a place.
     fn zoom(&mut self, place: Vec2, by: f32) {
         self.scrolled += by * WHEEL;
+        if let Some(size) = self
+            .camera
+            .logical_viewport_size()
+            .filter(|_| self.person.is_some())
+        {
+            // More at once would take the camera past them.
+            self.scrolled = self.scrolled.min(size.y / 4.0);
+        }
         if !self.controller.is_actively_controlled() {
-            let below = self.find(place);
-            self.controller.start_zoom(below);
+            let to_view = self.transform.affine().inverse();
+            let person = self.person.map(|eyes| to_view.transform_point3(eyes));
+            let goal = person.map(Vec3::as_dvec3).or_else(|| self.find(place));
+            // Beyond them, the wheel would lose whoever is followed.
+            self.controller.zoom_limits.zoom_through_objects = person.is_none();
+            self.controller.start_zoom(goal);
         }
     }
 
@@ -181,6 +195,7 @@ pub(crate) fn steer(
         controller: &mut controller,
         built: built.as_deref(),
         terrain,
+        person,
         has_eyes: followed.eyes().is_some(),
         is_turning: pilot.dimensions.is_flat() && !Dimensions::of(camera).is_flat(),
         moved: Vec2::ZERO,
