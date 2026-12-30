@@ -5,13 +5,12 @@ use std::time::Duration;
 
 use bevy::math::Vec2;
 use bevy::platform::collections::HashMap;
-use lycan::session::INTERVAL;
 use lycan_recording::change::Changes;
 use lycan_recording::gear::Gear;
 use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
 
-use super::gear::Gears;
+use super::gear::{Gears, Since};
 
 /// Is the value that says whether somebody wants to have their rod in the hand.
 const HELD: &str = "item_held";
@@ -33,7 +32,7 @@ pub(crate) struct Motions {
 struct Track {
     moves: Vec<(UnixTime, Motion)>,
     /// Has how far the body was tilted down and to its right since when, in degrees.
-    tilts: Vec<(UnixTime, Vec2)>,
+    tilts: Since<Vec2>,
     /// Has the last value of each name, which spares keeping the same one again.
     last: HashMap<Arc<str>, Setting>,
 }
@@ -96,9 +95,7 @@ impl Motions {
                 Motion::Signal { ago, .. } => signals.push((time.before(ago).max(last), motion)),
                 Motion::Tilt { pitch, roll } => {
                     let tilt = Vec2::new(pitch, roll);
-                    if track.tilts.last().is_none_or(|(_, last)| *last != tilt) {
-                        track.tilts.push((time, tilt));
-                    }
+                    track.tilts.add(time, tilt);
                 }
             }
         }
@@ -149,20 +146,10 @@ impl Motions {
 
     /// Returns how far someone is tilted down and to their right at a time since 1970, in degrees.
     pub(crate) fn tilt(&self, player: PlayerId, time: Duration) -> Vec2 {
-        let Some(track) = self.tracks.get(&player) else {
-            return Vec2::ZERO;
-        };
-        let tilts = &track.tilts;
-        let next = tilts.partition_point(|(since, _)| since.since_epoch() <= time);
-        let Some((_, before)) = next.checked_sub(1).map(|before| tilts[before]) else {
-            return Vec2::ZERO;
-        };
-        // It stayed the same until the capture before the next one.
-        let share = tilts.get(next).map_or(0.0, |(since, _)| {
-            let left = since.since_epoch().saturating_sub(time);
-            1.0 - left.div_duration_f32(INTERVAL).min(1.0)
-        });
-        before.lerp(tilts.get(next).map_or(before, |(_, after)| *after), share)
+        let track = self.tracks.get(&player);
+        track
+            .and_then(|track| track.tilts.between(time))
+            .unwrap_or_default()
     }
 
     fn moves(&self, player: PlayerId) -> &[(UnixTime, Motion)] {

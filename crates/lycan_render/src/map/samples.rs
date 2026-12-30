@@ -540,6 +540,7 @@ impl Costumes {
     /// It moves with [`Animations::sample`], which can turn its hand.
     /// The outfit `top=sleeve` has a blue sleeve between both, on a bone of its own.
     /// Its `upgrades.rod_1` is green and 1 m above the hand that holds it, or 3 m to the west of that on the back.
+    /// Its `upgrades.bobber_1` is red and 1 m above the rod while nobody fishes.
     pub fn sample() -> Self {
         let body = vec![
             bone("root", None, Vec3::ZERO),
@@ -591,7 +592,14 @@ impl Costumes {
             hand: 2,
             back: 0,
             stowed: Affine3A::from_translation(Vec3::X * -4.0 / METERS),
+            bobber: Affine3A::from_translation(Vec3::Z * 2.0 / METERS),
         });
+        let (corners, indices) = block(Vec3::ZERO);
+        let bobber = Thing::new(
+            "upgrades.bobber_1",
+            vec![lycan_map::Mesh::new(corners, indices)],
+        );
+        wardrobe.add(bobber, vec![colored([1.0, 0.0, 0.0])]);
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),
             joints: vec![Joint {

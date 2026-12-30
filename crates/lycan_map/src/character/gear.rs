@@ -7,7 +7,7 @@ use super::keep;
 use super::prefab::Prefab;
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::path;
+use crate::json::{path, transform};
 use crate::mesh::Mesh;
 use crate::model::bones::{self, Bone};
 use crate::model::{self, Part};
@@ -19,6 +19,8 @@ const UPGRADES: &str = "data/upgrades";
 const ROD: &str = "prefabs/items/fishingrod.prefab";
 /// Is the component of something to hold that says where it is while nobody does.
 const HELD: &str = "Sandbox.Gameplay.Equipment.EquippableInstance";
+/// Is the component of a rod that moves its bobber.
+const FISHING: &str = "Sandbox.Gameplay.Fishing.EquippableLogicFishingRod";
 /// Is the bone of bodies and rods at which hands hold them.
 const HAND: &str = "hand_R";
 /// Is the place on the body for everything that is not in a hand.
@@ -31,7 +33,7 @@ pub struct Thing {
     pub name: String,
     /// Are its meshes, each of which has a material of its own.
     ///
-    /// A rod is seen from the hand that holds it.
+    /// A rod is seen from the hand that holds it, and a bobber from its place.
     pub parts: Vec<Mesh>,
     /// Are the numbers of the materials of its parts.
     pub(super) materials: Vec<usize>,
@@ -49,7 +51,7 @@ impl Thing {
     }
 }
 
-/// Says where rods are.
+/// Says where rods and their bobbers are.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grip {
     /// Is the number of the bone of the body that holds them.
@@ -58,6 +60,8 @@ pub struct Grip {
     pub back: usize,
     /// Is where the hand would be that holds a rod on the back, seen from there.
     pub stowed: Affine3A,
+    /// Is where the bobber hangs while nobody fishes, seen from the hand that holds the rod.
+    pub bobber: Affine3A,
 }
 
 /// Is a thing whose materials only have names.
@@ -104,6 +108,12 @@ fn upgrade(folders: &Folders, name: &str) -> Result<Option<Item>, Error> {
     let model = path(&upgrade["DisplayModelVmdl"]).unwrap_or_default();
     let parts = match upgrade["category"].as_str() {
         Some("ROD") => rod(folders, model)?,
+        Some("BOBBER") => bobber(
+            folders,
+            upgrade["DisplayModel"]["prefab"]
+                .as_str()
+                .unwrap_or_default(),
+        )?,
         _ => return Ok(None),
     };
     let name = upgrade["nameId"].as_str().ok_or(Error::Missing("name"))?;
@@ -121,6 +131,21 @@ fn rod(folders: &Folders, name: &str) -> Result<Vec<Part>, Error> {
     let mut parts = model::read(&file)?;
     for part in &mut parts {
         part.mesh = part.mesh.turned(from_hand);
+    }
+    Ok(parts)
+}
+
+/// Reads the prefab of a bobber.
+fn bobber(folders: &Folders, name: &str) -> Result<Vec<Part>, Error> {
+    let file = folders.open(name, "prefab")?.json()?;
+    let prefab = Prefab::new(&file["RootObject"]);
+    let mut parts = Vec::new();
+    for (object, shown) in prefab.all(super::PLAIN) {
+        let model = path(&shown["Model"]).unwrap_or_default();
+        for mut part in model::read(&folders.open(model, "model")?)? {
+            part.mesh = part.mesh.turned(object.place);
+            parts.push(part);
+        }
     }
     Ok(parts)
 }
@@ -155,6 +180,8 @@ impl Grip {
         let rod = Prefab::new(&file["RootObject"]);
         let origin = rod.object(&rod.first(HELD)?["HolsterOrigin"]);
         let origin = origin.ok_or(Error::Missing("place on the back"))?;
+        let bobber = rod.object(&rod.first(FISHING)?["bobberRestPoint"]);
+        let bobber = bobber.ok_or(Error::Missing("place of the bobber"))?;
         let shown = rod.first(super::SHOWN)?;
         let model = folders.open(path(&shown["Model"]).unwrap_or_default(), "model")?;
         let find = |bones: &[Bone], name| {
@@ -165,6 +192,8 @@ impl Grip {
             hand: find(body, HAND)?,
             back: find(attachments, BACK)?,
             stowed: origin.place.inverse() * hand(&bones::skeleton(&model)?)?,
+            // It is below the hand in the prefab as well.
+            bobber: transform(bobber.value),
         })
     }
 }

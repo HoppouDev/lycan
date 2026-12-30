@@ -1,6 +1,6 @@
-//! Puts rods where people have them.
+//! Puts rods and bobbers where people have them.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,11 +19,16 @@ use crate::recording::{Kit, Opened};
 
 /// Is how long the game waits for the animation to take or stow a rod.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// Is how long a bobber takes back to its rod.
+const RETURN: Duration = Duration::from_secs(1);
+/// Is how close to its place on the rod a bobber counts as back, in inches.
+const NEAR: f32 = 4.0;
 
 /// Says what a thing below a figure is for, which nobody has twice.
 #[derive(Clone, Component, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Role {
     Rod,
+    Bobber,
 }
 
 /// Is a thing that somebody has.
@@ -65,10 +70,8 @@ pub(crate) fn hold(
         let Ok(stand) = bones.places.get(owner).copied() else {
             continue;
         };
-        for held in [rod(kit, act, now, rig, &grip, &bones)]
-            .into_iter()
-            .flatten()
-        {
+        let hand = hand(kit, act, now, rig, &grip, &bones);
+        for held in held(kit, now, hand, hand * grip.bobber) {
             let place = seen_from(&stand, held.place);
             let name = &held.name;
             match old.remove(&(owner, held.role)) {
@@ -93,17 +96,59 @@ pub(crate) fn hold(
     }
 }
 
-/// Returns the rod of somebody, which is in their hand or on their back.
-fn rod(kit: &Kit, act: &Act, now: Duration, rig: &Rig, grip: &Grip, bones: &Bones) -> Option<Held> {
-    let place = match is_in_hand(kit, act, now) {
+/// Returns where the hand is that holds a rod, or would be if it is on the back.
+fn hand(kit: &Kit, act: &Act, now: Duration, rig: &Rig, grip: &Grip, bones: &Bones) -> Affine3A {
+    match is_in_hand(kit, act, now) {
         true => affine(bones.on_map(rig.bones[grip.hand])),
         false => affine(bones.on_map(rig.attachments[grip.back])) * grip.stowed,
+    }
+}
+
+/// Returns everything that somebody has, with where the hand and the bobber of their rod belong.
+fn held(kit: &Kit, now: Duration, hand: Affine3A, rest: Affine3A) -> Vec<Held> {
+    let bobber = match away(kit, now, rest.translation.into()) {
+        // The game doesn't turn it in the water.
+        Some(place) => Affine3A::from_translation(place),
+        None => rest,
     };
-    Some(Held {
-        role: Role::Rod,
-        name: Arc::clone(kit.rods.near(now)?),
-        place,
-    })
+    let things = [
+        (Role::Rod, &kit.rods, hand),
+        (Role::Bobber, &kit.bobbers, bobber),
+    ];
+    let held = things.into_iter().filter_map(|(role, kinds, place)| {
+        let name = Arc::clone(kinds.near(now)?);
+        Some(Held { role, name, place })
+    });
+    held.collect()
+}
+
+/// Returns where a bobber is that is not at its place on the rod.
+fn away(kit: &Kit, now: Duration, rest: Vec3) -> Option<Vec3> {
+    let (since, is_out) = kit.is_out.at(now)?;
+    let place = match is_out {
+        true => kit.bobber.between(now)?,
+        false if since < RETURN => {
+            let (_, start) = kit.bobber.at(now.checked_sub(since)?)?;
+            returning(*start, rest, since.div_duration_f32(RETURN))
+        }
+        false => return None,
+    };
+    (place.distance(rest) > NEAR).then_some(place)
+}
+
+/// Returns where a bobber is after a share of its way back, which goes in a bow over the rod.
+fn returning(from: Vec3, to: Vec3, share: f32) -> Vec3 {
+    // These are the slopes of the curves in the game.
+    let forward = curve(share, [0.0, 1.0], [PI, 0.0]);
+    let up = curve(share, [0.0, 1.0], [2.8966, -3.3158]);
+    from + (to - from) * vec3(forward, forward, up)
+}
+
+/// Returns the height of a curve with these heights and slopes at both of its ends.
+fn curve(share: f32, [from, to]: [f32; 2], [start, end]: [f32; 2]) -> f32 {
+    let (left, both) = (1.0 - share, share * (1.0 - share));
+    let line = from * left * left * (1.0 + 2.0 * share) + to * share * share * (1.0 + 2.0 * left);
+    line + both * (start * left - end * share)
 }
 
 /// Returns whether somebody has their rod in the hand, which changes in the middle of an animation.
@@ -159,6 +204,25 @@ mod tests {
         assert!(is_in_hand(&kit, &act, at(9100)));
         act.note(at(9333), event("holster_item"));
         assert!(!is_in_hand(&kit, &act, at(9400)));
+    }
+
+    #[test]
+    fn a_bobber_returns_in_a_bow() {
+        let at = |millis| UnixTime::from_millis(millis);
+        let place = |kit: &Kit, millis| away(kit, at(millis).since_epoch(), Vec3::ZERO);
+        let mut kit = Kit::default();
+        assert_eq!(place(&kit, 0), None);
+        let far = vec3(100.0, 0.0, -50.0);
+        kit.is_out.add(at(1000), true);
+        kit.bobber.add(at(1000), Vec3::X);
+        kit.bobber.add(at(2000), far);
+        kit.is_out.add(at(5000), false);
+        assert_eq!(place(&kit, 1100), None, "it is still at the rod");
+        assert_eq!(place(&kit, 4000), Some(far));
+        assert_eq!(place(&kit, 5000), Some(far));
+        let late = place(&kit, 5700).unwrap();
+        assert!(late.x > 0.0 && late.x < 30.0 && late.z > 10.0, "{late}");
+        assert_eq!(place(&kit, 6000), None);
     }
 
     #[test]

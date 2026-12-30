@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use lycan_recording::gear::Gear;
 use lycan_recording::motion::{Motion, Setting};
-use lycan_recording::{PlayerId, UnixTime};
+use lycan_recording::{METERS, PlayerId, UnixTime};
 use lycan_render::{Cast, Costumes, Land};
 
 use super::{color_at, light, open_with_someone_at, put_camera, take_last_picture};
@@ -66,6 +66,24 @@ fn colors_at<const N: usize>(stage: &mut Stage, places: [Vec3; N]) -> [Srgba; N]
         let pixel = camera.world_to_viewport(transform, place).unwrap();
         color_at(&picture, pixel.as_uvec2())
     })
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_bobber_is_on_the_rod_or_where_it_was_cast() {
+    let places = [vec3(1.5, 4.0, 0.0), vec3(-3.0, 2.0, 0.0)];
+    let is_red = |color: Srgba| color.red > color.green + 0.3;
+    for is_out in [false, true] {
+        let place = vec3(-3.0, 0.0, 2.0) / METERS;
+        let gear = vec![
+            Gear::BobberSkin("upgrades.bobber_1".into()),
+            Gear::Bobber(place),
+            Gear::IsOut(is_out),
+        ];
+        let mut stage = open(gear, true);
+        let colors = colors_at(&mut stage, places);
+        assert_eq!(colors.map(is_red), [!is_out, is_out], "{colors:?}");
+    }
 }
 
 #[test]

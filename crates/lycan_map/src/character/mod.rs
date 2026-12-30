@@ -36,6 +36,8 @@ const MOST: u32 = 2048;
 
 /// Is the component that shows a model with bones.
 const SHOWN: &str = "Sandbox.SkinnedModelRenderer";
+/// Is the component that shows a model without bones.
+const PLAIN: &str = "Sandbox.ModelRenderer";
 /// Is the component that knows the body, and the face of everyone who has none.
 const FACE: &str = "Sandbox.CharacterCustomization._2DFaces.FaceAnimationController";
 /// Is the component of a part of an outfit that is worn.
@@ -741,10 +743,10 @@ mod tests {
         assert!(things.all(|thing| !thing.parts.is_empty()));
         let names: Vec<_> = wardrobe.things.iter().map(|thing| &*thing.name).collect();
         for kind in 1..=5 {
-            assert!(
-                names.contains(&&*format!("upgrades.rod_{kind}")),
-                "{names:?}"
-            );
+            for name in ["rod", "bobber"] {
+                let name = format!("upgrades.{name}_{kind}");
+                assert!(names.contains(&&*name), "{names:?}");
+            }
         }
         let ragdoll = &wardrobe.ragdoll;
         assert_eq!((ragdoll.limbs.len(), ragdoll.joints.len()), (14, 13));

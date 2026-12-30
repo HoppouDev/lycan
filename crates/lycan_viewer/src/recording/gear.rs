@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use bevy::math::{Vec3, VectorSpace};
 use bevy::platform::collections::HashMap;
+use lycan::session::INTERVAL;
 use lycan_recording::gear::Gear;
 use lycan_recording::{PlayerId, UnixTime};
 
@@ -41,6 +43,22 @@ impl<T: PartialEq> Since<T> {
     }
 }
 
+impl<T: VectorSpace<Scalar = f32>> Since<T> {
+    /// Returns the value at a time since 1970, which moves in a line right before each change.
+    pub(crate) fn between(&self, time: Duration) -> Option<T> {
+        let next = self
+            .0
+            .partition_point(|(since, _)| since.since_epoch() <= time);
+        let before = self.0[next.checked_sub(1)?].1;
+        let Some((since, after)) = self.0.get(next) else {
+            return Some(before);
+        };
+        // It stayed the same until the capture before the next one.
+        let left = since.since_epoch().saturating_sub(time);
+        Some(before.lerp(*after, 1.0 - left.div_duration_f32(INTERVAL).min(1.0)))
+    }
+}
+
 /// Has what everyone has for fishing, which older recordings don't know.
 #[derive(Debug, Default)]
 pub(crate) struct Gears(HashMap<PlayerId, Kit>);
@@ -50,6 +68,12 @@ pub(crate) struct Gears(HashMap<PlayerId, Kit>);
 pub(crate) struct Kit {
     /// Has the kinds of their rods.
     pub(crate) rods: Since<Arc<str>>,
+    /// Has the kinds of their bobbers.
+    pub(crate) bobbers: Since<Arc<str>>,
+    /// Says whether the bobber is away from the rod.
+    pub(crate) is_out: Since<bool>,
+    /// Has where the bobber is while it is away, in inches with z up.
+    pub(crate) bobber: Since<Vec3>,
     /// Says whether they want to have their rod in the hand.
     pub(crate) held: Since<bool>,
 }
@@ -60,6 +84,9 @@ impl Gears {
         let kit = self.0.entry(player).or_default();
         match gear {
             Gear::Rod(kind) => kit.rods.add(time, kind),
+            Gear::BobberSkin(kind) => kit.bobbers.add(time, kind),
+            Gear::IsOut(is_out) => kit.is_out.add(time, is_out),
+            Gear::Bobber(place) => kit.bobber.add(time, place),
         }
     }
 

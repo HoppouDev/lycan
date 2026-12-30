@@ -23,7 +23,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
-| `character/gear.rs` | Reads what they can hold, such as fishing rods |
+| `character/gear.rs` | Reads what they can hold, such as fishing rods and bobbers |
 | `animation/` | Reads the animations of the body with what happens in them, and plays the graph of the game that says which of them can be seen |
 | `error.rs` | Says why a file can't be used |
 
