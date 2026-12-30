@@ -28,6 +28,8 @@ const FALLING: f32 = 100.0;
 const PUDDLE: f32 = 8.0;
 /// Is how far a foot is from the middle of someone, in inches.
 const ASIDE: f32 = 4.0;
+/// Is how many inches someone slides for each ball of dust.
+const DUSTY: f32 = 100.0 / 15.0;
 /// Is the shortest time between two steps of a foot, because an animation for walking can blend with one for running.
 const APART: Duration = Duration::from_millis(150);
 /// Is the kind of a missed note.
@@ -42,6 +44,8 @@ pub(crate) struct Wake {
     /// Is how fast they moved right before, in inches per second with z up.
     velocity: Vec3,
     is_swimming: bool,
+    /// Is how far they slid since the last ball of dust, in inches.
+    slid: f32,
     /// Is when the left and the right foot last stepped on something.
     steps: [Option<Duration>; 2],
     /// Says whether the last note was missed.
@@ -113,7 +117,13 @@ impl Wake {
         let mut at = from;
         while at < now {
             let next = now.min(at + STEP);
+            let before = self.last;
             self.wade(at, next, player, scene);
+            if let Some((before, now)) = before.zip(self.last) {
+                let slides = kit.and_then(|kit| kit.slides.at(next));
+                let slides = slides.is_some_and(|(_, slides)| *slides);
+                self.slide([(at, before), (next, now)], slides);
+            }
             for (at, event) in act.between(at, next) {
                 match &*event.name {
                     "AE_FOOTSTEP" | "step_run" => {
@@ -170,6 +180,27 @@ impl Wake {
             let kind = EffectKind::Dive { velocity };
             self.stirred.push_back((to, kind, place));
         }
+    }
+
+    /// Leaves dust behind somebody who slides from one place to another.
+    fn slide(&mut self, [(from, before), (to, now)]: [(Duration, Someone); 2], slides: bool) {
+        if !slides {
+            self.slid = 0.0;
+            return;
+        }
+        let way = on_map(now.place - before.place);
+        let length = way.length();
+        let ahead = Vec2::from_angle(now.yaw).extend(0.0);
+        let mut next = DUSTY - self.slid;
+        while next <= length {
+            let share = next / length;
+            let at = from + (to - from).mul_f32(share);
+            let place = on_map(before.place) + way * share;
+            self.stirred
+                .push_back((at, EffectKind::Dust { ahead }, place));
+            next += DUSTY;
+        }
+        self.slid = length - (next - DUSTY);
     }
 
     /// Lets a foot step on the ground, which is the left one for 0.
@@ -304,6 +335,28 @@ mod tests {
         assert_eq!(times.collect::<Vec<_>>(), [980, 2980]);
         // The last one has not happened yet at that time.
         assert_eq!(wake.effects(at(1500).since_epoch()).count(), 1);
+    }
+
+    #[test]
+    fn dust_is_evenly_spread_over_a_slide() {
+        let mut wake = Wake::default();
+        let someone = |inches: f32| Someone {
+            player: PlayerId::YOU,
+            place: Vec3::X * inches * METERS,
+            yaw: 0.0,
+            tilt: Vec2::ZERO,
+        };
+        let time = |step: u64| Duration::from_millis(step * 50);
+        for step in 0..10 {
+            let ends = [step, step + 1].map(|step| (time(step), someone(step as f32 * 10.0)));
+            wake.slide(ends, true);
+        }
+        let places: Vec<_> = wake.stirred.iter().map(|(.., place)| place.x).collect();
+        assert_eq!(places.len(), 15, "{places:?}");
+        let gaps = places.windows(2).map(|pair| pair[1] - pair[0]);
+        assert!(gaps.into_iter().all(|gap| (gap - DUSTY).abs() < 1e-3));
+        wake.slide([(time(10), someone(0.0)), (time(11), someone(90.0))], false);
+        assert_eq!(wake.stirred.len(), 15);
     }
 
     #[test]

@@ -76,6 +76,8 @@ pub(crate) struct Kit {
     pub(crate) phase: Since<Phase>,
     /// Says whether a fish bites.
     pub(crate) bites: Since<bool>,
+    /// Says whether they slide.
+    pub(crate) slides: Since<bool>,
     /// Has where the bobber is while it is away, in inches with z up.
     pub(crate) bobber: Since<Vec3>,
     /// Has what they pulled out of the water.
@@ -97,6 +99,7 @@ impl Gears {
                 kit.is_out.add(time, phase != Phase::Idle);
                 kit.phase.add(time, phase);
             }
+            Gear::Slides(slides) => kit.slides.add(time, slides),
             Gear::Bites(bites) => kit.bites.add(time, bites),
             Gear::Catch(fish) => kit.catches.add(time, fish),
             Gear::Shown(fish) => kit.shown.add(time, fish),

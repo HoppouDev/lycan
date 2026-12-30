@@ -34,6 +34,8 @@ const AXIS: MeshVertexAttribute =
 const LOOK: MeshVertexAttribute =
     MeshVertexAttribute::new("Look", 0x6c79_6361_6e03, VertexFormat::Uint32);
 const LIT: u32 = 256;
+/// Is the number of a ball, which has no picture.
+const BALL: u32 = 255;
 
 /// Is the scale of the objects for ripples and splashes in all prefabs of the game.
 const SCALE: f32 = 0.772_797_6;
@@ -72,6 +74,11 @@ pub enum EffectKind {
     Splash,
     /// Is a ring around a leg in deeper water.
     Ripple,
+    /// Is a ball of dust that flies up behind someone who slides.
+    Dust {
+        /// Is the direction in which they look.
+        ahead: Vec3,
+    },
     /// Are drops that fly away from someone who shakes them off.
     Shake,
     /// Are rings around a bobber, for as long as it waits.
@@ -88,7 +95,8 @@ pub enum EffectKind {
 /// Is one picture of an effect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Particle {
-    sprite: Sprite,
+    /// Is missing for a ball.
+    sprite: Option<Sprite>,
     place: Vec3,
     size: Vec2,
     pose: Pose,
@@ -248,6 +256,7 @@ impl Effect {
                 found.extend(self.ring(ring, 0.45, Vec3::ZERO));
                 found
             }
+            EffectKind::Dust { ahead } => self.dust(ahead, &mut chances).into_iter().collect(),
             EffectKind::Shake => self.shaken(&mut chances),
             EffectKind::Waiting => {
                 let again = self.again(1.0, 1);
@@ -291,7 +300,7 @@ impl Effect {
         // Waves would hide it right at the height of the water.
         let place = self.place.translation + Vec3A::Z;
         Some(Particle {
-            sprite: Sprite::Ripple,
+            sprite: Some(Sprite::Ripple),
             place: Vec3::from(place) + velocity.with_z(0.0) * self.age,
             size: Vec2::splat(size * grown(share)),
             pose: Pose::Flat,
@@ -326,7 +335,7 @@ impl Effect {
             let picture = (share * 35.0).round();
             let corner = vec2((picture / 8.0).floor(), picture % 8.0) / 8.0;
             Some(Particle {
-                sprite: Sprite::Splash,
+                sprite: Some(Sprite::Splash),
                 place: Vec3::from(self.place.translation) + begin.extend(0.0) + flown,
                 size: vec2(width, width * stretch),
                 pose: Pose::Rolled(roll),
@@ -350,7 +359,7 @@ impl Effect {
             let size = chances.between(1.0, 5.0);
             let share = self.age / life;
             (0.0..1.0).contains(&share).then(|| Particle {
-                sprite: Sprite::Bubble,
+                sprite: Some(Sprite::Bubble),
                 place: Vec3::from(self.place.translation)
                     + begin
                     + fly(sideways.extend(down), 0.5, rise, self.age),
@@ -361,6 +370,37 @@ impl Effect {
             })
         });
         all.collect()
+    }
+
+    /// Returns a ball of dust, which are what `SlideFX` of the players leaves behind.
+    fn dust(&self, ahead: Vec3, chances: &mut Chances) -> Option<Particle> {
+        /// Is how large the ball of the game is after its scale.
+        const BALL: f32 = 64.0 * 0.06;
+        let life = chances.between(0.5, 1.0);
+        let share = self.age / life;
+        if !(0.0..1.0).contains(&share) {
+            return None;
+        }
+        // It goes back and up, in a cone.
+        let (sin, cos) = 40.0_f32.to_radians().sin_cos();
+        let way = ahead * -cos + Vec3::Z * sin;
+        let around = Vec2::from_angle(chances.between(0.0, TAU)) * chances.between(0.0, 1.0).sqrt();
+        let (right, up) = way.any_orthonormal_pair();
+        let way = (way + (right * around.x + up * around.y) * sin / cos).normalize();
+        let speed = chances.between(100.0, 200.0);
+        let large = along(&[(0.0, 0.0), (0.033, 3.0), (1.0, 0.0)], share);
+        let small = along(&[(0.0, 0.0), (0.077, 1.46), (1.0, 0.0)], share);
+        let size = small + (large - small) * chances.between(0.0, 1.0);
+        let alpha = along(&[(0.0, 1.0), (0.48, 1.0), (1.0, 0.0)], share);
+        let white = vec3(0.661, 0.693, 0.721).lerp(Vec3::ONE, chances.between(0.0, 1.0));
+        Some(Particle {
+            sprite: None,
+            place: Vec3::from(self.place.translation) + way * speed * self.age,
+            size: Vec2::splat(size * BALL),
+            pose: Pose::Rolled(0.0),
+            color: white.extend(alpha),
+            part: WHOLE,
+        })
     }
 
     /// Returns the drops of `shake_burst.prefab`, which goes 4 times faster than others.
@@ -378,7 +418,7 @@ impl Effect {
             let fallen = Vec3::NEG_Z * 100.0 * time * time / life;
             let size = along(&[(0.0, 0.0), (0.4, 6.0), (0.8, 6.0), (1.0, 0.0)], share);
             Some(Particle {
-                sprite: Sprite::Drop,
+                sprite: Some(Sprite::Drop),
                 place: Vec3::from(self.place.translation)
                     + away * 10.56
                     + start * time
@@ -409,7 +449,7 @@ impl Effect {
             let alpha = 0.8 * (1.0 - share * share);
             let width = along(&[(0.0, 0.0), (0.1, 0.99), (0.27, 1.0), (0.85, 0.82)], share);
             found.push(Particle {
-                sprite: Sprite::Sparkle,
+                sprite: Some(Sprite::Sparkle),
                 place,
                 size: Vec2::splat(1.216 * width),
                 pose: Pose::Rolled(0.0),
@@ -501,7 +541,10 @@ pub(in crate::map) fn draw(
         }
         let particles = effects.0.iter().flat_map(Effect::particles);
         // Those without a picture would be white.
-        let particles = particles.filter(|one| cast.sprite(one.sprite).is_some());
+        let particles = particles.filter(|one| {
+            one.sprite
+                .is_none_or(|sprite| cast.sprite(sprite).is_some())
+        });
         let particles: Vec<_> = particles.collect();
         visibility.set_if_neq(match particles.is_empty() {
             true => Visibility::Hidden,
@@ -517,7 +560,7 @@ pub(in crate::map) fn draw(
 
 /// Is a particle that nobody can see.
 const NOTHING: Particle = Particle {
-    sprite: Sprite::Sparkle,
+    sprite: Some(Sprite::Sparkle),
     place: Vec3::ZERO,
     size: Vec2::ZERO,
     pose: Pose::Flat,
@@ -561,9 +604,10 @@ fn squares(particles: &[Particle]) -> Mesh {
         .collect();
     let looks: Vec<_> = each()
         .map(|(one, _)| match one.sprite {
+            None => BALL | LIT,
             // The game doesn't light these.
-            Sprite::Sparkle | Sprite::Drop => one.sprite as u32,
-            _ => one.sprite as u32 | LIT,
+            Some(sprite @ (Sprite::Sparkle | Sprite::Drop)) => sprite as u32,
+            Some(sprite) => sprite as u32 | LIT,
         })
         .collect();
     let uvs: Vec<_> = each()
@@ -663,6 +707,7 @@ mod tests {
             EffectKind::Splash,
             EffectKind::Ripple,
             EffectKind::Shake,
+            EffectKind::Dust { ahead: Vec3::X },
             EffectKind::Leap { is_large: true },
         ] {
             assert!(!effect(kind, 0.1).particles().is_empty(), "{kind:?}");
@@ -681,12 +726,27 @@ mod tests {
         };
         let particles = effect(dive, 0.1).particles();
         let height = |sprite| {
-            let mut all = particles.iter().filter(|one| one.sprite == sprite);
+            let mut all = particles.iter().filter(|one| one.sprite == Some(sprite));
             let count = all.clone().count() as f32;
             all.by_ref().map(|one| one.place.z).sum::<f32>() / count
         };
         assert!(height(Sprite::Splash) > 0.0 && height(Sprite::Bubble) < -5.0);
         assert!((height(Sprite::Ripple) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn dust_flies_up_behind_someone() {
+        for seed in 0..50 {
+            let dust = Effect {
+                seed,
+                ..effect(EffectKind::Dust { ahead: Vec3::X }, 0.2)
+            };
+            let [dust] = dust.particles()[..] else {
+                panic!("there should be one ball");
+            };
+            assert!(dust.place.x < 0.0 && dust.place.z > 0.0, "{dust:?}");
+            assert!(dust.size.x <= 11.6);
+        }
     }
 
     #[test]

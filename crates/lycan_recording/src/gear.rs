@@ -17,6 +17,8 @@ pub enum Gear {
     Phase(Phase),
     /// Says whether a fish bites that nobody pulls at yet.
     Bites(bool),
+    /// Says whether they slide and stir up dust, for which nobody needs any gear.
+    Slides(bool),
     /// Is where the bobber is, in inches with z up, which only counts while it is away.
     Bobber(Vec3),
     /// Is what they pulled out of the water, as long as they have it.
@@ -71,6 +73,7 @@ impl Gear {
                 3 => Phase::Waiting,
                 _ => Phase::Playing,
             })),
+            Channel::Slide => Some(Gear::Slides(value[0] == 1)),
             Channel::Bite => Some(Gear::Bites(value[0] == 1)),
             Channel::Bobber => {
                 let place = value.map(|number| number.cast_signed() as f32);
@@ -119,6 +122,7 @@ mod tests {
             read(Channel::Catch, [1, 271, 1]),
             Some(Gear::Catch(Some(fish)))
         );
+        assert_eq!(read(Channel::Slide, [1, 0, 0]), Some(Gear::Slides(true)));
         assert_eq!(read(Channel::Catch, [0; 3]), Some(Gear::Catch(None)));
         assert_eq!(read(Channel::ShownFish, [0; 3]), Some(Gear::Shown(None)));
         assert_eq!(read(Channel::Outfit, [1, 0, 0]), None);
