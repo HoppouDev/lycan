@@ -41,7 +41,6 @@ pub(crate) fn add(app: &mut App, window: &MainWindow) {
         .init_resource::<people::List>()
         .init_resource::<objects::Catalog>()
         .init_resource::<marks::Marks>()
-        .init_resource::<marks::Mouse>()
         .init_resource::<player::Hovered>()
         .add_message::<people::Search>()
         .add_systems(Update, marks::click.before(crate::figures::move_figures))

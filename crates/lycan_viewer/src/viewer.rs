@@ -14,7 +14,9 @@ use crate::camera::{self, Click, Drive, Flight, Middle, Motion, Move, Pilot, Roo
 use crate::clock;
 use crate::figures;
 use crate::figures::dew::Dew;
+use crate::interface::parts::marks::Mouse;
 use crate::map::ReadingPlugin;
+use crate::objects::handles::{self, Handles};
 use crate::objects::{self, Edit, Inspector};
 use crate::opening::{self, NOTHING, Open};
 use crate::people::{self, Chosen, Crowd, Now};
@@ -54,6 +56,8 @@ fn add_resources(app: &mut App) {
         .init_resource::<Crowd>()
         .init_resource::<Chosen>()
         .init_resource::<Inspector>()
+        .init_resource::<Handles>()
+        .init_resource::<Mouse>()
         .init_resource::<Now>()
         .init_resource::<Pilot>()
         .init_resource::<Drive>()
@@ -77,10 +81,17 @@ impl Plugin for ViewerPlugin {
     fn build(&self, app: &mut App) {
         add_resources(app);
         app.add_plugins((MinimalPanOrbitCameraPlugin, RenderPlugin, ReadingPlugin))
-            .add_systems(Startup, (figures::prepare, figures::trails::prepare))
+            .init_gizmo_group::<handles::Lines>()
+            .add_systems(
+                Startup,
+                (figures::prepare, figures::trails::prepare, handles::prepare),
+            )
             .add_systems(
                 PreUpdate,
-                camera::steer.before(PanOrbitCamera::update_camera_positions),
+                // The camera leaves alone what a handle takes.
+                (handles::drag, camera::steer)
+                    .chain()
+                    .before(PanOrbitCamera::update_camera_positions),
             )
             .add_systems(Update, objects::edit.before(MapSystems::Place))
             .add_systems(
@@ -125,6 +136,7 @@ impl Plugin for ViewerPlugin {
                     (
                         objects::forget,
                         objects::mark.run_if(not(any_with_component::<Painter>)),
+                        handles::show,
                     )
                         .chain(),
                 )

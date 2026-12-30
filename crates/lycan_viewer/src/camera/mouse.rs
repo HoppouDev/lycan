@@ -10,6 +10,7 @@ use super::follow::{Followed, eyes};
 use super::hit::anchor;
 use super::pilot::{Move, Pilot};
 use super::pose::tilted;
+use crate::objects::handles::Handles;
 use crate::people::Selection;
 use crate::status::Status;
 use crate::view::{Dimensions, View};
@@ -180,6 +181,7 @@ pub(crate) fn steer(
     built: Option<Res<Built>>,
     terrain: Terrain,
     followed: Followed,
+    handles: Res<Handles>,
     mut pilot: ResMut<Pilot>,
     mut flight: ResMut<Flight>,
     mut status: ResMut<Status>,
@@ -203,6 +205,10 @@ pub(crate) fn steer(
     };
     for touch in touches.read() {
         match *touch {
+            // The mouse holds the handle, and not the view.
+            Touch::Press { place, .. } | Touch::Again(place) if handles.at(place).is_some() => {
+                *hand = Hand::default();
+            }
             Touch::Press { place, picks } => {
                 *hand = Hand {
                     pressed: Some((place, picks)),

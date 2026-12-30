@@ -78,6 +78,8 @@ While the list shows the scene, `Inspector::is_open` is set, and clicks and the 
 `Objects` in [lycan_render](../lycan_render/AGENTS.md) has all of them, and `Catalog` those that match the search.
 Someone who is picked stays so meanwhile, but only the card of the object is shown.
 The numbers in its card become an `Edit`, which `objects::edit` gives to `Objects::put` in the units of the s&box editor.
+The arrows, rings and the knob of `objects/handles.rs` do the same with the mouse, and `steer` leaves alone what `Handles::at` finds.
+They are drawn as they are in the last frame, so nothing else has to know the camera to find them.
 There are thousands of objects, so the list follows the camera only every few seconds.
 
 ### Layers

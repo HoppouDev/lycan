@@ -8,8 +8,9 @@ use lycan_window::Field;
 
 use super::{color_at, difference, draw, largest_difference, light, open_with_someone_at};
 use super::{put_camera, take_last_picture, take_picture};
-use crate::camera::{Click, Move};
+use crate::camera::{Click, Move, Touch};
 use crate::interface::parts::marks::{Marks, click};
+use crate::objects::handles::{Handle, Handles};
 use crate::objects::{Edit, Inspector};
 use crate::people::Selection;
 use crate::stage::Stage;
@@ -145,4 +146,64 @@ fn clicks_pick_objects_which_get_a_box_and_a_visit() {
     draw(&mut stage, 2);
     let place = stage.world().resource::<Objects>().place(CROWN).unwrap();
     assert!((place.translation.z + 100.0).abs() < 0.01, "{place:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn dragging_an_arrow_moves_the_object_and_not_the_camera() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let shapes = [Vec3::ZERO, vec3(2.0, 3.0, 0.0)].map(|place| (place, Vec3::splat(2.0), false));
+    let world = stage.world();
+    world.insert_resource(Land::of(&shapes));
+    let eye = Transform::from_xyz(0.0, 9.0, 14.0).looking_at(Vec3::ZERO, Vec3::Y);
+    put_camera(world, eye);
+    let before = take_last_picture(&mut stage);
+    let mut inspector = stage.world().resource_mut::<Inspector>();
+    inspector.is_open = true;
+    inspector.pick(Some(CROWN));
+    let handled = take_last_picture(&mut stage);
+    assert!(
+        largest_difference(&before, &handled) > 0.3,
+        "there are no handles"
+    );
+
+    // This looks for the arrow everywhere, as someone with a mouse does.
+    let handles = stage.world().resource::<Handles>();
+    let mut places = (0..200 * 200).map(|at| vec2((at % 200) as f32, (at / 200) as f32) * 4.0);
+    let start = places.find(|place| handles.at(*place) == Some(Handle::Move(0)));
+    let start = start.expect("there is no arrow");
+    let first = stage.world().resource::<Objects>().place(CROWN).unwrap();
+    let touches = [
+        Touch::Press {
+            place: start,
+            picks: true,
+        },
+        Touch::Move(start + vec2(20.0, 0.0)),
+        Touch::Move(start + vec2(40.0, 3.0)),
+        Touch::Release(Selection::Replace),
+    ];
+    for touch in touches {
+        stage.world().write_message(touch);
+        draw(&mut stage, 1);
+    }
+    let world = stage.world();
+    let mut view = world.query_filtered::<&Transform, With<View>>();
+    let now = view.single(world).unwrap();
+    assert!(
+        now.translation.distance(eye.translation) < 1e-3,
+        "the camera moved"
+    );
+    assert_eq!(world.resource::<Inspector>().picked(), Some(CROWN));
+    let moved = world.resource::<Objects>().place(CROWN).unwrap();
+    let by = moved.translation - first.translation;
+    assert!(by.x > 5.0 && by.y.abs() < 1e-3 && by.z.abs() < 1e-3, "{by}");
+
+    world.resource_mut::<Objects>().reset(CROWN);
+    world.resource_mut::<Inspector>().is_open = false;
+    draw(&mut stage, 2);
+    let after = take_last_picture(&mut stage);
+    assert!(
+        largest_difference(&before, &after) < 0.02,
+        "something is left"
+    );
 }

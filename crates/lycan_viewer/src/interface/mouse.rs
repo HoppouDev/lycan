@@ -14,6 +14,7 @@ use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccesso
 use super::desk::Desk;
 use super::parts::marks;
 use crate::camera::{Pilot, SLIP, Touch};
+use crate::objects::handles::Handles;
 use crate::people::Selection;
 
 /// Is what the mouse does on the view.
@@ -22,6 +23,8 @@ pub(super) struct Pointer {
     place: Cell<Option<Vec2>>,
     /// Is where a button was pressed, while it is held.
     pressed: Cell<Option<Vec2>>,
+    /// Says whether it drags a handle of an object, and not the view.
+    has_handle: Cell<bool>,
     /// Is set while the mouse looks around, for which the window hides and holds it.
     is_held: Cell<bool>,
     /// Is the number of the mark below the mouse.
@@ -122,7 +125,7 @@ impl Desk {
         match (self.pointer.pressed.get(), place) {
             (Some(start), Some(place)) => {
                 self.tell(Touch::Move(place));
-                if place.distance(start) > SLIP {
+                if place.distance(start) > SLIP && !self.pointer.has_handle.get() {
                     self.hold(&window);
                 }
             }
@@ -141,6 +144,10 @@ pub(super) fn listen(window: &MainWindow, desk: &Rc<Desk>) {
             window.invoke_focus_view();
         }
         shared.pointer.pressed.set(Some(place));
+        let mut stage = shared.stage.borrow_mut();
+        let handle = stage.world().resource::<Handles>().at(place);
+        drop(stage);
+        shared.pointer.has_handle.set(handle.is_some());
         shared.tell(Touch::Press { place, picks });
     });
     let shared = Rc::clone(desk);

@@ -1,5 +1,7 @@
 //! Knows which object of the map someone looks at more closely, marks it in the view, and changes it.
 
+pub(crate) mod handles;
+
 use bevy::prelude::*;
 use lycan_render::Objects;
 use lycan_render::colors::color;
