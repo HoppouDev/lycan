@@ -4,6 +4,8 @@ mod plants;
 mod prefab;
 mod walk;
 
+use std::collections::HashMap;
+
 use glam::{Affine3A, Vec3};
 use serde_json::Value;
 
@@ -12,27 +14,39 @@ use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, numbers};
 use crate::light::Light;
+use crate::object::{Object, stem};
 use crate::probe::Probe;
 use crate::weather::Found;
 
-/// Is how many objects before another one are compared with it, because twins share a parent.
+/// Is how many models before another one are compared with it, because twins share a parent.
 const MOST_TWINS: usize = 8;
 
 /// Is a model that stands somewhere.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Object {
+#[derive(Clone, Debug)]
+pub(crate) struct Standing {
     pub(crate) model: String,
     /// Replaces all materials of the model.
     pub(crate) material: Option<String>,
     pub(crate) place: Affine3A,
+    /// Is the number of its object, which drops of dew don't have.
+    pub(crate) object: Option<usize>,
+}
+
+impl Standing {
+    /// Returns whether both look the same, so that one of them is enough.
+    fn is_twin(&self, other: &Standing) -> bool {
+        (&self.model, &self.material, self.place) == (&other.model, &other.material, other.place)
+    }
 }
 
 /// Has what a scene says about its map.
 #[derive(Debug, Default)]
 pub(crate) struct Scene {
     pub(crate) objects: Vec<Object>,
+    /// Are the models of all objects.
+    pub(crate) models: Vec<Standing>,
     /// Are drops of water, which only show up after rain.
-    pub(crate) dew: Vec<Object>,
+    pub(crate) dew: Vec<Standing>,
     /// Is the file of the ground, and where its corner is.
     pub(crate) ground: Option<(String, Affine3A)>,
     /// Are the corners of the area where one can walk.
@@ -63,25 +77,43 @@ impl Scene {
         walk.visit_all(list(&json["GameObjects"]));
         if file.block("DBLO").is_ok() {
             match file.blob().and_then(plants::read) {
-                Ok(plants) => scene.objects.extend(plants),
+                Ok(plants) => scene.add_plants(plants),
                 Err(e) => problems.push(format!("painted plants: {e}")),
             }
         }
-        scene.objects = without_twins(scene.objects);
+        scene.models = without_twins(scene.models);
         Ok(scene)
+    }
+
+    /// Adds painted plants, which have no names in the scene.
+    fn add_plants(&mut self, plants: Vec<(String, Affine3A)>) {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        for (model, place) in plants {
+            let count = counts.entry(model.clone()).or_default();
+            *count += 1;
+            let name = format!("{} {count}", stem(&model));
+            self.models.push(Standing {
+                model,
+                material: None,
+                place,
+                object: Some(self.objects.len()),
+            });
+            let within = "Painted plants".to_owned();
+            self.objects.push(Object::new(name, within, place));
+        }
     }
 }
 
-/// Returns all objects once, because water is drawn by two components at the same place.
-fn without_twins(all: Vec<Object>) -> Vec<Object> {
-    let mut objects: Vec<Object> = Vec::with_capacity(all.len());
-    for object in all {
-        let mut last = objects.iter().rev().take(MOST_TWINS);
-        if !last.any(|other| *other == object) {
-            objects.push(object);
+/// Returns all models once, because water is drawn by two components at the same place.
+fn without_twins(all: Vec<Standing>) -> Vec<Standing> {
+    let mut models: Vec<Standing> = Vec::with_capacity(all.len());
+    for model in all {
+        let mut last = models.iter().rev().take(MOST_TWINS);
+        if !last.any(|other| other.is_twin(&model)) {
+            models.push(model);
         }
     }
-    objects
+    models
 }
 
 /// Returns the corners of the area where one can walk, if the map sets them.
@@ -116,14 +148,16 @@ mod tests {
             fs::write(folder.join(name), bytes).unwrap();
         };
         let prefab = json!({ "RootObject": {
-            "__guid": "root", "Position": "0,0,0", "Scale": "1,1,1",
+            "__guid": "root", "Name": "moss", "Position": "0,0,0", "Scale": "1,1,1",
             "Components": [model("a", "a.vmdl"), model("b", "b.vmdl")],
-            "Children": [{ "__guid": "child", "Position": "1,0,0", "Components": [], "Children": [] }],
+            "Children": [{
+                "__guid": "child", "Name": "leaf", "Position": "1,0,0", "Components": [], "Children": [],
+            }],
         }});
         write("moss.prefab_c", &prefab, b"");
         let scene = json!({
             "GameObjects": [
-                { "Position": "10,0,0", "Rotation": "0,0,0.70710677,0.70710677", "Children": [{
+                { "Name": "Environment", "Position": "10,0,0", "Rotation": "0,0,0.70710677,0.70710677", "Children": [{
                     "__Prefab": "moss.prefab",
                     "__PrefabInstancePatch": {
                         "AddedObjects": [{
@@ -131,9 +165,10 @@ mod tests {
                             "ContainerProperty": "Components",
                             "Data": model("c", "c.vmdl"),
                         }],
-                        "PropertyOverrides": [{
-                            "Target": { "IdValue": "root" }, "Property": "Scale", "Value": "2,2,2",
-                        }],
+                        "PropertyOverrides": [
+                            { "Target": { "IdValue": "root" }, "Property": "Scale", "Value": "2,2,2" },
+                            { "Target": { "IdValue": "root" }, "Property": "Name", "Value": "moss (1)" },
+                        ],
                         "RemovedObjects": [{ "Id": { "IdValue": "a" } }],
                     },
                 }]},
@@ -161,15 +196,29 @@ mod tests {
         let scene = Scene::open(&Folders::only(folder.clone()), "pond", &mut problems).unwrap();
         fs::remove_dir_all(folder).unwrap();
         assert!(problems.is_empty(), "{problems:?}");
-        let names: Vec<&str> = scene.objects.iter().map(|o| o.model.as_str()).collect();
+        let names: Vec<&str> = scene.models.iter().map(|o| o.model.as_str()).collect();
         assert_eq!(names, ["b.vmdl", "c.vmdl", "g.vmdl"]);
+        let numbers: Vec<_> = scene.models.iter().map(|model| model.object).collect();
+        assert_eq!(numbers, [Some(0), Some(1), Some(2)]);
+        // What is off, only for the editor or without a model is no object.
+        let objects = scene.objects.iter();
+        let objects: Vec<_> = objects
+            .map(|object| (&*object.name, &*object.within, object.parent))
+            .collect();
+        let expected = [
+            ("moss (1)", "Environment", None),
+            ("leaf", "Environment/moss (1)", Some(0)),
+            ("g 1", "Painted plants", None),
+        ];
+        assert_eq!(objects, expected);
+        assert!(scene.objects[0].scale.abs_diff_eq(Vec3::splat(2.0), 1e-4));
         // The child is 1 away in an object that is twice as large and turned to the left.
-        let corner = scene.objects[1].place.transform_point3(Vec3::X);
+        let corner = scene.models[1].place.transform_point3(Vec3::X);
         assert!(
             corner.abs_diff_eq(Vec3::new(10.0, 4.0, 0.0), 1e-4),
             "{corner}"
         );
-        let plant = scene.objects[2].place.transform_point3(Vec3::X);
+        let plant = scene.models[2].place.transform_point3(Vec3::X);
         assert!(plant.abs_diff_eq(Vec3::new(8.0, 6.0, 7.0), 1e-4), "{plant}");
         // Its light goes straight down.
         assert!(scene.light.sun.unwrap().abs_diff_eq(Vec3::Z, 1e-4));

@@ -20,6 +20,7 @@ use super::materials::glass::Glass;
 use super::materials::ground::Painted;
 use super::materials::surface::Surface;
 use super::materials::water::Water;
+use super::objects::{Objects, Part};
 use super::probes;
 use super::ready::{Ground, Ready, Shape, Standing};
 use super::sprites::clouds::{self, Cover};
@@ -117,6 +118,11 @@ impl Land {
         ((found[0].z - place.z).abs() < NEAR).then_some(found)
     }
 
+    /// Tells everything that depends on the looks of the map that they changed.
+    pub(super) fn refresh(&mut self) {
+        self.fresh = FRESH;
+    }
+
     /// Returns whether a place is where one can walk.
     pub(super) fn contains(&self, place: Vec3) -> bool {
         place.cmpge(self.low).all() && place.cmple(self.high).all()
@@ -133,28 +139,34 @@ impl Land {
     }
 }
 
-/// Marks each part of the map.
-#[derive(Clone, Component, Copy, Debug)]
-struct Part;
-
 /// Finds places on the map that is shown.
 #[derive(SystemParam)]
 #[expect(missing_debug_implementations, reason = "its queries have none")]
 pub struct Terrain<'w, 's> {
     caster: MeshRayCast<'w, 's>,
-    parts: Query<'w, 's, (), With<Part>>,
+    parts: Query<'w, 's, &'static Part>,
 }
 
 impl Terrain<'_, '_> {
     /// Returns how far away the map is along a ray.
     pub fn hit(&mut self, ray: Ray3d) -> Option<f32> {
+        Some(self.first(ray)?.0)
+    }
+
+    /// Returns the number of the first object along a ray, unless the ground is in front of it.
+    pub fn object(&mut self, ray: Ray3d) -> Option<usize> {
+        self.first(ray)?.1
+    }
+
+    /// Returns how far away the first part along a ray is, and its object.
+    fn first(&mut self, ray: Ray3d) -> Option<(f32, Option<usize>)> {
         let parts = &self.parts;
         let is_part = |entity| parts.contains(entity);
         let how = MeshRayCastSettings::default()
             .with_filter(&is_part)
             .with_visibility(RayCastVisibility::Visible);
-        let (_, hit) = self.caster.cast_ray(ray, &how).first()?;
-        Some(hit.distance)
+        let (part, hit) = self.caster.cast_ray(ray, &how).first()?;
+        Some((hit.distance, parts.get(*part).ok()?.object))
     }
 }
 
@@ -196,7 +208,12 @@ struct Model {
 }
 
 /// Puts a map into the world that was prepared meanwhile.
-pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: Stock) {
+pub(super) fn place(
+    mut commands: Commands,
+    mut land: ResMut<Land>,
+    mut objects: ResMut<Objects>,
+    mut stock: Stock,
+) {
     let land = land.bypass_change_detection();
     if land.fresh > 0 {
         (land.fresh, land.version) = (land.fresh - 1, land.version + 1);
@@ -219,6 +236,12 @@ pub(super) fn place(mut commands: Commands, mut land: ResMut<Land>, mut stock: S
         .collect();
     let shapes = ready.shapes.into_iter();
     let models: Vec<_> = shapes.map(|shape| stock.model(shape)).collect();
+    *objects = Objects::new(ready.objects);
+    for copy in &ready.copies {
+        if let Some(object) = copy.object {
+            objects.cover(object, &copy.place, corners(&models[copy.shape].space));
+        }
+    }
     spawn_copies(&mut commands, ready.copies, &models, &coats, |copy| {
         if copy.is_outside { outside } else { root }
     });
@@ -294,6 +317,15 @@ impl Stock<'_> {
     }
 }
 
+/// Returns all corners of a box.
+fn corners(space: &Aabb) -> [Vec3; 8] {
+    std::array::from_fn(|i| {
+        let side = |axis: usize| if i >> axis & 1 == 1 { 1.0 } else { -1.0 };
+        let sides = vec3(side(0), side(1), side(2));
+        Vec3::from(space.center) + Vec3::from(space.half_extents) * sides
+    })
+}
+
 /// Spawns all copies below the entity that `parent` returns.
 fn spawn_copies(
     commands: &mut Commands,
@@ -315,12 +347,17 @@ fn spawn_copies(
                 Vec3A::splat(sway / copy.place.scale.abs().min_element().max(1e-3));
         }
         for (i, (mesh, _)) in model.forms.iter().enumerate() {
+            let range = range(&model.forms, i, &space, copy.place.scale);
             let part = (
                 mesh.clone(),
                 space,
                 copy.place,
-                Part,
-                range(&model.forms, i, &space, copy.place.scale),
+                Part {
+                    object: copy.object,
+                    place: copy.place,
+                    range: range.clone(),
+                },
+                range,
                 NoCpuCulling,
                 RenderLayers::layer(MAP_LAYER),
                 ChildOf(parent(&copy)),
@@ -368,7 +405,7 @@ fn spawn_ground(
         (
             Mesh3d(stock.meshes.add(tile)),
             material.clone(),
-            Part,
+            Part::default(),
             NoCpuCulling,
             RenderLayers::layer(MAP_LAYER),
             ChildOf(root),

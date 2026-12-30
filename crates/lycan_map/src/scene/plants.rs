@@ -3,7 +3,6 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Affine3A, Vec3};
 
-use super::Object;
 use crate::error::Error;
 use crate::json::turn;
 use crate::resource::Reader;
@@ -17,8 +16,8 @@ struct Plant {
     scale: f32,
 }
 
-/// Reads all plants, which are sorted by their models.
-pub(super) fn read(blob: &[u8]) -> Result<Vec<Object>, Error> {
+/// Reads the models of all plants with their places, sorted by the models.
+pub(super) fn read(blob: &[u8]) -> Result<Vec<(String, Affine3A)>, Error> {
     let mut reader = Reader::new(blob);
     let _version: u32 = reader.read()?;
     let mut plants = Vec::new();
@@ -28,15 +27,12 @@ pub(super) fn read(blob: &[u8]) -> Result<Vec<Object>, Error> {
             let plant: Plant = reader.read()?;
             // The last byte is only for the editor.
             reader.take(1)?;
-            plants.push(Object {
-                model: model.to_owned(),
-                material: None,
-                place: Affine3A::from_scale_rotation_translation(
-                    Vec3::splat(plant.scale),
-                    turn(plant.turn),
-                    Vec3::from_array(plant.place),
-                ),
-            });
+            let place = Affine3A::from_scale_rotation_translation(
+                Vec3::splat(plant.scale),
+                turn(plant.turn),
+                Vec3::from_array(plant.place),
+            );
+            plants.push((model.to_owned(), place));
         }
     }
     Ok(plants)

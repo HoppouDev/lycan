@@ -128,6 +128,12 @@ Whoever spawns one also moves it, and `Cast::grip` says where a rod belongs.
 `Moves` on the character, and `Falls`, `Links` and `Swings` on its bones have the physics values of the game.
 They depend on no physics engine, and only `Swings` is used so far, by whoever moves the bones.
 
+`Objects` has the things on the map that someone can move, turn, resize and hide.
+Each `Part` keeps the place that the map gave it, and its new place is always worked out from that, so nothing drifts and a reset is exact.
+Objects take everything along that is in them.
+While someone still moves an object, voxels wait, and they start over once `Objects::hold` lets go of it.
+The rain, water, dew, prints and reflections stay where the map had them.
+
 ## Files
 
 | Files | Job |
@@ -139,6 +145,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 | `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
+| `map/objects.rs` | Changes where objects of the map are, and whether they are shown |
 | `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |
 | `map/things.rs` | Shows what characters hold |
 | `map/line.rs` | Draws fishing lines |
@@ -158,8 +165,8 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 - Never change materials to move something, because Bevy then prepares all of their copies again.
 - Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
 - Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
-- Never move anything on the map that throws a shadow, except for characters, because the shadows are kept.
-  `characters::notice` has them drawn again, without changing the version of the map, which would start the voxels over.
+- Never move anything on the map that throws a shadow, except for characters and through `Objects`, because the shadows are kept.
+  `characters::notice` and `objects::follow` have them drawn again, without changing the version of the map, which would start the voxels over.
 - Give each new pass a span, or its time is missing in the benchmark.
 
 The tests that need a graphics card and the benchmark are in [lycan_viewer](../lycan_viewer/AGENTS.md).

@@ -1,6 +1,6 @@
 //! Reads a whole map.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::{Affine3A, Vec3};
 use rayon::prelude::*;
@@ -14,15 +14,21 @@ use crate::material::{self, Kind, Material};
 use crate::mesh::Mesh;
 use crate::model;
 use crate::names::Names;
+use crate::object::{Object, join, stem};
 use crate::pieces::{Group, arrange, thinner};
 use crate::probe::Probe;
-use crate::scene::{Object, Scene};
+use crate::scene::{Scene, Standing};
 use crate::shape::{Placement, Shape};
 use crate::texture::{self, Content, Layout, Texture};
 use crate::weather::{DEW_GROUPS, Dewdrop, Weather};
 
 /// Is how many inches are left over the highest ground, which is enough for a person with a name.
 const HEADROOM: f32 = 140.0;
+
+/// Is from how many inches on a model that is there once is no single thing, but a landscape.
+///
+/// These are 50 m, while the largest thing in Mouse Fishing has 11 and the smallest landscape 87.
+const LANDSCAPE: f32 = 2000.0;
 
 /// Is the most pixels on a side of a texture, because the running game needs the memory more.
 const MOST: u32 = 1024;
@@ -34,6 +40,10 @@ pub struct Map {
     pub shapes: Vec<Shape>,
     /// Are the places of all shapes.
     pub placements: Vec<Placement>,
+    /// Are the objects to which the placements belong.
+    ///
+    /// Objects whose models are broken or taken apart are there too, but have no placements.
+    pub objects: Vec<Object>,
     /// Are the materials of the shapes.
     pub materials: Vec<Material>,
     /// Are the textures of materials, of the ground and of the sky.
@@ -93,7 +103,8 @@ impl Map {
             map.probes.push(probe.with(&mut number));
         }
         map.area = area(scene.bounds, map.ground.as_ref());
-        let parts = map.read_models(folders, &scene.objects, &mut names);
+        map.objects = scene.objects;
+        let parts = map.read_models(folders, &scene.models, &mut names);
         let weather = map.check("weather", scene.weather.read(folders)).flatten();
         map.weather =
             weather.map(|weather| weather.with(|name| Some(names.texture(name, Content::Colors))));
@@ -110,14 +121,15 @@ impl Map {
     fn read_models(
         &mut self,
         folders: &Folders,
-        objects: &[Object],
+        standing: &[Standing],
         names: &mut Names,
     ) -> Vec<Part> {
-        let mut models: BTreeMap<_, Vec<Affine3A>> = BTreeMap::new();
-        for object in objects {
-            // Objects with another material are models of their own.
-            let model = (object.model.as_str(), object.material.as_deref());
-            models.entry(model).or_default().push(object.place);
+        let mut models: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for one in standing {
+            // Those with another material are models of their own.
+            let model = (one.model.as_str(), one.material.as_deref());
+            let places = models.entry(model).or_default();
+            places.push((one.place, one.object));
         }
         let models: Vec<_> = models.into_iter().collect();
         let read: Vec<Result<Vec<model::Part>, Error>> = models
@@ -126,15 +138,19 @@ impl Map {
             .collect();
         let mut parts = Vec::new();
         for (((name, material), places), read) in models.into_iter().zip(read) {
-            for mut part in self.check(name, read).unwrap_or_default() {
-                let material = material.unwrap_or(&part.material);
-                let paint = names.material(folders, material, &mut self.problems);
+            let read = self.check(name, read).unwrap_or_default();
+            let is_landscape = is_landscape(&read, &places);
+            for mut part in read {
+                let name_of_material = material.unwrap_or(&part.material).to_owned();
+                let name_of_material = name_of_material.as_str();
+                let paint = names.material(folders, name_of_material, &mut self.problems);
                 let Some((material, paint)) = paint else {
                     continue;
                 };
                 paint.dress(&mut part.mesh);
                 parts.push(Part {
                     mesh: part.mesh,
+                    landscape: is_landscape.then(|| stem(name_of_material).to_owned()),
                     material: *material,
                     places: places.clone(),
                 });
@@ -148,15 +164,61 @@ impl Map {
         let arranged: Vec<_> = parts
             .into_par_iter()
             .map(|part| {
-                let groups = arrange(&part.mesh, &part.places, &self.area);
-                (groups, part.material)
+                let places: Vec<_> = part.places.iter().map(|(place, _)| *place).collect();
+                let groups = arrange(&part.mesh, &places, &self.area);
+                let pieces = match part.landscape {
+                    Some(_) => middles(&groups),
+                    None => BTreeMap::new(),
+                };
+                (part.landscape, part.places, part.material, groups, pieces)
             })
             .collect();
-        for (groups, material) in arranged {
+        let mut counts = HashMap::new();
+        for (landscape, places, material, groups, pieces) in arranged {
+            let pieces = landscape.map(|name| {
+                let parent = places.first().and_then(|(_, object)| *object);
+                self.add_pieces(&name, parent, pieces, &mut counts)
+            });
             for group in groups {
-                self.add(group, material);
+                self.add(group, material, |number| match (&pieces, &places[..]) {
+                    (Some(pieces), _) => pieces.get(&number).copied(),
+                    // It is made of many pieces.
+                    (None, [(_, object)]) => *object,
+                    (None, places) => places.get(number?)?.1,
+                });
             }
         }
+    }
+
+    /// Adds an object for each piece of a landscape, and returns their numbers.
+    ///
+    /// The game has no names for them, so `name` is that of their material, and `counts` says how often it was used.
+    fn add_pieces(
+        &mut self,
+        name: &str,
+        landscape: Option<usize>,
+        pieces: BTreeMap<Option<usize>, Vec3>,
+        counts: &mut HashMap<String, usize>,
+    ) -> HashMap<Option<usize>, usize> {
+        let landscape = landscape.map(|object| &self.objects[object]);
+        let within = landscape.map(|object| join(&object.within, &object.name));
+        let within = within.unwrap_or_default();
+        let count = counts.entry(name.to_owned()).or_default();
+        let add = |(number, middle): (Option<usize>, Vec3)| {
+            let name = match number {
+                // The smallest pieces are together.
+                None => name.to_owned(),
+                Some(_) => {
+                    *count += 1;
+                    format!("{name} {count}")
+                }
+            };
+            let place = Affine3A::from_translation(middle);
+            let piece = Object::new(name, within.clone(), place);
+            self.objects.push(piece);
+            (number, self.objects.len() - 1)
+        };
+        pieces.into_iter().map(add).collect()
     }
 
     /// Adds drops, which stay whole because they grow around their places.
@@ -170,7 +232,7 @@ impl Map {
             let corners = || corners.iter().copied();
             let low = corners().fold(Vec3::INFINITY, Vec3::min);
             let high = corners().fold(Vec3::NEG_INFINITY, Vec3::max);
-            for whole in &part.places {
+            for (whole, _) in &part.places {
                 let (scale, turn, place) = whole.to_scale_rotation_translation();
                 weather.dew.push(Dewdrop {
                     placement: Placement {
@@ -178,6 +240,7 @@ impl Map {
                         place,
                         turn,
                         scale,
+                        object: None,
                         is_outside: false,
                     },
                     // Neighbors have numbers that are close, but should not grow together.
@@ -194,8 +257,15 @@ impl Map {
         }
     }
 
-    fn add(&mut self, group: Group, material: usize) {
-        self.placements.extend(group.placements(self.shapes.len()));
+    /// Adds a shape with its places, where `object` returns whose copies or pieces they are.
+    fn add(
+        &mut self,
+        group: Group,
+        material: usize,
+        object: impl Fn(Option<usize>) -> Option<usize>,
+    ) {
+        let placements = group.placements(self.shapes.len(), object);
+        self.placements.extend(placements);
         let mesh = group.mesh;
         let far = match self.materials[material].kind {
             Kind::Fuzz(_) => thinner(&mesh),
@@ -253,6 +323,36 @@ fn area(bounds: Option<[Vec3; 2]>, ground: Option<&Ground>) -> Area {
     area
 }
 
+/// Returns whether a model is a part of the map that the game merged from many things.
+fn is_landscape(parts: &[model::Part], places: &[(Affine3A, Option<usize>)]) -> bool {
+    let [(place, _)] = places else {
+        return false;
+    };
+    let corners = parts.iter().flat_map(|part| &part.mesh.corners().positions);
+    let area = Area::around(corners.map(|at| place.transform_point3(*at)));
+    let size = area.high - area.low;
+    size.x.max(size.y) > LANDSCAPE
+}
+
+/// Returns the middle of each piece of a mesh that was taken apart.
+fn middles(groups: &[Group]) -> BTreeMap<Option<usize>, Vec3> {
+    let mut areas: BTreeMap<_, Area> = BTreeMap::new();
+    for group in groups {
+        let own = Area::around(group.mesh.corners().positions.iter().copied());
+        for (number, place) in group.places() {
+            // Pieces are turned, so this is only about their middle.
+            let ends = [own.low, own.high].map(|end| place.transform_point3(end));
+            let known = areas.get(&number).into_iter();
+            let known = known.flat_map(|area| [area.low, area.high]);
+            areas.insert(number, Area::around(known.chain(ends)));
+        }
+    }
+    let middles = areas.into_iter();
+    middles
+        .map(|(number, area)| (number, area.middle()))
+        .collect()
+}
+
 /// Is how far from a drop of dew one touches it, in inches.
 const TOUCH: f32 = 10.0;
 
@@ -261,5 +361,113 @@ struct Part {
     mesh: Mesh,
     /// Is the number of its material.
     material: usize,
-    places: Vec<Affine3A>,
+    /// Are its places with the numbers of their objects.
+    places: Vec<(Affine3A, Option<usize>)>,
+    /// Is the name for pieces of it, if they are objects of their own.
+    landscape: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mesh::tests::tube;
+
+    /// Returns two rocks and a leaf, which are so many inches apart.
+    fn merged(gap: f32) -> model::Part {
+        let mut mesh = Mesh::default();
+        for (i, sides) in [40, 3, 50].into_iter().enumerate() {
+            let place = Affine3A::from_translation(Vec3::new(gap * i as f32, 0.0, 0.0));
+            mesh.append(&tube(sides, 10.0, 4.0).turned(place));
+        }
+        let material = "materials/rock_set.vmat".to_owned();
+        model::Part { mesh, material }
+    }
+
+    fn plain() -> Material {
+        Material {
+            color: [1.0; 4],
+            texture: None,
+            cutout: None,
+            is_two_sided: false,
+            casts_shadow: true,
+            roughness: 1.0,
+            metalness: 0.0,
+            bumps: None,
+            shade: None,
+            sun_shade: 0.0,
+            shine_shade: 1.0,
+            shine: None,
+            brightest: None,
+            is_exempt: false,
+            kind: Kind::Plain,
+        }
+    }
+
+    #[test]
+    fn only_pieces_of_landscapes_are_objects() {
+        let places = [0, 1].map(|object| {
+            let place = Affine3A::from_translation(Vec3::new(0.0, 9e3 * object as f32, 0.0));
+            (place, Some(object))
+        });
+        let [near, far] = [100.0, 3000.0].map(merged);
+        assert!(!is_landscape(std::slice::from_ref(&near), &places[..1]));
+        assert!(is_landscape(std::slice::from_ref(&far), &places[..1]));
+        // Nothing that is there twice was merged.
+        assert!(!is_landscape(std::slice::from_ref(&far), &places));
+
+        let object = |name: &str| Object::new(name.to_owned(), "World".to_owned(), places[0].0);
+        let mut map = Map {
+            objects: vec![object("fence"), object("terrain")],
+            materials: vec![plain()],
+            ..Map::default()
+        };
+        let part = |part: model::Part, place: usize, landscape: Option<&str>| Part {
+            mesh: part.mesh,
+            material: 0,
+            places: vec![places[place]],
+            landscape: landscape.map(str::to_owned),
+        };
+        map.arrange(vec![part(near, 0, None), part(far, 1, Some("rock_set"))]);
+        let pieces = map.objects[2..].iter();
+        let pieces: Vec<_> = pieces
+            .map(|object| (&*object.name, &*object.within))
+            .collect();
+        let within = "World/terrain";
+        let expected = [
+            ("rock_set", within),
+            ("rock_set 1", within),
+            ("rock_set 2", within),
+        ];
+        assert_eq!(pieces, expected);
+        // Each is where its middle is.
+        let mut found: Vec<_> = map.placements.iter().map(|part| part.object).collect();
+        found.sort_unstable();
+        found.dedup();
+        assert_eq!(found, [0, 2, 3, 4].map(Some));
+        for part in &map.placements {
+            let object = &map.objects[part.object.unwrap()];
+            let is_near = object.place.distance(part.place) < 1.0;
+            assert!(
+                is_near || object.name == "fence",
+                "{object:?} is not at {part:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the files of the game"]
+    fn everything_on_the_map_belongs_to_an_object() {
+        let map = Map::open("puddle_pond").unwrap().unwrap();
+        let mut parts = vec![0; map.objects.len()];
+        for placement in &map.placements {
+            parts[placement.object.unwrap()] += 1;
+        }
+        let named = |name: &str| map.objects.iter().position(|object| object.name == name);
+        assert!(parts[named("bottle").unwrap()] > 0);
+        let shown = parts.iter().filter(|parts| **parts > 0).count();
+        assert!(shown > 2000);
+        let parents = map.objects.iter().filter_map(|object| object.parent);
+        assert!(parents.clone().count() > 0);
+        assert!(parents.max().unwrap() < map.objects.len());
+    }
 }

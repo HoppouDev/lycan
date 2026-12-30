@@ -11,6 +11,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `map.rs` | Reads a whole map, and says what is missing in it |
 | `names.rs` | Gives materials and textures the numbers by which everything else names them |
 | `shape.rs` | Describes a mesh that stands in many places |
+| `object.rs` | Describes a thing on the map that has a name |
 | `folders.rs` | Finds the game, and the workshop item with a map, in Steam's folders |
 | `resource/`, `kv3.rs`, `json.rs` | Read the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
 | `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
@@ -33,7 +34,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-  Only two need those of the game, because they put on everything that the game has, and play its emotes: `cargo test -p lycan_map -- --ignored`.
+  Only three need those of the game, because they put on everything that the game has, play its emotes, and look for the object of each shape: `cargo test -p lycan_map -- --ignored`.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.
@@ -46,6 +47,9 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   A material without a value has the default from the shader of the game.
   Colors in files stay as they are, because only the standard shader converts its own.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
+- Every `Placement` belongs to an `Object`, except for drops of dew, whose places are not in `Map::placements`.
+  The game merges most of a landscape into a few models, so `map.rs` makes an object of each of their pieces and names it after its material.
+  `pieces::arrange` numbers those pieces before it splits large ones, so all parts of a piece have the same number.
 - Whatever moves is no part of a map, such as animals.
   So `model::read` leaves out bones, and only `character/` reads them, with `model::bones`, `model::physics` and `animation`.
   `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.

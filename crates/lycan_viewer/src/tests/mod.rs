@@ -7,6 +7,7 @@ mod gear;
 mod glass;
 mod layers;
 mod light;
+mod objects;
 mod prints;
 mod rest;
 mod voxels;

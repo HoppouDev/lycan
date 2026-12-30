@@ -170,6 +170,7 @@ mod tests {
                 place,
                 turn: Quat::IDENTITY,
                 scale: Vec3::ONE,
+                object: None,
                 is_outside: false,
             },
             group: 0,

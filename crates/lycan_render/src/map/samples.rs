@@ -183,21 +183,34 @@ impl Land {
     /// All of them are copies of one shape, and those that are marked are outside.
     pub fn of(shapes: &[(Vec3, Vec3, bool)]) -> Self {
         // On a map, z is up and north is the other way.
-        let copies = shapes.iter().map(|(place, size, is_outside)| {
+        let copies = shapes.iter().enumerate();
+        let copies = copies.map(|(number, (place, size, is_outside))| {
             let place = vec3(place.x, -place.z, place.y) / METERS;
             let size = vec3(size.x, size.z, size.y) / METERS;
             let place = Transform::from_translation(place).with_scale(size);
             Standing {
                 shape: 0,
                 place,
+                object: Some(number),
                 is_outside: *is_outside,
             }
+        });
+        let copies: Vec<_> = copies.collect();
+        let objects = copies.iter().enumerate();
+        let objects = objects.map(|(number, copy)| lycan_map::Object {
+            name: format!("ball {number}"),
+            within: "Balls".to_owned(),
+            parent: None,
+            place: copy.place.translation,
+            turn: copy.place.rotation,
+            scale: copy.place.scale,
         });
         let ready = Ready {
             images: Vec::new(),
             materials: vec![surface()],
             shapes: vec![ball(0)],
-            copies: copies.collect(),
+            objects: objects.collect(),
+            copies,
             ground: None,
             low: Vec3::splat(-10.0),
             high: Vec3::splat(10.0),
@@ -363,6 +376,7 @@ impl Land {
                         place,
                         turn: Quat::IDENTITY,
                         scale: Vec3::splat(1.0 / METERS),
+                        object: None,
                         is_outside: false,
                     },
                     group: 0,

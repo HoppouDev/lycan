@@ -1,0 +1,52 @@
+//! Has the things of a map that one can tell apart.
+
+use glam::{Affine3A, Quat, Vec3};
+
+/// Is something on a map that has a name.
+///
+/// The game merges large parts of a landscape into a few models.
+/// Each piece of those is an object as well, and gets its name from its material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Object {
+    /// Is its name, which others can have too.
+    pub name: String,
+    /// Has the names of what it is in, such as `Environment/Moss`.
+    pub within: String,
+    /// Is the number of the object that it moves with, if there is one.
+    pub parent: Option<usize>,
+    /// Is where it is.
+    pub place: Vec3,
+    /// Is how it is turned.
+    pub turn: Quat,
+    /// Is how much larger it is on each axis.
+    pub scale: Vec3,
+}
+
+impl Object {
+    /// Creates an object at a place that moves with nothing else.
+    pub(crate) fn new(name: String, within: String, place: Affine3A) -> Self {
+        let (scale, turn, place) = place.to_scale_rotation_translation();
+        Object {
+            name,
+            within,
+            parent: None,
+            place,
+            turn,
+            scale,
+        }
+    }
+}
+
+/// Returns the name of something that is in an object, whose name is after those of all others.
+pub(crate) fn join(within: &str, name: &str) -> String {
+    match within {
+        "" => name.to_owned(),
+        _ => format!("{within}/{name}"),
+    }
+}
+
+/// Returns the name of a file without its folders and its ending.
+pub(crate) fn stem(path: &str) -> &str {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.split('.').next().unwrap_or(file)
+}

@@ -25,6 +25,8 @@ pub struct Ready {
     pub(super) materials: Vec<lycan_map::Material>,
     pub(super) shapes: Vec<Shape>,
     pub(super) copies: Vec<Standing>,
+    /// Are the things to which the copies belong.
+    pub(super) objects: Vec<lycan_map::Object>,
     pub(super) ground: Option<Ground>,
     /// Is where one can walk in meters.
     pub(super) low: Vec3,
@@ -55,6 +57,8 @@ pub(super) struct Standing {
     pub(super) shape: usize,
     /// Is in inches with z up.
     pub(super) place: Transform,
+    /// Is the number of its object, if it has one.
+    pub(super) object: Option<usize>,
     /// Says whether it is only in the way of a camera that looks at the map from outside.
     pub(super) is_outside: bool,
 }
@@ -84,6 +88,7 @@ impl Ready {
                 rotation: copy.turn,
                 scale: copy.scale,
             },
+            object: copy.object,
             is_outside: copy.is_outside,
         });
         // The lowest place becomes the one farthest to the south.
@@ -97,6 +102,7 @@ impl Ready {
         Ready {
             materials: map.materials,
             copies: copies.collect(),
+            objects: map.objects,
             low: vec3(low.x, low.z, -high.y) * METERS,
             high: vec3(high.x, high.z, -low.y) * METERS,
             light: map.light,

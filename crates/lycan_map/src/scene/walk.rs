@@ -6,10 +6,11 @@ use glam::Affine3A;
 use serde_json::Value;
 
 use super::prefab::patch;
-use super::{Object, Scene};
+use super::{Scene, Standing};
 use crate::error::Error;
 use crate::folders::Folders;
 use crate::json::{list, path, transform};
+use crate::object::{Object, join};
 use crate::probe::Probe;
 
 /// Are the components that show a model which never moves.
@@ -32,6 +33,10 @@ const DEEPEST: usize = 16;
 struct Parent<'a> {
     id: &'a str,
     place: Affine3A,
+    /// Has its name after those of what it is in itself.
+    names: &'a str,
+    /// Is the number of the last object above that has a model.
+    object: Option<usize>,
 }
 
 /// Goes through all objects of a scene.
@@ -62,6 +67,8 @@ impl<'a> Walk<'a> {
         let scene = Parent {
             id: "",
             place: Affine3A::IDENTITY,
+            names: "",
+            object: None,
         };
         for object in objects {
             self.visit(object, scene, DEEPEST);
@@ -90,16 +97,32 @@ impl<'a> Walk<'a> {
             return;
         }
         let place = parent.place * transform(object);
+        let number = self.scene.objects.len();
+        let mut has_model = false;
         for component in list(&object["Components"]) {
-            self.add(component, place);
+            has_model |= self.add(component, place, number);
             if component["__enabled"] != false {
                 self.scene.weather.add(component, place, id, parent.id);
             }
         }
+        let name = object["Name"].as_str().unwrap_or("Object");
+        if has_model {
+            self.scene.objects.push(Object {
+                parent: parent.object,
+                ..Object::new(name.to_owned(), parent.names.to_owned(), place)
+            });
+        }
+        let names = join(parent.names, name);
+        let this = Parent {
+            id,
+            place,
+            names: &names,
+            object: has_model.then_some(number).or(parent.object),
+        };
         // Children of a prefab can be prefabs too, but plain ones never end up in themselves.
         for child in list(&object["Children"]) {
             let depth = depth + usize::from(child["__Prefab"].is_null());
-            self.visit(child, Parent { id, place }, depth);
+            self.visit(child, this, depth);
         }
     }
 
@@ -123,10 +146,11 @@ impl<'a> Walk<'a> {
         root
     }
 
-    fn add(&mut self, component: &Value, place: Affine3A) {
+    /// Adds a component of the object with this number, and returns whether that shows a model.
+    fn add(&mut self, component: &Value, place: Affine3A, object: usize) -> bool {
         let kind = component["__type"].as_str().unwrap_or_default();
         if component["__enabled"] == false {
-            return;
+            return false;
         }
         if kind == "Sandbox.Terrain" {
             let ground = path(&component["Storage"]).map(|name| (name.to_owned(), place));
@@ -139,20 +163,23 @@ impl<'a> Walk<'a> {
         self.scene.light.read(component, place);
         self.scene.probes.extend(Probe::read(component, place));
         let Some(model) = path(&component["Model"]).filter(|_| SHOWN.contains(&kind)) else {
-            return;
+            return false;
         };
         let is_dew = model.starts_with(DEW);
         let is_hidden = !is_dew && HIDDEN.iter().any(|part| model.contains(part));
-        if !is_hidden && component["RenderType"] != "ShadowsOnly" {
-            let objects = match is_dew {
-                true => &mut self.scene.dew,
-                false => &mut self.scene.objects,
-            };
-            objects.push(Object {
-                model: model.to_owned(),
-                material: path(&component["MaterialOverride"]).map(str::to_owned),
-                place,
-            });
+        if is_hidden || component["RenderType"] == "ShadowsOnly" {
+            return false;
         }
+        let models = match is_dew {
+            true => &mut self.scene.dew,
+            false => &mut self.scene.models,
+        };
+        models.push(Standing {
+            model: model.to_owned(),
+            material: path(&component["MaterialOverride"]).map(str::to_owned),
+            place,
+            object: (!is_dew).then_some(object),
+        });
+        !is_dew
     }
 }

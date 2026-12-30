@@ -39,6 +39,7 @@ pub use self::map::dew::{Touch, Touched};
 pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
 pub use self::map::line::Line;
+pub use self::map::objects::{Object, Objects};
 pub use self::map::ready::Ready;
 pub use self::map::sprites::effects::{Effect, EffectKind, Effects};
 pub use self::map::things::{Flops, Thing, Way};

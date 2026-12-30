@@ -23,7 +23,7 @@ struct Piece {
 
 /// Returns all different pieces of a mesh, with the places of their copies.
 ///
-/// The smallest pieces are together in one mesh.
+/// The smallest pieces are together in one mesh, which is the last one and may be empty.
 pub(super) fn take_apart(mesh: &Mesh) -> Vec<(Mesh, Vec<Affine3A>)> {
     let mut small = Vec::new();
     let mut alike: HashMap<_, Vec<Piece>> = HashMap::new();

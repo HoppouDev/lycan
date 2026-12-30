@@ -35,6 +35,8 @@ pub struct Placement {
     pub turn: Quat,
     /// Is how much larger it is on each axis.
     pub scale: Vec3,
+    /// Is the number of the object that it is a part of, which drops of dew don't have.
+    pub object: Option<usize>,
     /// Says whether it is outside of [`Map::area`](crate::Map::area).
     pub is_outside: bool,
 }

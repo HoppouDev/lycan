@@ -28,8 +28,21 @@ pub(crate) struct Group {
 }
 
 impl Group {
+    /// Returns the places of the mesh, with the number of the copy or piece that each belongs to.
+    ///
+    /// Those without a number belong to the smallest pieces, which are together.
+    pub(crate) fn places(&self) -> impl Iterator<Item = (Option<usize>, Affine3A)> {
+        self.places.iter().map(|place| (place.number, place.turn))
+    }
+
     /// Returns all places of the mesh, which gets this number as a shape.
-    pub(crate) fn placements(&self, shape: usize) -> impl Iterator<Item = Placement> {
+    ///
+    /// `object` returns the object to which a copy or piece with a number belongs.
+    pub(crate) fn placements(
+        &self,
+        shape: usize,
+        object: impl Fn(Option<usize>) -> Option<usize>,
+    ) -> impl Iterator<Item = Placement> {
         self.places.iter().map(move |at| {
             let (scale, turn, place) = at.turn.to_scale_rotation_translation();
             Placement {
@@ -37,6 +50,7 @@ impl Group {
                 place,
                 turn,
                 scale,
+                object: object(at.number),
                 is_outside: at.is_outside,
             }
         })
@@ -47,6 +61,8 @@ impl Group {
 #[derive(Clone, Copy, Debug)]
 struct Place {
     turn: Affine3A,
+    /// Counts the places of a mesh, or the pieces of one that is there once.
+    number: Option<usize>,
     is_outside: bool,
 }
 
@@ -56,27 +72,44 @@ pub(crate) fn arrange(mesh: &Mesh, places: &[Affine3A], area: &Area) -> Vec<Grou
     match places {
         // A mesh that is there once is often made of many things.
         [place] => {
-            for (mesh, places) in take_apart(&mesh.turned(*place)) {
+            let mut pieces = take_apart(&mesh.turned(*place));
+            let small = pieces.pop();
+            let mut count = 0;
+            for (mesh, places) in pieces {
+                let numbered: Vec<_> = places.into_iter().zip((count..).map(Some)).collect();
+                count += numbered.len();
+                stand(&mesh, &numbered, area, &mut groups);
+            }
+            if let Some((mesh, places)) = small {
+                let places: Vec<_> = places.into_iter().map(|place| (place, None)).collect();
                 stand(&mesh, &places, area, &mut groups);
             }
         }
-        _ => stand(mesh, places, area, &mut groups),
+        _ => {
+            let places: Vec<_> = places.iter().copied().zip((0..).map(Some)).collect();
+            stand(mesh, &places, area, &mut groups);
+        }
     }
     groups
 }
 
 /// Cuts copies that are partly outside, and splits the mesh of all others.
-fn stand(mesh: &Mesh, places: &[Affine3A], area: &Area, groups: &mut Vec<Group>) {
+fn stand(mesh: &Mesh, places: &[(Affine3A, Option<usize>)], area: &Area, groups: &mut Vec<Group>) {
     let mut whole = Vec::new();
-    for place in places {
+    for &(ref place, number) in places {
+        // Meshes that are cut or mirrored are only there once.
+        let once = |is_outside| Place {
+            turn: Affine3A::IDENTITY,
+            number,
+            is_outside,
+        };
         let corners = mesh.corners().positions.iter();
         let around = Area::around(corners.map(|at| place.transform_point3(*at)));
         let side = area.side(&around);
         if side == Side::Across {
             let halves = area.cut(&mesh.turned(*place));
             for (half, is_outside) in halves.into_iter().zip([false, true]) {
-                let turn = Affine3A::IDENTITY;
-                split(half, &[Place { turn, is_outside }], groups);
+                split(half, &[once(is_outside)], groups);
             }
             continue;
         }
@@ -85,12 +118,10 @@ fn stand(mesh: &Mesh, places: &[Affine3A], area: &Area, groups: &mut Vec<Group>)
         match place.matrix3.determinant() > 0.0 {
             true => whole.push(Place {
                 turn: *place,
+                number,
                 is_outside,
             }),
-            false => {
-                let turn = Affine3A::IDENTITY;
-                split(mesh.turned(*place), &[Place { turn, is_outside }], groups);
-            }
+            false => split(mesh.turned(*place), &[once(is_outside)], groups),
         }
     }
     if !whole.is_empty() {
@@ -148,6 +179,11 @@ mod tests {
             .collect();
         counts.sort_unstable();
         assert_eq!(counts, [(6, 1), (80, 1), (80, 3)]);
+        // Each rock has a number of its own, and the leaf has none.
+        let mut numbers: Vec<_> = groups.iter().flat_map(Group::places).collect();
+        numbers.sort_by_key(|(number, _)| *number);
+        let numbers: Vec<_> = numbers.into_iter().map(|(number, _)| number).collect();
+        assert_eq!(numbers, [None, Some(0), Some(1), Some(2), Some(3)]);
         // All corners are where they were.
         let mut corners: Vec<Vec3> = Vec::new();
         for group in &groups {

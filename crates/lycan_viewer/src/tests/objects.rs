@@ -1,0 +1,89 @@
+//! Checks what happens when someone changes the objects of the map.
+
+use bevy::ecs::system::RunSystemOnce;
+use bevy::prelude::*;
+use lycan_recording::METERS;
+use lycan_render::{Backdrop, Land, Objects, Terrain};
+
+use super::{color_at, difference, draw, largest_difference, light, open_with_someone_at};
+use super::{put_camera, take_last_picture, take_picture};
+use crate::stage::Stage;
+use crate::view::View;
+
+/// Are the numbers of the ground and of what is above it.
+const GROUND: usize = 0;
+const CROWN: usize = 1;
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn objects_move_and_hide_with_their_shadows() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is between the ground and the sun.
+    let crown = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), false);
+    let world = stage.world();
+    world.insert_resource(Land::of(&[ground, crown]).lit(light(), [0.1; 3]));
+    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, eye);
+    let middle = |picture: &Image| color_at(picture, picture.size() / 2);
+    let first = take_last_picture(&mut stage);
+    let shady = middle(&first);
+    let version = |world: &mut World| {
+        let mut view = world.query_filtered::<&Backdrop, With<View>>();
+        view.single(world).unwrap().version()
+    };
+
+    stage.world().resource_mut::<Objects>().show(CROWN, false);
+    let hidden = middle(&take_last_picture(&mut stage));
+    assert!(difference(shady, hidden) > 0.1, "{hidden:?} is still shady");
+    stage.world().resource_mut::<Objects>().reset(CROWN);
+    let again = take_last_picture(&mut stage);
+    assert!(largest_difference(&first, &again) < 0.02);
+
+    // Voxels only start over once it stays somewhere, but its shadow follows it at once.
+    let before = version(stage.world());
+    let mut objects = stage.world().resource_mut::<Objects>();
+    objects.hold(true);
+    let mut place = objects.place(CROWN).unwrap();
+    place.translation += vec3(0.0, 30.0, 0.0) / METERS;
+    objects.put(CROWN, &place);
+    draw(&mut stage, 5);
+    let moved = middle(&take_picture(&mut stage));
+    assert!(
+        difference(hidden, moved) < 0.05,
+        "{moved:?} is not {hidden:?}"
+    );
+    assert_eq!(version(stage.world()), before);
+    stage.world().resource_mut::<Objects>().hold(false);
+    draw(&mut stage, 5);
+    assert!(version(stage.world()) > before);
+
+    stage.world().resource_mut::<Objects>().reset(CROWN);
+    let last = take_last_picture(&mut stage);
+    assert!(largest_difference(&first, &last) < 0.02);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn rays_find_objects_where_they_are_now() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let shapes = [Vec3::ZERO, vec3(0.0, 9.0, 0.0)].map(|place| (place, Vec3::splat(2.0), false));
+    stage.world().insert_resource(Land::of(&shapes));
+    assert_eq!(find(&mut stage, 0.0), Some(CROWN));
+    let mut objects = stage.world().resource_mut::<Objects>();
+    let mut place = objects.place(CROWN).unwrap();
+    place.translation.x += 6.0 / METERS;
+    objects.put(CROWN, &place);
+    assert_eq!(find(&mut stage, 0.0), Some(GROUND));
+    assert_eq!(find(&mut stage, 6.0), Some(CROWN));
+    stage.world().resource_mut::<Objects>().show(CROWN, false);
+    assert_eq!(find(&mut stage, 6.0), None);
+}
+
+/// Returns the object that a ray from above finds at a place.
+fn find(stage: &mut Stage, x: f32) -> Option<usize> {
+    draw(stage, 3);
+    let ray = Ray3d::new(vec3(x, 20.0, 0.0), Dir3::NEG_Y);
+    let find = move |mut terrain: Terrain| terrain.object(ray);
+    stage.world().run_system_once(find).unwrap()
+}

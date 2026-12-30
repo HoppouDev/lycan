@@ -20,6 +20,7 @@ mod material;
 mod mesh;
 mod model;
 mod names;
+mod object;
 mod pieces;
 mod probe;
 mod resource;
@@ -46,6 +47,7 @@ pub use crate::material::{
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::model::bones::{Bind, Bone};
 pub use crate::model::physics::{Body, Collider, Drive, Joint, Limb, Ragdoll, Solid, Surface};
+pub use crate::object::Object;
 pub use crate::probe::Probe;
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};

@@ -12,6 +12,7 @@ pub(crate) mod land;
 pub(crate) mod light;
 pub(crate) mod line;
 pub(crate) mod materials;
+pub(crate) mod objects;
 pub(crate) mod prints;
 pub(crate) mod probes;
 pub(crate) mod ready;
@@ -35,6 +36,7 @@ use self::materials::glass::Glass;
 use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
+use self::objects::Objects;
 use self::shadows::Casters;
 use self::sprites::clouds::{self, Cover};
 use self::sprites::effects::{self, Effects, Specks};
@@ -91,6 +93,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Specks>::default(),
         ))
         .init_resource::<Land>()
+        .init_resource::<Objects>()
         .init_resource::<Cast>()
         .init_resource::<Effects>()
         .init_resource::<Touched>()
@@ -126,6 +129,7 @@ impl Plugin for MapPlugin {
             Update,
             (
                 land::place,
+                objects::follow,
                 characters::dress,
                 things::show,
                 line::draw,
