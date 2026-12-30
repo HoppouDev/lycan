@@ -154,6 +154,10 @@ const GROUPS: [Group; 5] = [
                 keys: &[("H", Action::Hide, 0), ("Ctrl+H", Action::Hide, 0)],
                 help: "Hide or show the cards",
             },
+            Entry {
+                keys: &[("B", Action::List, 0), ("Ctrl+B", Action::List, 0)],
+                help: "Hide or show the list",
+            },
         ],
         mouse: &[
             ("Shift", "Move faster"),

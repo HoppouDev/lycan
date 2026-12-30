@@ -21,6 +21,7 @@ pub(crate) struct Memory {
     pub(crate) is_maximized: bool,
     pub(crate) text: f32,
     pub(crate) has_single_keys: bool,
+    pub(crate) has_list: bool,
     pub(crate) look: Look,
     pub(crate) detail: Detail,
     pub(crate) reach: usize,
@@ -45,6 +46,7 @@ pub(crate) struct Frame {
     pub(crate) height: f32,
     pub(crate) is_maximized: bool,
     pub(crate) has_single_keys: bool,
+    pub(crate) has_list: bool,
 }
 
 impl Default for Memory {
@@ -54,6 +56,7 @@ impl Default for Memory {
             height: 900.0,
             is_maximized: false,
             has_single_keys: true,
+            has_list: true,
         };
         Memory::new(frame, &Settings::default())
     }
@@ -67,6 +70,7 @@ impl Memory {
             height: frame.height,
             is_maximized: frame.is_maximized,
             has_single_keys: frame.has_single_keys,
+            has_list: frame.has_list,
             text: settings.text,
             look: settings.look,
             detail: settings.detail,
@@ -172,6 +176,7 @@ mod tests {
             height: 600.0,
             is_maximized: true,
             has_single_keys: false,
+            has_list: false,
         };
         let mut restored = Settings::default();
         Memory::new(frame, &settings).restore(&mut restored);

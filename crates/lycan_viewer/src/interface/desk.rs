@@ -95,6 +95,7 @@ impl Desk {
         match action {
             Action::Search if is_open => window.invoke_start_search(),
             Action::Hide if is_open => self.hide(&window),
+            Action::List if is_open => window.invoke_toggle_list(),
             Action::ShowPictures => self.show_pictures(),
             Action::Appearance if is_open => {
                 window.set_has_cards(true);
@@ -102,7 +103,8 @@ impl Desk {
                 window.set_has_appearance(!window.get_has_appearance());
             }
             Action::Pictures if is_open && !is_painting => self.open_pictures(&window),
-            Action::Search | Action::Hide | Action::Appearance | Action::Pictures => {}
+            Action::Search | Action::Hide | Action::List => {}
+            Action::Appearance | Action::Pictures => {}
             Action::Help => window.invoke_open_help(),
             Action::Recordings => self.open_recordings(&window, None),
             Action::Open => self.open(value),
@@ -123,7 +125,7 @@ impl Desk {
             Action::Quit => drop(window.hide()),
             Action::Leave if !window.get_has_cards() => window.set_has_cards(true),
             Action::Leave if window.get_has_appearance() => window.set_has_appearance(false),
-            Action::Leave if window.get_has_list() => window.set_has_list(false),
+            Action::Leave if window.get_is_covered() => window.set_has_list(false),
             // The last row of a screen is the first one of the next.
             Action::WalkPages => {
                 let page = (window.get_visible_rows() - 1).max(1);

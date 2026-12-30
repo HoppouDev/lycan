@@ -30,8 +30,12 @@ export component MainWindow inherits Window {
     // Is false while the user wants to see nothing but the view.
     in-out property <bool> has-cards: true;
     in-out property <bool> has-appearance;
-    // Is about the list of people, which covers most of a narrow window.
+    // Is about the list of people in a narrow window, which it covers.
     in-out property <bool> has-list;
+    // Is about the list in a wide window, which has room for it all the time.
+    in-out property <bool> keeps-list: true;
+    // Tells that the list covers what is on the right.
+    out property <bool> is-covered: root.is-narrow && root.has-list;
     out property <bool> is-searching: people.is-searching;
     out property <int> visible-rows: people.visible-rows;
     out property <Room> room: {
@@ -64,8 +68,7 @@ export component MainWindow inherits Window {
     property <length> side-top: toolbar.y + toolbar.height + 12px;
     property <length> side-bottom: (view-buttons.is-shown ? view-buttons.y : player.y) - 12px;
     property <bool> is-open: root.has-cards && Show.has-recording;
-    // Tells that the list covers what is on the right.
-    property <bool> is-covered: root.is-narrow && root.has-list;
+    property <bool> shows-list: root.is-narrow ? root.has-list : root.keeps-list;
     property <bool> has-side: root.is-open && !root.is-covered && (root.has-appearance || Show.has-person);
 
     // Cards come and go with the width, and one of them may have the focus.
@@ -77,9 +80,24 @@ export component MainWindow inherits Window {
         keys.focus();
     }
 
+    function set-list(is-shown: bool) {
+        if root.is-narrow {
+            root.has-list = is-shown;
+        } else {
+            root.keeps-list = is-shown;
+        }
+    }
+
+    // Shows or hides the list, whose controls may have the focus.
+    public function toggle-list() {
+        root.set-list(!root.has-cards || !root.shows-list);
+        root.has-cards = true;
+        keys.focus();
+    }
+
     public function start-search() {
         root.has-cards = true;
-        root.has-list = true;
+        root.set-list(true);
         people.start-search();
     }
 
@@ -262,7 +280,7 @@ export component MainWindow inherits Window {
         }
 
         list-button := Card {
-            is-shown: root.is-open && root.is-narrow && !root.has-list;
+            is-shown: root.is-open && !root.shows-list;
             x: Theme.gap;
             y: Theme.gap;
             width: min(list-label.preferred-width, toolbar.x - 2 * Theme.gap);
@@ -272,7 +290,7 @@ export component MainWindow inherits Window {
             StateLayerArea {
                 border-radius: 24px;
                 color: Theme.text;
-                tooltip: Do.tip("People and recordings", Action.search, 0);
+                tooltip: Do.tip("People and recordings", Action.list, 0);
                 accessible-role: AccessibleRole.button;
                 accessible-label: Show.title + ", " + Show.here;
                 accessible-action-default => {
@@ -280,8 +298,7 @@ export component MainWindow inherits Window {
                 }
 
                 clicked => {
-                    root.has-list = true;
-                    keys.focus();
+                    Do.act(Action.list, 0);
                 }
 
                 list-label := HorizontalLayout {
@@ -356,17 +373,11 @@ export component MainWindow inherits Window {
         }
 
         people := People {
-            is-shown: root.is-open && (!root.is-narrow || root.has-list);
-            has-close: root.is-narrow;
+            is-shown: root.is-open && root.shows-list;
             x: Theme.gap;
             y: Theme.gap - (1 - self.presence) * 24px;
             width: min(360px, root.width - 2 * Theme.gap);
             height: player.y - 12px - Theme.gap;
-
-            closed => {
-                root.has-list = false;
-                keys.focus();
-            }
 
             left-search => {
                 keys.focus();
@@ -378,7 +389,8 @@ export component MainWindow inherits Window {
         }
 
         Message {
-            property <length> from: people.is-shown || list-button.is-shown ? (root.is-narrow ? 0px : people.x + people.width) : 0px;
+            property <length> beside: people.is-shown ? people.x + people.width : list-button.is-shown ? list-button.x + list-button.width : 0px;
+            property <length> from: root.is-narrow ? 0px : self.beside;
             property <length> to: root.is-narrow || !root.has-cards ? root.width : toolbar.x;
 
             // Without a recording, the same text is in the middle.

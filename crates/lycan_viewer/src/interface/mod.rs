@@ -85,6 +85,7 @@ impl Interface {
         window.set_maximized(memory.is_maximized);
         let show = self.window.global::<Show>();
         show.set_has_single_keys(memory.has_single_keys);
+        self.window.set_keeps_list(memory.has_list);
         let mut stage = self.desk.stage.borrow_mut();
         memory.restore(&mut stage.world().resource_mut::<Settings>());
     }
@@ -99,6 +100,7 @@ impl Interface {
             height: size.height,
             is_maximized: window.is_maximized(),
             has_single_keys: self.window.global::<Show>().get_has_single_keys(),
+            has_list: self.window.get_keeps_list(),
         };
         Memory::new(frame, stage.world().resource::<Settings>())
     }

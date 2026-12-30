@@ -9,9 +9,6 @@ import { SearchField } from "../components/search_field.slint";
 
 // Tells what is open, and opens something else.
 component Title {
-    in property <bool> has-close;
-    callback closed();
-
     height: 48px;
 
     HorizontalLayout {
@@ -65,12 +62,12 @@ component Title {
             }
         }
 
-        if root.has-close : IconButton {
-            icon: Icons.close;
-            tooltip: "Close the list";
+        IconButton {
+            icon: Icons.back;
+            tooltip: Do.tip("Hide the list", Action.list, 0);
 
             clicked => {
-                root.closed();
+                Do.act(Action.list, 0);
             }
         }
     }
@@ -78,12 +75,9 @@ component Title {
 
 // Lists everyone, and tells who came and left.
 export component People inherits Card {
-    // Is set where the list covers most of the view.
-    in property <bool> has-close;
     out property <int> visible-rows: max(floor(people.visible_height / Theme.row-height), 1);
     out property <bool> is-searching <=> search.has-focus;
 
-    callback closed();
     callback left-search();
 
     property <int> tab;
@@ -123,13 +117,7 @@ export component People inherits Card {
         padding: 8px;
         padding-bottom: 0;
 
-        Title {
-            has-close: root.has-close;
-
-            closed => {
-                root.closed();
-            }
-        }
+        Title { }
 
         VerticalLayout {
             padding-top: 4px;

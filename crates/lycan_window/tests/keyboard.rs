@@ -87,6 +87,7 @@ impl Typist {
         self.main.set_has_cards(true);
         self.main.set_has_appearance(false);
         self.main.set_has_list(false);
+        self.main.set_keeps_list(true);
         self.main.invoke_clear_search();
         self.main.invoke_focus_view();
         self.wait(SLIDE);
@@ -131,6 +132,7 @@ fn answer(main: &MainWindow, action: Action) {
             main.invoke_focus_view();
             show.set_has_person(false);
         }
+        Action::List => main.invoke_toggle_list(),
         _ => {}
     }
 }
@@ -185,6 +187,32 @@ fn keys_arrive_after_every_control_with_the_appearance() {
     keys_arrive_after_every_control(1600, &[Action::Look, Action::Grow], |typist| {
         typist.main.set_has_appearance(true);
     });
+}
+
+#[test]
+fn keys_arrive_after_every_control_without_the_list() {
+    keys_arrive_after_every_control(1600, &[Action::List], |typist| {
+        typist.main.set_keeps_list(false);
+    });
+}
+
+#[test]
+fn the_list_leaves_its_room_to_the_view_until_it_comes_back() {
+    let typist = Typist::new(1600);
+    let main = &typist.main;
+    let room = main.get_room().left;
+    assert!(room > 300.0);
+    main.invoke_toggle_list();
+    typist.wait(SLIDE);
+    assert_eq!(main.get_room().left, 0.0);
+    // A search needs it, and so does whoever hid all cards.
+    main.invoke_start_search();
+    typist.wait(SLIDE);
+    assert_eq!(main.get_room().left, room);
+    main.set_has_cards(false);
+    main.invoke_toggle_list();
+    typist.wait(SLIDE);
+    assert_eq!(main.get_room().left, room);
 }
 
 #[test]
