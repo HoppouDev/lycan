@@ -9,6 +9,7 @@ pub(crate) mod haze;
 mod heights;
 pub(crate) mod land;
 pub(crate) mod light;
+pub(crate) mod line;
 pub(crate) mod materials;
 pub(crate) mod probes;
 pub(crate) mod ready;
@@ -108,7 +109,7 @@ impl Plugin for MapPlugin {
         .add_systems(Startup, (light::create, probes::prepare, haze::prepare))
         .add_systems(
             Update,
-            (land::place, characters::dress, things::show)
+            (land::place, characters::dress, things::show, line::draw)
                 .chain()
                 .in_set(MapSystems::Place),
         )

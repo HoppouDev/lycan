@@ -2,6 +2,7 @@
 
 pub(crate) mod act;
 pub(crate) mod gear;
+mod line;
 pub(crate) mod swing;
 pub(crate) mod trails;
 pub(crate) mod watch;

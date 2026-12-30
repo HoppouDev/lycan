@@ -88,6 +88,26 @@ fn a_bobber_is_on_the_rod_or_where_it_was_cast() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_line_hangs_from_the_rod_to_the_bobber() {
+    let place = vec3(-3.0, 0.0, 2.0) / METERS;
+    let pictures = [false, true].map(|is_out| {
+        let mut stage = open(vec![Gear::Bobber(place), Gear::IsOut(is_out)], true);
+        put_camera(stage.world(), Transform::from_xyz(0.0, 2.0, 6.0));
+        take_last_picture(&mut stage)
+    });
+    let [without, with] = &pictures;
+    let size = with.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let changed = pixels.filter(|pixel| color_at(without, *pixel) != color_at(with, *pixel));
+    let count = changed.count();
+    assert!(
+        (100..10_000).contains(&count),
+        "{count} pixels show the line"
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_rod_is_in_the_hand_or_on_the_back() {
     let places = [vec3(1.5, 3.0, 0.0), vec3(-1.5, 3.0, 0.0)];
     let is_green = |color: Srgba| color.green > color.red + 0.3;

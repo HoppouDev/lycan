@@ -112,7 +112,7 @@ pub enum Kind<T = usize> {
     Water(Box<Water<T>>),
 }
 
-impl Default for Material<String> {
+impl<T> Default for Material<T> {
     fn default() -> Self {
         Material {
             color: MISSING,

@@ -134,6 +134,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
 | `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |
 | `map/things.rs` | Shows what characters hold |
+| `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/sprites/` | Shows clouds and rain |

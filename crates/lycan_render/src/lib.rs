@@ -36,6 +36,7 @@ pub use self::map::camera::{Backdrop, MapView, add_camera};
 pub use self::map::characters::{Cast, Character, Costumes, Falls, Links, Moves, Rig, Swings};
 pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
+pub use self::map::line::Line;
 pub use self::map::ready::Ready;
 pub use self::map::things::Thing;
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};

@@ -1,19 +1,20 @@
-//! Puts rods and bobbers where people have them.
+//! Puts rods, bobbers and lines where people have them.
 
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 use std::time::Duration;
 
+use bevy::ecs::system::SystemParam;
 use bevy::math::Affine3A;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_map::{Grip, Placed};
 use lycan_recording::METERS;
-use lycan_render::{Cast, Rig, Thing};
+use lycan_render::{Cast, Line, Rig, Thing};
 
-use super::Figure;
 use super::act::Act;
 use super::swing::Bones;
+use super::{Figure, line};
 use crate::playback::Playback;
 use crate::recording::{Kit, Opened};
 
@@ -39,6 +40,13 @@ struct Held {
     place: Affine3A,
 }
 
+/// Has everything that people had in the last frame.
+#[derive(SystemParam)]
+pub(crate) struct Spawned<'w, 's> {
+    things: Query<'w, 's, (Entity, &'static ChildOf, &'static Role, &'static Thing)>,
+    lines: Query<'w, 's, (Entity, &'static ChildOf, &'static mut Line)>,
+}
+
 /// Puts the things of everyone where they are at the shown moment.
 pub(crate) fn hold(
     mut commands: Commands,
@@ -47,21 +55,28 @@ pub(crate) fn hold(
     cast: Res<Cast>,
     figures: Query<(Entity, &Figure, &Rig, &Act)>,
     mut bones: Bones,
-    things: Query<(Entity, &ChildOf, &Role, &Thing)>,
+    mut spawned: Spawned,
 ) {
     let (Some(opened), Some(grip)) = (opened, cast.grip()) else {
         return;
     };
     let now = opened.begin.since_epoch() + playback.moment;
     let motions = opened.motions();
-    let mut old: HashMap<_, _> = things
+    let mut old: HashMap<_, _> = spawned
+        .things
         .iter()
         .map(|(entity, on, role, thing)| ((on.parent(), *role), (entity, thing)))
+        .collect();
+    let mut strings: HashMap<_, _> = spawned
+        .lines
+        .iter_mut()
+        .map(|(entity, on, line)| (on.parent(), (entity, line)))
         .collect();
     for (owner, figure, rig, act) in &figures {
         if !act.is_new {
             // Nothing moved, so everything stays where it is.
             old.retain(|(on, _), _| *on != owner);
+            strings.remove(&owner);
             continue;
         }
         let Some(kit) = motions.gear.kit(figure.0) else {
@@ -71,7 +86,23 @@ pub(crate) fn hold(
             continue;
         };
         let hand = hand(kit, act, now, rig, &grip, &bones);
-        for held in held(kit, now, hand, hand * grip.bobber) {
+        let rest = hand * grip.bobber;
+        let tip = rest.translation.into();
+        if let Some(points) = line::points(kit, now, tip) {
+            let place = seen_from(&stand, Affine3A::from_translation(tip));
+            match strings.remove(&owner) {
+                Some((entity, mut line)) => {
+                    line.0 = points;
+                    if let Ok(mut old) = bones.places.get_mut(entity) {
+                        *old = place;
+                    }
+                }
+                None => {
+                    commands.spawn((Line(points), place, ChildOf(owner)));
+                }
+            }
+        }
+        for held in held(kit, now, hand, rest) {
             let place = seen_from(&stand, held.place);
             let name = &held.name;
             match old.remove(&(owner, held.role)) {
@@ -90,7 +121,9 @@ pub(crate) fn hold(
             }
         }
     }
-    for (entity, _) in old.into_values() {
+    let strings = strings.into_values().map(|(entity, _)| entity);
+    let old = old.into_values().map(|(entity, _)| entity);
+    for entity in old.chain(strings) {
         // Some went away together with their figure.
         commands.entity(entity).try_despawn();
     }
@@ -123,7 +156,7 @@ fn held(kit: &Kit, now: Duration, hand: Affine3A, rest: Affine3A) -> Vec<Held> {
 }
 
 /// Returns where a bobber is that is not at its place on the rod.
-fn away(kit: &Kit, now: Duration, rest: Vec3) -> Option<Vec3> {
+pub(super) fn away(kit: &Kit, now: Duration, rest: Vec3) -> Option<Vec3> {
     let (since, is_out) = kit.is_out.at(now)?;
     let place = match is_out {
         true => kit.bobber.between(now)?,
@@ -145,7 +178,7 @@ fn returning(from: Vec3, to: Vec3, share: f32) -> Vec3 {
 }
 
 /// Returns the height of a curve with these heights and slopes at both of its ends.
-fn curve(share: f32, [from, to]: [f32; 2], [start, end]: [f32; 2]) -> f32 {
+pub(super) fn curve(share: f32, [from, to]: [f32; 2], [start, end]: [f32; 2]) -> f32 {
     let (left, both) = (1.0 - share, share * (1.0 - share));
     let line = from * left * left * (1.0 + 2.0 * share) + to * share * share * (1.0 + 2.0 * left);
     line + both * (start * left - end * share)
