@@ -1,4 +1,4 @@
-//! Lets fish jump out of the water into the hands of people.
+//! Lets fish jump out of the water into the hands of people, who also show them to others.
 
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
@@ -7,6 +7,7 @@ use std::time::Duration;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_map::Hold;
+use lycan_recording::gear::Fish;
 use lycan_render::{Cast, Flops, Way};
 
 use super::act::Act;
@@ -15,6 +16,10 @@ use crate::recording::Kit;
 
 /// Is after how much time every fish is in the hand, even if its jump is not known.
 const LATE: Duration = Duration::from_secs(2);
+/// Is after how much time a fish is shown that a hand should have taken out by then.
+const PATIENCE: Duration = Duration::from_secs(1);
+/// Is the longest that it takes to put away a fish that was shown.
+const PUTTING_AWAY: Duration = Duration::from_secs(1);
 /// Is how long a fish takes to vanish.
 const VANISHING: Duration = Duration::from_millis(200);
 /// Is how high a fish jumps over the hand in inches, and how many times higher a large one does.
@@ -41,9 +46,7 @@ pub(super) fn caught(
     let known = cast.catch(&fish.kind)?;
     let mut size = known.size(fish.length);
     let age = fish.is_shiny.then(|| shines_for(act, now, since, size));
-    if let Some((ago, _)) = act.last_within(&["fish_destroy"], now, since) {
-        size *= 1.0 - ago.div_duration_f32(VANISHING);
-    }
+    size *= left(act, now, since);
     if size <= 0.0 {
         return None;
     }
@@ -58,18 +61,77 @@ pub(super) fn caught(
         None if since < LATE => return None,
         _ => palm * hold.at(size),
     };
-    Some(Held {
-        role: Role::Catch,
+    Some(held(
+        Role::Catch,
+        fish,
+        Way::Caught,
+        now - since,
+        age,
+        place,
+    ))
+}
+
+/// Returns the fish that somebody shows to others, which stays until their animation puts it away.
+pub(super) fn shown(
+    kit: &Kit,
+    act: &Act,
+    now: Duration,
+    cast: &Cast,
+    palm: Affine3A,
+) -> Option<Held> {
+    let (mut since, mut fish) = kit.shown.at(now)?;
+    let mut share = 1.0;
+    if fish.is_none() {
+        if since > PUTTING_AWAY {
+            return None;
+        }
+        share = left(act, now, since);
+        let end = now.checked_sub(since + Duration::from_nanos(1))?;
+        (since, fish) = kit.shown.at(end)?;
+        since = now - (end - since);
+    }
+    let fish = fish.as_ref()?;
+    let known = cast.catch(&fish.kind)?;
+    let size = known.size(fish.length);
+    let (hold, is_large) = known.shown(size);
+    let is_there =
+        is_large || since > PATIENCE || act.last_within(&["show_off_spawn"], now, since).is_some();
+    if !is_there || share <= 0.0 {
+        return None;
+    }
+    let way = if is_large { Way::Large } else { Way::Small };
+    let age = fish.is_shiny.then_some(REVEALING + since.as_secs_f32());
+    let place = palm * hold.at(size * share);
+    Some(held(Role::Shown, fish, way, now - since, age, place))
+}
+
+/// Returns how much is left of the size of a fish that an animation puts away.
+fn left(act: &Act, now: Duration, since: Duration) -> f32 {
+    let last = act.last_within(&["fish_destroy"], now, since);
+    last.map_or(1.0, |(ago, _)| 1.0 - ago.div_duration_f32(VANISHING))
+}
+
+/// Returns a fish that somebody has since this time, and that has been shining for `age` seconds.
+fn held(
+    role: Role,
+    fish: &Fish,
+    way: Way,
+    begin: Duration,
+    age: Option<f32>,
+    place: Affine3A,
+) -> Held {
+    Held {
+        role,
         name: Arc::clone(&fish.kind),
         flops: Flops {
-            way: Way::Caught,
-            // The time of the catch is as good as any number.
-            start: (now - since).subsec_micros() as u16,
+            way,
+            // The time is as good as any number.
+            start: begin.subsec_micros() as u16,
             shine: age.map_or(0, shine),
         },
         glitter: Glitter(age.filter(|age| *age > 0.0)),
         place,
-    })
+    }
 }
 
 /// Returns for how many seconds a caught fish of this size has been shining, which is below 0 before that.

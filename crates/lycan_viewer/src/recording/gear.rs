@@ -76,6 +76,8 @@ pub(crate) struct Kit {
     pub(crate) bobber: Since<Vec3>,
     /// Has what they pulled out of the water.
     pub(crate) catches: Since<Option<Fish>>,
+    /// Has what they show to others.
+    pub(crate) shown: Since<Option<Fish>>,
     /// Says whether they want to have their rod in the hand.
     pub(crate) held: Since<bool>,
 }
@@ -89,6 +91,7 @@ impl Gears {
             Gear::BobberSkin(kind) => kit.bobbers.add(time, kind),
             Gear::IsOut(is_out) => kit.is_out.add(time, is_out),
             Gear::Catch(fish) => kit.catches.add(time, fish),
+            Gear::Shown(fish) => kit.shown.add(time, fish),
             Gear::Bobber(place) => kit.bobber.add(time, place),
         }
     }

@@ -19,6 +19,8 @@ pub enum Gear {
     Bobber(Vec3),
     /// Is what they pulled out of the water, as long as they have it.
     Catch(Option<Fish>),
+    /// Is what they show to others, as long as they do.
+    Shown(Option<Fish>),
 }
 
 /// Is a fish that somebody has.
@@ -57,6 +59,7 @@ impl Gear {
                 Some(Gear::Bobber(place.into()))
             }
             Channel::Catch => Some(Gear::Catch(fish()?)),
+            Channel::ShownFish => Some(Gear::Shown(fish()?)),
             _ => None,
         }
     }
@@ -94,6 +97,7 @@ mod tests {
             Some(Gear::Catch(Some(fish)))
         );
         assert_eq!(read(Channel::Catch, [0; 3]), Some(Gear::Catch(None)));
+        assert_eq!(read(Channel::ShownFish, [0; 3]), Some(Gear::Shown(None)));
         assert_eq!(read(Channel::Outfit, [1, 0, 0]), None);
     }
 }

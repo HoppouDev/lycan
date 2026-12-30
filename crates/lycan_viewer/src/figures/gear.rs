@@ -31,6 +31,7 @@ pub(crate) enum Role {
     Rod,
     Bobber,
     Catch,
+    Shown,
 }
 
 /// Is for how many seconds a shiny fish has been shining, if it is one.
@@ -114,7 +115,9 @@ pub(crate) fn hold(
         }
         let palm = affine(bones.on_map(rig.bones[grip.fish]));
         let caught = fish::caught(kit, act, now, &cast, palm);
-        for held in held(kit, now, hand, rest).into_iter().chain(caught) {
+        let shown = fish::shown(kit, act, now, &cast, palm);
+        let fish = caught.into_iter().chain(shown);
+        for held in held(kit, now, hand, rest).into_iter().chain(fish) {
             let place = seen_from(&stand, held.place);
             let name = &held.name;
             match old.remove(&(owner, held.role)) {

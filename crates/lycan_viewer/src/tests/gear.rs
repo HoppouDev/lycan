@@ -150,6 +150,27 @@ fn a_shiny_fish_sparkles() {
     assert!(counts.iter().any(|count| *count > 20), "{counts:?} pixels");
 }
 
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_shown_fish_is_there_until_it_is_put_away() {
+    let mut stage = open(vec![Gear::Shown(Some(caught(20.0, false)))], true);
+    let opened = stage.world().resource::<Opened>();
+    let end = UnixTime::from_millis(opened.begin.as_millis() + 5000);
+    let mut motions = opened.motions();
+    motions.gear.add(PlayerId::YOU, end, Gear::Shown(None));
+    drop(motions);
+    put_camera(stage.world(), Transform::from_xyz(0.0, 2.0, 12.0));
+    let is_there = [4.0, 5.5, 7.0].map(|moment| {
+        show(&mut stage, Duration::from_secs_f32(moment));
+        let yellow = count(&take_last_picture(&mut stage), |color| {
+            color.red.min(color.green) > color.blue + 0.3
+        });
+        yellow > 20
+    });
+    // Nothing tells that an animation has put it away, so it waits for that.
+    assert_eq!(is_there, [true, true, false]);
+}
+
 /// Counts the pixels of a picture whose color is like this.
 fn count(picture: &Image, is_wanted: impl Fn(Srgba) -> bool) -> usize {
     let size = picture.size();
