@@ -3,6 +3,7 @@
 mod captures;
 mod diary;
 mod events;
+mod gear;
 pub(crate) mod live;
 pub(crate) mod motions;
 mod offers;
@@ -11,6 +12,7 @@ mod outfits;
 mod sums;
 
 pub(crate) use self::diary::Behavior;
+pub(crate) use self::gear::Kit;
 pub(crate) use self::live::{Guest, Live, Place};
 pub(crate) use self::motions::Motions;
 pub(crate) use self::offers::{Offer, offers, throw_away};

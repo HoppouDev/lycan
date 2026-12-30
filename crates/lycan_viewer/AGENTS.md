@@ -56,6 +56,8 @@ After a jump in time it starts 8 seconds earlier, so the same moment always look
 `swing.rs` then lets ears, hair and skirts swing, which only depends on the last frames.
 People of whom only places are known move as `playback/guess.rs` guesses.
 The recorded value for sitting is also on while someone slides, so `Act` first finds out who really sits.
+`Act` keeps the events of the animations of the last seconds, such as the one at which a hand takes a rod.
+`gear.rs` puts things where they are by those events and by what `recording/gear.rs` knows, so it needs nothing from the last frame.
 Recordings say which face someone makes, so there are no rules for that either.
 They are capsules while there is no wardrobe, such as in other games.
 `Rest::is_live` lets the map go on for as long as there is one.
@@ -84,11 +86,11 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `viewer.rs` | Lists the Bevy systems in their order |
 | `opening.rs` | Opens recordings, and shows what the workshop made of them |
 | `voxels.rs` | Orders voxels, and says how the view shows them |
-| `recording/` | Has the opened recording, with sums, outfits, what animations follow and a diary of who was there when |
+| `recording/` | Has the opened recording, with sums, outfits, fishing gear, what animations follow and a diary of who was there when |
 | `workshop/` | Reads recordings, follows the running game, and builds voxels in the background |
 | `playback/` | Moves through a recording, and tells where everyone is and was, or guesses how they move |
 | `people/` | Knows who is there, who is chosen, and what everyone does |
-| `figures/` | Shows people as moving characters or capsules, and their trails |
+| `figures/` | Shows people as moving characters or capsules, with what they hold, and their trails |
 | `view.rs`, `wake.rs` | Have what the camera and all that it shows share, and let threads wake up the program |
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |

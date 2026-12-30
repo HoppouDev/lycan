@@ -11,6 +11,7 @@ pub mod change;
 mod error;
 pub mod folder;
 pub mod format;
+pub mod gear;
 mod id;
 pub mod motion;
 mod place;

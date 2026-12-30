@@ -1,0 +1,198 @@
+//! Reads what characters hold, such as fishing rods.
+
+use glam::Affine3A;
+use rayon::prelude::*;
+
+use super::keep;
+use super::prefab::Prefab;
+use crate::error::Error;
+use crate::folders::Folders;
+use crate::json::path;
+use crate::mesh::Mesh;
+use crate::model::bones::{self, Bone};
+use crate::model::{self, Part};
+use crate::names::Names;
+
+/// Is the folder with everything that players can buy for fishing.
+const UPGRADES: &str = "data/upgrades";
+/// Is the prefab that shows all rods, each with a model of its own.
+const ROD: &str = "prefabs/items/fishingrod.prefab";
+/// Is the component of something to hold that says where it is while nobody does.
+const HELD: &str = "Sandbox.Gameplay.Equipment.EquippableInstance";
+/// Is the bone of bodies and rods at which hands hold them.
+const HAND: &str = "hand_R";
+/// Is the place on the body for everything that is not in a hand.
+const BACK: &str = "holster_back";
+
+/// Is something that a character can have in their hands, and that no bones move.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    /// Is its name in recordings, such as `upgrades.rod_1`.
+    pub name: String,
+    /// Are its meshes, each of which has a material of its own.
+    ///
+    /// A rod is seen from the hand that holds it.
+    pub parts: Vec<Mesh>,
+    /// Are the numbers of the materials of its parts.
+    pub(super) materials: Vec<usize>,
+}
+
+impl Thing {
+    /// Creates something to hold without files.
+    #[must_use]
+    pub fn new(name: &str, parts: Vec<Mesh>) -> Self {
+        Thing {
+            name: name.to_owned(),
+            parts,
+            materials: Vec::new(),
+        }
+    }
+}
+
+/// Says where rods are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grip {
+    /// Is the number of the bone of the body that holds them.
+    pub hand: usize,
+    /// Is the number of the attachment on the back, where they are otherwise.
+    pub back: usize,
+    /// Is where the hand would be that holds a rod on the back, seen from there.
+    pub stowed: Affine3A,
+}
+
+/// Is a thing whose materials only have names.
+pub(super) struct Item {
+    name: String,
+    parts: Vec<Part>,
+}
+
+impl Item {
+    /// Gives numbers to the materials.
+    pub(super) fn thing(
+        self,
+        folders: &Folders,
+        names: &mut Names,
+        problems: &mut Vec<String>,
+    ) -> Thing {
+        let mut thing = Thing::new(&self.name, Vec::new());
+        for mut part in self.parts {
+            if let Some((material, paint)) = names.material(folders, &part.material, problems) {
+                paint.dress(&mut part.mesh);
+                thing.materials.push(*material);
+                thing.parts.push(part.mesh);
+            }
+        }
+        thing
+    }
+}
+
+/// Reads everything that characters can hold.
+pub(super) fn read_all(folders: &Folders, problems: &mut Vec<String>) -> Vec<Item> {
+    let names = folders.all(UPGRADES, "upg");
+    let items = names
+        .par_iter()
+        .map(|name| (name.as_str(), upgrade(folders, name)));
+    keep(problems, items.collect())
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Reads something to buy, if it can be seen.
+fn upgrade(folders: &Folders, name: &str) -> Result<Option<Item>, Error> {
+    let upgrade = folders.open(name, "upgrade")?.json()?;
+    let model = path(&upgrade["DisplayModelVmdl"]).unwrap_or_default();
+    let parts = match upgrade["category"].as_str() {
+        Some("ROD") => rod(folders, model)?,
+        _ => return Ok(None),
+    };
+    let name = upgrade["nameId"].as_str().ok_or(Error::Missing("name"))?;
+    Ok(Some(Item {
+        name: name.to_owned(),
+        parts,
+    }))
+}
+
+/// Reads the model of a rod, seen from the hand that holds it.
+fn rod(folders: &Folders, name: &str) -> Result<Vec<Part>, Error> {
+    let file = folders.open(name, "model")?;
+    let hand = hand(&bones::skeleton(&file)?)?;
+    let from_hand = hand.inverse();
+    let mut parts = model::read(&file)?;
+    for part in &mut parts {
+        part.mesh = part.mesh.turned(from_hand);
+    }
+    Ok(parts)
+}
+
+/// Returns where the hand is on something to hold.
+fn hand(bones: &[Bone]) -> Result<Affine3A, Error> {
+    let hand = bones.iter().position(|bone| bone.name == HAND);
+    hand.map(|hand| place(bones, hand))
+        .ok_or(Error::Missing(HAND))
+}
+
+/// Returns where a bone is, seen from the whole model.
+fn place(bones: &[Bone], bone: usize) -> Affine3A {
+    let mut at = Affine3A::IDENTITY;
+    let mut next = Some(bone);
+    // Each bone hangs on an earlier one, so this ends.
+    while let Some(bone) = next.map(|bone| &bones[bone]) {
+        at = Affine3A::from_rotation_translation(bone.turn, bone.place) * at;
+        next = bone.parent;
+    }
+    at
+}
+
+impl Grip {
+    /// Reads where a body with these bones and places has its rod.
+    pub(super) fn read(
+        folders: &Folders,
+        body: &[Bone],
+        attachments: &[Bone],
+    ) -> Result<Self, Error> {
+        let file = folders.open(ROD, "prefab")?.json()?;
+        let rod = Prefab::new(&file["RootObject"]);
+        let origin = rod.object(&rod.first(HELD)?["HolsterOrigin"]);
+        let origin = origin.ok_or(Error::Missing("place on the back"))?;
+        let shown = rod.first(super::SHOWN)?;
+        let model = folders.open(path(&shown["Model"]).unwrap_or_default(), "model")?;
+        let find = |bones: &[Bone], name| {
+            let found = bones.iter().position(|bone| bone.name == name);
+            found.ok_or(Error::Missing(name))
+        };
+        Ok(Grip {
+            hand: find(body, HAND)?,
+            back: find(attachments, BACK)?,
+            stowed: origin.place.inverse() * hand(&bones::skeleton(&model)?)?,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::{Quat, Vec3};
+
+    use super::*;
+
+    #[test]
+    fn a_bone_is_where_all_above_it_lead() {
+        let bone = |name: &str, parent, place, turn| Bone {
+            name: name.to_owned(),
+            parent,
+            place,
+            turn,
+        };
+        let quarter = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        let bones = [
+            bone("root", None, Vec3::X, quarter),
+            bone(HAND, Some(0), Vec3::X * 2.0, Quat::IDENTITY),
+        ];
+        let at = hand(&bones).unwrap();
+        assert!(
+            at.translation
+                .abs_diff_eq(Vec3::new(1.0, 2.0, 0.0).into(), 1e-6)
+        );
+        assert!(hand(&bones[..1]).is_err());
+    }
+}

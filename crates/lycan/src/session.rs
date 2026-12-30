@@ -3,6 +3,7 @@
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use lycan_recording::gear::Gear;
 use lycan_recording::motion::Motion;
 use mat::{Memory, Process};
 
@@ -165,6 +166,14 @@ impl Session {
     pub fn motions(&mut self, samples: &[Sample]) -> Vec<(usize, Motion)> {
         let (watch, look) = self.look(samples);
         watch.motions(&look)
+    }
+
+    /// Reads what the players that were read last have for fishing, each with their place in the samples.
+    ///
+    /// Whatever rarely changes is only in some of the results.
+    pub fn gear(&mut self, samples: &[Sample]) -> Vec<(usize, Gear)> {
+        let (watch, look) = self.look(samples);
+        watch.gear(&look)
     }
 
     /// Waits for some time, and without hooks notices the signals to animations meanwhile.

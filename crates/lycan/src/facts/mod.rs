@@ -16,6 +16,7 @@ mod things;
 mod world;
 
 use lycan_recording::change::Channel;
+use lycan_recording::gear::Gear;
 use lycan_recording::motion::Motion;
 use mat::{Addr, Memory, Process, Ptr64};
 
@@ -261,6 +262,23 @@ impl Facts {
         });
     }
 
+    /// Returns those that are about fishing, as recordings would have them.
+    fn gear(self) -> Vec<(usize, Gear)> {
+        let gear = self.list.into_iter().filter_map(|fact| {
+            let mut texts = Vec::new();
+            let value = fact.value.map(|word| match word {
+                Word::Number(number) => number,
+                Word::Text(text) => {
+                    texts.push(text.into());
+                    texts.len() as u32 - 1
+                }
+                Word::Player(player) => player as u32,
+            });
+            Some((fact.player?, Gear::read(fact.channel, value, &texts)?))
+        });
+        gear.collect()
+    }
+
     /// Tells that a group broke.
     fn leave_out(&mut self, group: &str, e: &Error) {
         self.broken.push(format!("leaving out {group}: {e}"));
@@ -302,6 +320,8 @@ fn percent(part: f32) -> i32 {
 pub(crate) struct Watch {
     /// Counts the looks.
     looks: u32,
+    /// Counts those at what people have for fishing.
+    gear_looks: u32,
     failures: [Failures; GROUPS.len()],
     calls: Calls,
     talk: Talk,
@@ -350,6 +370,17 @@ impl Watch {
             let _ = self.motions.read(look, &mut facts, self.hooked.source());
         }
         facts.motions
+    }
+
+    /// Reads only what people have for fishing, and leaves out what can't be read right now.
+    pub(crate) fn gear(&mut self, look: &Look) -> Vec<(usize, Gear)> {
+        let mut facts = Facts::default();
+        if look.is_mouse() && self.gear_looks.is_multiple_of(SECOND) {
+            // Whatever is missing now most likely comes with the next look.
+            let _ = fishing::gear(look, &mut facts);
+        }
+        self.gear_looks = self.gear_looks.wrapping_add(1);
+        facts.gear()
     }
 
     /// Forgets calls and signals, because those from a time without players have no capture.

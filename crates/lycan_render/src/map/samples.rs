@@ -3,8 +3,8 @@
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_map::{
-    Air, Animations, Bind, Body, Bone, Clouds, Collider, Corners, Drive, Joint, Light, Limb, Piece,
-    Placement, Ragdoll, Rain, Skinned, Solid, Swing, Wardrobe, Weather,
+    Air, Animations, Bind, Body, Bone, Clouds, Collider, Corners, Drive, Grip, Joint, Light, Limb,
+    Piece, Placement, Ragdoll, Rain, Skinned, Solid, Swing, Thing, Wardrobe, Weather,
 };
 use lycan_recording::METERS;
 
@@ -446,8 +446,8 @@ fn bone(name: &str, parent: Option<usize>, place: Vec3) -> Bone {
     }
 }
 
-/// Returns a cube that follows a bone, whose middle is at that bone but elsewhere in the mesh.
-fn cube(bone: usize, middle: Vec3) -> Skinned {
+/// Returns the corners and triangles of a cube of half a meter with this middle.
+fn block(middle: Vec3) -> (Corners, Vec<u32>) {
     let middle = middle / METERS;
     let sides = [
         Vec3::X,
@@ -468,15 +468,22 @@ fn cube(bone: usize, middle: Vec3) -> Skinned {
             corners.positions.push(middle + corner * 0.25 / METERS);
             corners.normals.push(normal);
             corners.uvs.push(Vec2::ZERO);
-            corners.bones.push([0; 4]);
-            corners.weights.push([1.0, 0.0, 0.0, 0.0]);
         }
         indices.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
     }
+    (corners, indices)
+}
+
+/// Returns a cube that follows a bone, whose middle is at that bone but elsewhere in the mesh.
+fn cube(bone: usize, middle: Vec3) -> Skinned {
+    let (mut corners, indices) = block(middle);
+    let count = corners.positions.len();
+    corners.bones = vec![[0; 4]; count];
+    corners.weights = vec![[1.0, 0.0, 0.0, 0.0]; count];
     Skinned {
         binds: vec![Bind {
             bone,
-            from_mesh: Affine3A::from_translation(-middle),
+            from_mesh: Affine3A::from_translation(-middle / METERS),
         }],
         parts: vec![lycan_map::Mesh::new(corners, indices)],
     }
@@ -532,6 +539,7 @@ impl Costumes {
     ///
     /// It moves with [`Animations::sample`], which can turn its hand.
     /// The outfit `top=sleeve` has a blue sleeve between both, on a bone of its own.
+    /// Its `upgrades.rod_1` is green and 1 m above the hand that holds it, or 3 m to the west of that on the back.
     pub fn sample() -> Self {
         let body = vec![
             bone("root", None, Vec3::ZERO),
@@ -573,6 +581,17 @@ impl Costumes {
         let body = &wardrobe.pieces[0].bones;
         wardrobe.animations = Some(Animations::sample(body));
         wardrobe.attachments = vec![bone("hold", Some(2), Vec3::X)];
+        let (corners, indices) = block(Vec3::Z);
+        let rod = Thing::new(
+            "upgrades.rod_1",
+            vec![lycan_map::Mesh::new(corners, indices)],
+        );
+        wardrobe.add(rod, vec![colored([0.0, 1.0, 0.0])]);
+        wardrobe.grip = Some(Grip {
+            hand: 2,
+            back: 0,
+            stowed: Affine3A::from_translation(Vec3::X * -4.0 / METERS),
+        });
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),
             joints: vec![Joint {

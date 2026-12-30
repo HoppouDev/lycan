@@ -115,6 +115,8 @@ Bones stay in inches with z up, like all their values from the game, because an 
 Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
 A new outfit replaces the clothes with those bones, so the pose stays.
 A new `Character::face` only replaces the material of the face, so nothing blinks.
+Whatever they hold is a `Thing`, which is no part of an outfit, because a new outfit spawns all of its parts again.
+Whoever spawns one also moves it, and `Cast::grip` says where a rod belongs.
 
 `Moves` on the character, and `Falls`, `Links` and `Swings` on its bones have the physics values of the game.
 They depend on no physics engine, and only `Swings` is used so far, by whoever moves the bones.
@@ -131,6 +133,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 | `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
 | `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |
+| `map/things.rs` | Shows what characters hold |
 | `map/dew.rs` | Lets drops of dew grow and shrink |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/sprites/` | Shows clouds and rain |

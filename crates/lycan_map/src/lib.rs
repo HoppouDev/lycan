@@ -28,10 +28,10 @@ mod shape;
 mod texture;
 mod weather;
 
-pub use crate::animation::{Actor, Animations, Placed, Pose, Value};
+pub use crate::animation::{Actor, Animations, Event, Placed, Pose, Value};
 pub use crate::character::{
-    Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Swim, Swing, Trigger, Walk, Wardrobe,
-    Weight, Worn,
+    Grip, Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Swim, Swing, Thing, Trigger, Walk,
+    Wardrobe, Weight, Worn,
 };
 pub use crate::cut::Area;
 pub use crate::error::Error;

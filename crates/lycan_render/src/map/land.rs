@@ -160,6 +160,7 @@ pub(super) struct Stock<'w> {
 }
 
 /// Is what a shape is covered with.
+#[derive(Clone, Debug)]
 pub(super) enum Coat {
     Surface {
         material: MeshMaterial3d<Surface>,

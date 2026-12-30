@@ -7,9 +7,14 @@ use bevy::math::Vec2;
 use bevy::platform::collections::HashMap;
 use lycan::session::INTERVAL;
 use lycan_recording::change::Changes;
+use lycan_recording::gear::Gear;
 use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
 
+use super::gear::Gears;
+
+/// Is the value that says whether somebody wants to have their rod in the hand.
+const HELD: &str = "item_held";
 /// Is the signal that begins an action.
 const ACTION: &str = "action";
 /// Are on for as long as an action goes on.
@@ -19,6 +24,8 @@ const LASTING: [&str; 2] = ["action_loop", "action_loop_idle"];
 #[derive(Debug, Default)]
 pub(crate) struct Motions {
     tracks: HashMap<PlayerId, Track>,
+    /// Has what they have for fishing.
+    pub(crate) gear: Gears,
 }
 
 /// Has what the animations of someone followed, in the order of time.
@@ -43,8 +50,16 @@ impl Motions {
                 let found = changed
                     .iter()
                     .filter_map(|change| Motion::read(change, &texts));
-                if let Some(player) = changed[0].player() {
-                    motions.add(player, capture.time(), found.collect());
+                let Some(player) = changed[0].player() else {
+                    continue;
+                };
+                motions.add(player, capture.time(), found.collect());
+                for change in changed {
+                    let gear = change.channel();
+                    let gear = gear.and_then(|gear| Gear::read(gear, change.value(), &texts));
+                    if let Some(gear) = gear {
+                        motions.gear.add(player, capture.time(), gear);
+                    }
                 }
             }
         }
@@ -69,6 +84,10 @@ impl Motions {
             match motion {
                 Motion::Value { name, value } => {
                     if track.last.get(&name) != Some(&value) {
+                        if *name == *HELD {
+                            let is_held = value != Setting::Number(0.0);
+                            self.gear.hold(player, changed.max(last), is_held);
+                        }
                         track.last.insert(Arc::clone(&name), value.clone());
                         let motion = Motion::Value { name, value };
                         track.moves.push((changed.max(last), motion));

@@ -95,6 +95,7 @@ impl Plugin for ViewerPlugin {
                         figures::move_figures,
                         figures::act::act,
                         figures::swing::swing,
+                        figures::gear::hold,
                     )
                         .chain(),
                     figures::hide,

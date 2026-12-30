@@ -42,10 +42,16 @@ pub(crate) struct Rigged {
     pub(crate) meshes: Vec<(Vec<Bind>, Vec<Part>)>,
 }
 
+/// Reads only the bones of a model.
+pub(crate) fn skeleton(file: &Resource) -> Result<Vec<Bone>, Error> {
+    let data = kv3::read(file.block("DATA")?)?;
+    all(&data).ok_or(Error::Unknown("skeleton"))
+}
+
 /// Reads the most detailed form of a model with its bones.
 pub(crate) fn read(file: &Resource) -> Result<Rigged, Error> {
     let data = kv3::read(file.block("DATA")?)?;
-    let bones = skeleton(&data).ok_or(Error::Unknown("skeleton"))?;
+    let bones = all(&data).ok_or(Error::Unknown("skeleton"))?;
     let corners = |buffer: &super::Buffer| {
         let mut corners = buffer.vertices()?;
         buffer.add_bones(&mut corners)?;
@@ -70,7 +76,7 @@ pub(crate) fn read(file: &Resource) -> Result<Rigged, Error> {
 }
 
 /// Returns all bones of a model.
-fn skeleton(data: &Value) -> Option<Vec<Bone>> {
+fn all(data: &Value) -> Option<Vec<Bone>> {
     let skeleton = data.get("m_modelSkeleton")?;
     let names = [
         "m_boneName",
@@ -160,7 +166,7 @@ pub(crate) mod tests {
     ) -> Vec<u8> {
         let turn = Quat::from_rotation_z(FRAC_PI_2).to_array();
         let data = json!({ "m_modelSkeleton": {
-            "m_boneName": ["root", "arm"], "m_nParent": parents,
+            "m_boneName": ["root", names[0]], "m_nParent": parents,
             "m_bonePosParent": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
             "m_boneRotParent": [[0.0, 0.0, 0.0, 1.0], turn],
         } });
@@ -180,7 +186,7 @@ pub(crate) mod tests {
                 bone(names[1], [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
             ] },
             "m_attachments": [{ "key": "hold", "value": {
-                "m_name": "hold", "m_influenceNames": ["arm", "", ""],
+                "m_name": "hold", "m_influenceNames": [names[0], "", ""],
                 "m_vInfluenceOffsets": [[0.0, 0.0, 2.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
                 "m_vInfluenceRotations": [[0.0, 0.0, 0.0, 1.0]],
             } }],

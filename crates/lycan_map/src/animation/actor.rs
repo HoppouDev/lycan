@@ -10,7 +10,7 @@ use glam::{Vec2, Vec3};
 
 use super::graph::{Axis, Comparison, Exit, Fade, Layer, Mask, Measure, Node, State, Stay, Value};
 use super::pose::{Blended, Pose};
-use super::{Animations, clip::Clip};
+use super::{Animations, clip::Clip, clip::Event};
 
 /// Is the least share of an animation that counts, because less can't be seen.
 const LEAST: f32 = 1e-6;
@@ -88,6 +88,8 @@ struct Step<'a> {
     known: Vec<Option<Value>>,
     masks: Vec<Option<Mask>>,
     events: HashSet<&'a str>,
+    /// Is what happened in the animations that can be seen.
+    passed: Vec<Event>,
 }
 
 impl Actor {
@@ -117,8 +119,8 @@ impl Actor {
         }
     }
 
-    /// Goes on by some seconds.
-    pub fn step(&mut self, animations: &Animations, seconds: f32) {
+    /// Goes on by some seconds, and returns what happened meanwhile.
+    pub fn step(&mut self, animations: &Animations, seconds: f32) -> Vec<Event> {
         let mut before = Vec::with_capacity(self.signals.len());
         for (parameter, value) in self.signals.drain(..) {
             before.push((parameter, self.values[parameter].replace(value)));
@@ -134,6 +136,7 @@ impl Actor {
             known: vec![None; count],
             masks: vec![None; count],
             events: HashSet::new(),
+            passed: Vec::new(),
         };
         if is_new {
             step.begin(graph.root, 0.0);
@@ -141,10 +144,12 @@ impl Actor {
             step.masks.fill(None);
         }
         let shown = step.advance(graph.root, None);
+        let passed = step.passed;
         self.blended = shown.pose.unwrap_or_default();
         for (parameter, value) in before.into_iter().rev() {
             self.values[parameter] = value;
         }
+        passed
     }
 
     /// Returns where the bones of the body are.
@@ -417,7 +422,9 @@ impl<'a> Step<'a> {
     fn advance(&mut self, node: usize, share: Option<f32>) -> Shown {
         match self.node(node) {
             Node::Clip { clip, loops, .. } => {
+                let from = self.memories[node].clock.share;
                 let share = self.tick(node, *loops, share);
+                self.pass_events(*clip, from, share);
                 Shown::full(Blended::Clip { clip: *clip, share })
             }
             Node::Still { clip, share } => Shown::full(Blended::Clip {
@@ -519,6 +526,17 @@ impl<'a> Step<'a> {
         shown
     }
 
+    /// Notes what happens in an animation between two shares of its time.
+    fn pass_events(&mut self, clip: usize, from: f32, to: f32) {
+        let clip = self.animations.clip(clip);
+        for event in clip.into_iter().flat_map(|clip| clip.events(from, to)) {
+            // Slow and fast steps are mixed, but every foot only comes down once.
+            if !self.passed.contains(event) {
+                self.passed.push(event.clone());
+            }
+        }
+    }
+
     /// Moves the clock of something that plays, and returns its share.
     fn tick(&mut self, node: usize, loops: bool, share: Option<f32>) -> f32 {
         let clock = &mut self.memories[node].clock;
@@ -547,7 +565,11 @@ impl<'a> Step<'a> {
         let mut mixed: Option<Blended> = None;
         let mut total = 0.0;
         for (pose, weight) in parts {
+            let before = self.passed.len();
             let next = self.advance(*pose, Some(share)).pose;
+            if *weight <= LEAST {
+                self.passed.truncate(before);
+            }
             let Some(next) = next.filter(|_| *weight > LEAST) else {
                 continue;
             };
@@ -693,13 +715,14 @@ impl<'a> Step<'a> {
 
     /// Puts a layer on top of a pose, and moves it on even while it can't be seen.
     fn layer(&mut self, below: &mut Shown, layer: &Layer) {
+        let before = self.passed.len();
         let shown = self.advance(layer.pose, None);
         let weight = layer.weight.map_or(1.0, |weight| self.number(weight)) * shown.weight;
         let mask = layer.mask.and_then(|mask| self.mask(mask));
         let mask = both(shown.mask, mask);
-        if weight > 0.0
-            && let Some(above) = shown.pose
-        {
+        if weight <= 0.0 {
+            self.passed.truncate(before);
+        } else if let Some(above) = shown.pose {
             let pose = below.pose.take().unwrap_or_default();
             below.pose = Some(pose.under(above, weight, mask, layer.adds));
         }

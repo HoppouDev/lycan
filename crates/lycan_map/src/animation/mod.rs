@@ -11,6 +11,7 @@ use rayon::prelude::*;
 
 pub use self::actor::Actor;
 use self::clip::Clip;
+pub use self::clip::Event;
 pub use self::graph::Value;
 use self::graph::{Graph, Mask};
 pub use self::pose::{Placed, Pose};

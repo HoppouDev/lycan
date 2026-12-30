@@ -37,6 +37,7 @@ pub use self::map::characters::{Cast, Character, Costumes, Falls, Links, Moves, 
 pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
 pub use self::map::ready::Ready;
+pub use self::map::things::Thing;
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};
 pub use self::rest::{HIGH, Halved, Rest, STILL, shake};
 pub use self::voxels::textures::Textures;

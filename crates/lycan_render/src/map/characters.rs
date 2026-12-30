@@ -12,13 +12,16 @@ use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
-use lycan_map::{Animations, Bone, Joint, Kind, Physique, Piece, Placed, Swing, Wardrobe, Weight};
+use lycan_map::{
+    Animations, Bone, Grip, Joint, Kind, Physique, Piece, Placed, Swing, Wardrobe, Weight,
+};
 use lycan_recording::METERS;
 
 use super::MAP_LAYER;
 use super::land::{Coat, FRESH, Stock};
 use super::ready::{image, mesh};
 use super::shadows::Casters;
+use super::things::{self, Things};
 
 /// Is someone who looks as in the game, and stands on the place of this entity.
 ///
@@ -82,8 +85,8 @@ pub struct Swings {
     pub weight: Option<Weight>,
 }
 
-/// Marks bones that move meshes.
-#[derive(Component, Debug)]
+/// Marks bones that move meshes, and things that move.
+#[derive(Component, Debug, Default)]
 pub(super) struct Moving;
 
 /// Is a wardrobe in the form that Bevy needs, which takes too long for a system.
@@ -93,6 +96,8 @@ pub struct Costumes {
     images: Vec<Image>,
     /// Has the meshes of each piece.
     pieces: Vec<Vec<Skin<Vec<Mat4>, Mesh>>>,
+    /// Has the meshes of each thing to hold.
+    things: Vec<Vec<(Mesh, Aabb)>>,
 }
 
 /// Is a mesh that bones move, with where it sees them and its parts.
@@ -123,8 +128,13 @@ impl Costumes {
             });
             skins.collect()
         });
+        let pieces = pieces.collect();
+        let things = wardrobe.things.iter_mut();
+        let things =
+            things.map(|thing| mem::take(&mut thing.parts).into_iter().map(part).collect());
         Costumes {
-            pieces: pieces.collect(),
+            things: things.collect(),
+            pieces,
             images: images.into_iter().map(image).collect(),
             wardrobe,
         }
@@ -148,6 +158,8 @@ pub struct Cast {
     shared: Option<Shared>,
     /// Is for how many more frames something may be missing, because not everything arrives at once.
     fresh: u32,
+    /// Counts up with each new wardrobe.
+    version: u32,
 }
 
 /// Is a wardrobe that Bevy has.
@@ -156,6 +168,7 @@ struct Shared {
     wardrobe: Wardrobe,
     images: Vec<Handle<Image>>,
     pieces: Vec<Vec<Skin<Handle<SkinnedMeshInverseBindposes>, Handle<Mesh>>>>,
+    things: Things,
 }
 
 impl Cast {
@@ -167,6 +180,22 @@ impl Cast {
     /// Forgets the wardrobe, so that nobody has a body until there is another one.
     pub fn clear(&mut self) {
         (self.next, self.shared) = (None, None);
+        self.version += 1;
+    }
+
+    /// Returns a number that changes with the wardrobe.
+    pub(super) fn version(&self) -> u32 {
+        self.version
+    }
+
+    /// Returns everything that characters can hold.
+    pub(super) fn things(&self) -> Option<&Things> {
+        Some(&self.shared.as_ref()?.things)
+    }
+
+    /// Returns where characters have their rods.
+    pub fn grip(&self) -> Option<Grip> {
+        self.shared.as_ref()?.wardrobe.grip
     }
 
     /// Returns how the bones of all characters move, whose poses have the order of [`Rig::bones`].
@@ -188,6 +217,8 @@ impl Shared {
         binds: &mut Assets<SkinnedMeshInverseBindposes>,
     ) -> Self {
         let images = costumes.images.into_iter();
+        let images: Vec<_> = images.map(|image| stock.images.add(image)).collect();
+        let things = things::prepare(&costumes.wardrobe, costumes.things, stock, &images);
         let pieces = costumes.pieces.into_iter().map(|skins| {
             let skins = skins.into_iter().map(|skin| Skin {
                 binds: binds.add(skin.binds),
@@ -199,7 +230,8 @@ impl Shared {
         });
         Shared {
             pieces: pieces.collect(),
-            images: images.map(|image| stock.images.add(image)).collect(),
+            images,
+            things,
             wardrobe: costumes.wardrobe,
         }
     }
@@ -287,15 +319,11 @@ impl Shared {
                     if !(piece.casts_shadow && material.casts_shadow) {
                         part.insert(NotShadowCaster);
                     }
-                    match stock.coat(material, &self.images) {
-                        Coat::Surface { material, .. } => part.insert(material),
-                        Coat::Face(face) => {
-                            faces.push(part.id());
-                            part.insert(face)
-                        }
-                        Coat::Glass(glass) => part.insert(glass),
-                        Coat::Water(water) => part.insert(water),
-                    };
+                    let coat = stock.coat(material, &self.images);
+                    if matches!(coat, Coat::Face(_)) {
+                        faces.push(part.id());
+                    }
+                    cover(&mut part, coat);
                     worn.push(part.id());
                 }
             }
@@ -325,6 +353,16 @@ impl Shared {
             }
         }
     }
+}
+
+/// Gives a part of a character its material.
+pub(super) fn cover(part: &mut EntityCommands, coat: Coat) {
+    match coat {
+        Coat::Surface { material, .. } => part.insert(material),
+        Coat::Face(face) => part.insert(face),
+        Coat::Glass(glass) => part.insert(glass),
+        Coat::Water(water) => part.insert(water),
+    };
 }
 
 /// Returns what a bone or a place on one needs, which hangs on this entity.
@@ -384,6 +422,7 @@ pub(super) fn dress(
     let is_new = next.is_some();
     if let Some(costumes) = next {
         cast.shared = Some(Shared::new(*costumes, &mut stock, &mut binds));
+        cast.version += 1;
     }
     let shared = cast.shared.as_ref();
     let Some((shared, body)) =
@@ -453,6 +492,7 @@ mod tests {
     use crate::map::materials::{face::Face, glass::Glass, ground::Painted};
     use crate::map::materials::{surface::Surface, water::Water};
     use crate::map::sprites::{clouds::Cover, rain::Fall};
+    use crate::map::things::Thing;
 
     /// Returns a program without a window that only dresses characters.
     fn program() -> App {
@@ -512,6 +552,31 @@ mod tests {
         // Clothes hang on the bones of the body.
         assert_eq!(world.get::<ChildOf>(cuff).unwrap().0, arm);
         assert!(world.get::<Swings>(cuff).is_some());
+    }
+
+    #[test]
+    fn things_have_parts_while_there_is_a_wardrobe() {
+        let mut app = program();
+        app.add_systems(Update, things::show.after(dress));
+        let known = Thing("upgrades.rod_1".into());
+        let thing = app.world_mut().spawn(known.clone()).id();
+        let count = |app: &App| {
+            let parts = app.world().get::<Children>(thing);
+            parts.map_or(0, |parts| parts.len())
+        };
+        app.update();
+        assert_eq!(count(&app), 0);
+        for name in [known, Thing("unknown".into())] {
+            let is_known = usize::from(&*name.0 != "unknown");
+            app.world_mut().entity_mut(thing).insert(name);
+            let mut cast = app.world_mut().resource_mut::<Cast>();
+            cast.show(Box::new(Costumes::sample()));
+            app.update();
+            assert_eq!(count(&app), is_known);
+            app.world_mut().resource_mut::<Cast>().clear();
+            app.update();
+            assert_eq!(count(&app), 0);
+        }
     }
 
     #[test]

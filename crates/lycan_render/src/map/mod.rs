@@ -16,6 +16,7 @@ pub(crate) mod ready;
 mod samples;
 pub(crate) mod shadows;
 pub(crate) mod sprites;
+pub(crate) mod things;
 
 use bevy::camera::CameraUpdateSystems;
 use bevy::camera::visibility::VisibilitySystems;
@@ -107,7 +108,7 @@ impl Plugin for MapPlugin {
         .add_systems(Startup, (light::create, probes::prepare, haze::prepare))
         .add_systems(
             Update,
-            (land::place, characters::dress)
+            (land::place, characters::dress, things::show)
                 .chain()
                 .in_set(MapSystems::Place),
         )

@@ -13,14 +13,14 @@ use super::act::Act;
 /// Has all bones and what they hang on.
 #[derive(SystemParam)]
 pub(crate) struct Bones<'w, 's> {
-    places: Query<'w, 's, &'static mut Transform>,
+    pub(super) places: Query<'w, 's, &'static mut Transform>,
     parents: Query<'w, 's, &'static ChildOf>,
     acts: Query<'w, 's, (Entity, &'static Act)>,
 }
 
 impl Bones<'_, '_> {
     /// Returns where something is on the map in inches with z up, as the game counts.
-    fn on_map(&self, entity: Entity) -> Placed {
+    pub(super) fn on_map(&self, entity: Entity) -> Placed {
         let mut whole = Transform::IDENTITY;
         for entity in std::iter::once(entity).chain(self.parents.iter_ancestors(entity)) {
             if let Ok(place) = self.places.get(entity) {

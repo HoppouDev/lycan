@@ -1,6 +1,7 @@
 //! Reads the poses of an animation.
 
 use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
+use std::sync::Arc;
 
 use glam::{Quat, Vec3};
 use heatel::kv3::Value;
@@ -19,12 +20,25 @@ const LARGEST_TURN: u16 = 0x7fff;
 /// Is the largest part of a packed place.
 const LARGEST_PLACE: f32 = u16::MAX as f32;
 
+/// Is something that the game does at a moment of an animation, such as a step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// Is what the game calls it, such as `hold_item`.
+    pub name: Arc<str>,
+    /// Says more about it, such as which foot this is, or is empty.
+    pub text: Arc<str>,
+    /// Is a number that belongs to it, such as how many seconds something takes.
+    pub number: f32,
+}
+
 /// Is an animation, with a pose for each of its frames.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Clip {
     pub(super) seconds: f32,
     /// Are its poses at equal distances from start to end, and never none.
     frames: Vec<Pose>,
+    /// Are its events, with the share of the time at which each of them is.
+    events: Vec<(f32, Event)>,
 }
 
 /// Says how a bone moves in a file.
@@ -42,7 +56,11 @@ impl Clip {
     /// Creates an animation from its poses, of which there has to be one.
     #[cfg(feature = "samples")]
     pub(super) fn new(seconds: f32, frames: Vec<Pose>) -> Self {
-        Clip { seconds, frames }
+        Clip {
+            seconds,
+            frames,
+            events: Vec::new(),
+        }
     }
 
     /// Reads an animation, whose bones get the order of the body.
@@ -81,7 +99,23 @@ impl Clip {
         Ok(Clip {
             seconds: float(&data, "m_flDuration").unwrap_or(0.0).max(0.0),
             frames: frames.collect::<Option<_>>().ok_or(Error::Short)?,
+            events: list(&data, "m_events").iter().filter_map(event).collect(),
         })
+    }
+
+    /// Returns what happens after a share of the whole time and up to another one.
+    ///
+    /// The first step also has what happens right at the start, and an earlier share is in the next round.
+    pub(super) fn events(&self, from: f32, to: f32) -> impl Iterator<Item = &Event> {
+        let is_passed = move |at: f32| {
+            let is_after = at > from || from == 0.0 && at == 0.0;
+            match to < from {
+                true => is_after || at <= to,
+                false => is_after && at <= to,
+            }
+        };
+        let passed = self.events.iter().filter(move |(at, _)| is_passed(*at));
+        passed.map(|(_, event)| event)
     }
 
     /// Returns the pose at a share of the whole time.
@@ -96,6 +130,24 @@ impl Clip {
             .map(|(before, after)| before.toward(after, share))
             .collect()
     }
+}
+
+/// Reads an event with the share of the time at which it is, unless it says nothing.
+fn event(event: &Value) -> Option<(f32, Event)> {
+    let data = event.get("m_eventData");
+    let text = |name| data?.get(name)?.as_str().filter(|text| !text.is_empty());
+    // Those that belong to a game have their name inside.
+    let name = text("TypeName").or(event.get("m_name")?.as_str())?;
+    let event_text = text("StringData").or(text("Attachment"));
+    let number = data.and_then(|data| float(data, "Float"));
+    Some((
+        float(event, "m_startTime").unwrap_or(0.0),
+        Event {
+            name: name.into(),
+            text: event_text.unwrap_or_default().into(),
+            number: number.unwrap_or(0.0),
+        },
+    ))
 }
 
 impl Track {
@@ -208,6 +260,7 @@ pub(super) mod tests {
         Clip {
             seconds,
             frames: frames.into(),
+            events: Vec::new(),
         }
     }
 
@@ -240,6 +293,37 @@ pub(super) mod tests {
             // This bone is in no animation.
             assert_eq!(pose[1].place, Vec3::X);
         }
+    }
+
+    #[test]
+    fn events_happen_once_in_each_round() {
+        let data = json!([
+            { "m_name": "AE_FOOTSTEP", "m_eventData": { "Attachment": "foot_L" } },
+            { "m_name": "AE_GENERIC_EVENT", "m_startTime": 0.5, "m_eventData": {
+                "TypeName": "fish_launch", "StringData": "", "Float": 0.96,
+            } },
+            { "m_startTime": 0.7 },
+        ]);
+        let bytes = file(
+            &[("DATA", &write(&json!({ "m_events": data }), Packing::Plain))],
+            b"",
+        );
+        let data = kv3::read(Resource::new(bytes).unwrap().block("DATA").unwrap()).unwrap();
+        let mut clip = rising(1.0, [0.0, 1.0]);
+        clip.events = list(&data, "m_events").iter().filter_map(event).collect();
+        assert_eq!(clip.events.len(), 2, "one has no name");
+        let names = |from, to| -> Vec<_> {
+            let events = clip.events(from, to);
+            events
+                .map(|event| (&*event.name, &*event.text, event.number))
+                .collect()
+        };
+        let [step, launch] = [("AE_FOOTSTEP", "foot_L", 0.0), ("fish_launch", "", 0.96)];
+        assert_eq!(names(0.0, 0.4), [step]);
+        assert_eq!(names(0.4, 0.5), [launch]);
+        assert_eq!(names(0.5, 0.9), []);
+        assert_eq!(names(0.9, 0.1), [step]);
+        assert_eq!(names(1.0, 1.0), []);
     }
 
     #[test]

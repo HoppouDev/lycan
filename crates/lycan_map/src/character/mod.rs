@@ -1,5 +1,6 @@
 //! Reads characters, and everything that they can wear.
 
+mod gear;
 mod outfit;
 mod physique;
 mod prefab;
@@ -8,6 +9,7 @@ mod swing;
 use rayon::prelude::*;
 use serde_json::Value;
 
+pub use self::gear::{Grip, Thing};
 use self::outfit::{Dye, Element, pictures};
 pub use self::outfit::{Outfit, Worn};
 pub use self::physique::{Pace, Physique, Swim, Trigger, Walk};
@@ -65,6 +67,10 @@ pub struct Wardrobe {
     pub physique: Option<Physique>,
     /// Says how it moves its bones, unless that is broken.
     pub animations: Option<Animations>,
+    /// Is everything that they can have in their hands.
+    pub things: Vec<Thing>,
+    /// Says where they have their rods, unless that is broken.
+    pub grip: Option<Grip>,
     /// Are the textures of all materials.
     pub textures: Vec<Texture>,
     /// Says what is left out because it is broken or missing.
@@ -146,6 +152,8 @@ impl Wardrobe {
             ragdoll: Ragdoll::default(),
             physique: None,
             animations: None,
+            things: Vec::new(),
+            grip: None,
             textures: Vec::new(),
             problems: Vec::new(),
             materials,
@@ -153,6 +161,21 @@ impl Wardrobe {
             defaults: Vec::new(),
             dyes: Vec::new(),
         }
+    }
+
+    /// Adds something to hold without files, with a material for each of its parts.
+    pub fn add(&mut self, mut thing: Thing, own: Vec<Material>) {
+        thing.materials = (self.materials.len()..self.materials.len() + own.len()).collect();
+        self.materials.extend(own);
+        self.things.push(thing);
+    }
+
+    /// Returns the materials of the parts of something to hold.
+    pub fn coats<'a>(&'a self, thing: &'a Thing) -> impl Iterator<Item = &'a Material> {
+        thing
+            .materials
+            .iter()
+            .map(|number| &self.materials[*number])
     }
 
     /// Reads the characters on the map with this name, or returns nothing when it is not on this computer.
@@ -224,6 +247,12 @@ impl Wardrobe {
         let pieces: Vec<Piece> = items
             .map(|item| item.piece(folders, &mut names, &mut problems))
             .collect();
+        let things = gear::read_all(folders, &mut problems).into_iter();
+        let things = things
+            .map(|item| item.thing(folders, &mut names, &mut problems))
+            .collect();
+        let grip = Grip::read(folders, &pieces[0].bones, &attachments);
+        let grip = check(&mut problems, "rods", grip.map(Some));
         let mut number = |name: &String, content| Some(names.texture(name, content));
         let mut numbered = |elements: Vec<Element<String>>| -> Vec<Element> {
             let elements = elements.iter();
@@ -251,6 +280,8 @@ impl Wardrobe {
             ragdoll,
             physique,
             animations,
+            things,
+            grip,
             textures,
             problems,
             materials: materials.iter().map(|one| one.with(&mut find)).collect(),
@@ -442,6 +473,21 @@ mod tests {
                 let list = json!({ "Prefabs": [{ "prefab": format!("{name}.prefab") }] });
                 closet.text(&format!("{name}.pfl"), &list);
             }
+            let rod = model(
+                [-1, 0],
+                ["hand_R", "root"],
+                Packing::Packed,
+                &["hair.vmat"],
+                &[],
+            );
+            closet.write("rod.vmdl", &rod);
+            fs::create_dir_all(closet.0.join("data/upgrades")).unwrap();
+            for (name, category) in [("rod1", "ROD"), ("line1", "LINE")] {
+                let upgrade = json!({
+                    "category": category, "nameId": "upgrades.rod_1", "DisplayModelVmdl": "rod.vmdl",
+                });
+                closet.text(&format!("data/upgrades/{name}.upg"), &upgrade);
+            }
             let sheet = json!({
                 "SpriteSheet": { "compiled": "sheet.vtex" }, "SpriteSheetMask": "eye mask.vtex",
                 "TileCountX": 2, "TileCountY": 4,
@@ -535,8 +581,16 @@ mod tests {
     fn everyone_shares_the_same_pieces() {
         let wardrobe = Closet::new("shared").open();
         // This player has nothing else that moves it.
-        let problem = "physique: there is no Sandbox.PlayerController";
-        assert_eq!(wardrobe.problems, [problem]);
+        let problems = [
+            "physique: there is no Sandbox.PlayerController",
+            "rods: there is no prefab",
+        ];
+        assert_eq!(wardrobe.problems, problems);
+        let [rod] = &wardrobe.things[..] else {
+            panic!("{:?} is not one rod", wardrobe.things);
+        };
+        assert_eq!(rod.name, "upgrades.rod_1");
+        assert_eq!((rod.parts.len(), wardrobe.coats(rod).count()), (1, 1));
         let pieces = wardrobe.pieces.iter();
         let pieces =
             pieces.map(|piece| (piece.slot.as_str(), piece.name.as_str(), piece.casts_shadow));
@@ -682,6 +736,16 @@ mod tests {
         assert!(wardrobe.problems.is_empty(), "{:?}", wardrobe.problems);
         assert!(wardrobe.physique.is_some());
         assert!(wardrobe.animations.is_some());
+        assert!(wardrobe.grip.is_some());
+        let mut things = wardrobe.things.iter();
+        assert!(things.all(|thing| !thing.parts.is_empty()));
+        let names: Vec<_> = wardrobe.things.iter().map(|thing| &*thing.name).collect();
+        for kind in 1..=5 {
+            assert!(
+                names.contains(&&*format!("upgrades.rod_{kind}")),
+                "{names:?}"
+            );
+        }
         let ragdoll = &wardrobe.ragdoll;
         assert_eq!((ragdoll.limbs.len(), ragdoll.joints.len()), (14, 13));
         let items = wardrobe

@@ -1,10 +1,11 @@
 //! Lets characters move like in the game, by playing its animations up to the shown moment.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_map::{Actor, Animations, Pose, STEPS, Value};
+use lycan_map::{Actor, Animations, Event, Pose, STEPS, Value};
 use lycan_recording::motion::{FACE, Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
 use lycan_render::{Cast, Character, Land, Rig};
@@ -68,6 +69,8 @@ pub(crate) struct Act {
     pose: Pose,
     /// Is the name of the face that they make, and empty for their own.
     face: Arc<str>,
+    /// Is what happened in their animations in the last seconds, with the time since 1970.
+    passed: VecDeque<(Duration, Event)>,
     /// Says whether something happened since the last step.
     has_news: bool,
     /// Says whether the pose is another one than in the last frame.
@@ -106,6 +109,7 @@ impl Act {
             self.guess = (!is_known).then(Guess::default);
             self.face = Arc::default();
             self.seat = Seat::default();
+            self.passed.clear();
             for motion in script.motions.at(player, time(start)) {
                 self.apply(motion, script.animations);
             }
@@ -122,6 +126,22 @@ impl Act {
         self.is_new = true;
     }
 
+    /// Notes something that happened at a time since 1970, and forgets what is long over.
+    pub(super) fn note(&mut self, at: Duration, event: Event) {
+        let start = at.saturating_sub(BEFORE);
+        while self.passed.front().is_some_and(|(at, _)| *at < start) {
+            self.passed.pop_front();
+        }
+        self.passed.push_back((at, event));
+    }
+
+    /// Returns the last event with one of these names, and how long before a time since 1970 it was.
+    pub(super) fn last(&self, names: &[&str], now: Duration) -> Option<(Duration, &Event)> {
+        let mut events = self.passed.iter().rev();
+        let (at, event) = events.find(|(_, event)| names.contains(&&*event.name))?;
+        Some((now.checked_sub(*at)?, event))
+    }
+
     /// Goes on up to a time since 1970, while nothing new is known.
     fn play(&mut self, to: Duration, player: PlayerId, script: Script) {
         let mut at = self.at.unwrap_or(to);
@@ -134,8 +154,10 @@ impl Act {
             };
             let next = to.min(at + most);
             self.guess(next, player, script);
-            self.actor
-                .step(script.animations, (next - at).as_secs_f32());
+            let seconds = (next - at).as_secs_f32();
+            for event in self.actor.step(script.animations, seconds) {
+                self.note(next, event);
+            }
             at = next;
         }
         self.at = Some(at);

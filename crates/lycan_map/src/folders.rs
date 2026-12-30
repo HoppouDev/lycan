@@ -60,6 +60,32 @@ impl Folders {
         paths.into_iter().find(|path| path.is_file())
     }
 
+    /// Returns the names of all files with an ending in a folder and those below it, in their order.
+    pub(crate) fn all(&self, folder: &str, ending: &str) -> Vec<String> {
+        let ending = compiled(&format!(".{ending}"));
+        let mut found = Vec::new();
+        for root in &self.folders {
+            let mut open = vec![root.join(folder)];
+            while let Some(folder) = open.pop() {
+                for item in fs::read_dir(folder).into_iter().flatten().flatten() {
+                    // A link could lead around in a circle.
+                    if item.file_type().is_ok_and(|kind| kind.is_dir()) {
+                        open.push(item.path());
+                    }
+                    let path = item.path();
+                    let name = path.strip_prefix(root).ok().and_then(Path::to_str);
+                    let name = name.and_then(|name| name.strip_suffix(&ending));
+                    found.extend(
+                        name.map(|name| format!("{name}.{}", &ending[1..ending.len() - 2])),
+                    );
+                }
+            }
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
+
     /// Opens a file by its name, whose kind is in the error when it is missing.
     pub(crate) fn open(&self, name: &str, kind: &'static str) -> Result<Resource, Error> {
         Resource::open(&self.path(name).ok_or(Error::Missing(kind))?)

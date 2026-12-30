@@ -110,7 +110,7 @@ impl Film {
         // There are far more ids than people who could ever join.
         let _ = self.ids.capture(now, samples, &mut captures);
         // Nothing may show the capture before its motions are there.
-        self.add_motions(now, session.motions(samples), samples);
+        self.add_motions(now, session, samples);
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         recent.append(&captures);
         recent.forget_before(now.before(RECENT));
@@ -135,8 +135,9 @@ impl Film {
         ControlFlow::Continue(())
     }
 
-    /// Adds what the animations of the people in the samples follow.
-    fn add_motions(&mut self, now: UnixTime, found: Vec<(usize, Motion)>, samples: &[Sample]) {
+    /// Adds what the animations of the people in the samples follow, and what they have for fishing.
+    fn add_motions(&mut self, now: UnixTime, session: &mut Session, samples: &[Sample]) {
+        let (found, gear) = (session.motions(samples), session.gear(samples));
         let ids = self.ids.players(samples).unwrap_or_default();
         let mut own: Vec<Vec<Motion>> = vec![Vec::new(); ids.len()];
         for (player, motion) in found {
@@ -145,6 +146,11 @@ impl Film {
             }
         }
         let mut motions = self.motions.lock().unwrap_or_else(PoisonError::into_inner);
+        for (player, gear) in gear {
+            if let Some(player) = ids.get(player) {
+                motions.gear.add(*player, now, gear);
+            }
+        }
         for (player, own) in ids.into_iter().zip(own) {
             motions.add(player, now, own);
         }
