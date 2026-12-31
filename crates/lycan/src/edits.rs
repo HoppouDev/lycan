@@ -1,4 +1,4 @@
-//! Hands changes of objects to the hooks, which make them in the running game.
+//! Hands changes of objects and new ones to the hooks, which make them in the running game.
 //!
 //! This program never writes to the memory of the game.
 //! The hooks open a socket that only the user can reach, and look into it once per frame.
@@ -15,14 +15,20 @@ use std::{env, fs, process};
 const NUMBERS: usize = 10;
 /// Is how long a value is, which are its kind and its numbers.
 const VALUE: usize = 1 + NUMBERS * size_of::<f32>();
-/// Is how long an edit is, which are an id, the new value and the old one.
-const EDIT: usize = 16 + 2 * VALUE;
-/// Is how long the name of a scene can be, which comes before all edits.
+/// Is how long the name of a scene can be, which comes before all messages.
 const SCENE: usize = 64;
-/// Is how much is read in a frame, which is more than all objects of a map need.
+/// Starts a message with an edit.
+const EDIT: u8 = 0;
+/// Starts a message with a new object.
+const OBJECT: u8 = 1;
+/// Is how long a message can be, which is far more than any piece of a landscape needs.
+const LONGEST: usize = 1 << 24;
+/// Is how much is read at once.
 const CHUNK: usize = 1 << 16;
-/// Is what the game answers to the only sender that it listens to.
-const WELCOME: [u8; 1] = [1];
+/// Is how often this happens in a frame, which is enough for all that a socket holds.
+const CHUNKS: usize = 4;
+/// Is what the game answers to the only sender that it listens to, and for each new object.
+const ANSWER: [u8; 1] = [1];
 
 /// Is where an object is in the one that it belongs to, in inches with z up.
 ///
@@ -44,6 +50,10 @@ pub enum Value {
     At(Place),
     /// Says whether a component does anything.
     Enabled(bool),
+    /// Says that a component does nothing, although whoever joins gets it as one that does.
+    ///
+    /// It only comes back when the connection ends.
+    Resting,
 }
 
 /// Changes a value in the running game.
@@ -55,6 +65,21 @@ pub struct Edit {
     pub now: Value,
     /// Is what the map has, and what comes back in the end.
     pub before: Value,
+}
+
+/// Is an object that the running game does not have yet, with everything in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewObject {
+    /// Belongs to the object that it gets into.
+    pub parent: [u8; 16],
+    /// Is its own id, which has to be in its description as well.
+    pub id: [u8; 16],
+    /// Is the name of the model that it needs.
+    pub name: String,
+    /// Is the file of this model, in the form of those that the game compiles.
+    pub model: Vec<u8>,
+    /// Describes it like a scene of the game.
+    pub json: String,
 }
 
 impl Place {
@@ -84,12 +109,13 @@ impl Value {
         let (kind, numbers) = match self {
             Value::At(place) => (0, place.numbers()),
             Value::Enabled(is_enabled) => (1 + u8::from(*is_enabled), [0.0; NUMBERS]),
+            Value::Resting => (3, [0.0; NUMBERS]),
         };
         to.push(kind);
         to.extend(numbers.iter().flat_map(|number| number.to_le_bytes()));
     }
 
-    fn read(bytes: &[u8]) -> Option<Self> {
+    fn read(bytes: &[u8; VALUE]) -> Option<Self> {
         let (kind, bytes) = bytes.split_first()?;
         let (parts, _) = bytes.as_chunks();
         let mut numbers = [0.0; NUMBERS];
@@ -99,26 +125,28 @@ impl Value {
         match kind {
             0 => Place::read(numbers).map(Value::At),
             1 | 2 => Some(Value::Enabled(*kind == 2)),
+            3 => Some(Value::Resting),
             _ => None,
         }
     }
 
     fn is_place(&self) -> bool {
-        !matches!(self, Value::Enabled(_))
+        matches!(self, Value::At(_))
     }
 }
 
 impl Edit {
-    fn write(&self, to: &mut Vec<u8>) {
-        to.extend(self.id);
-        self.now.write(to);
-        self.before.write(to);
+    fn write(&self) -> Vec<u8> {
+        let mut bytes = self.id.to_vec();
+        self.now.write(&mut bytes);
+        self.before.write(&mut bytes);
+        bytes
     }
 
     fn read(bytes: &[u8]) -> Option<Self> {
         let (id, values) = bytes.split_first_chunk()?;
-        let (now, before) = values.split_at_checked(VALUE)?;
-        let (now, before) = (Value::read(now)?, Value::read(before)?);
+        let (now, before) = values.split_first_chunk()?;
+        let (now, before) = (Value::read(now)?, Value::read(before.try_into().ok()?)?);
         // Otherwise the old value could not undo the new one.
         (now.is_place() == before.is_place()).then_some(Edit {
             id: *id,
@@ -128,23 +156,56 @@ impl Edit {
     }
 }
 
+impl NewObject {
+    fn write(&self) -> Vec<u8> {
+        let mut bytes = [self.parent, self.id].concat();
+        for part in [self.name.as_bytes(), &self.model] {
+            bytes.extend((part.len() as u32).to_le_bytes());
+            bytes.extend(part);
+        }
+        bytes.extend(self.json.as_bytes());
+        bytes
+    }
+
+    fn read(bytes: &[u8]) -> Option<Self> {
+        fn part(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+            let (length, bytes) = bytes.split_first_chunk()?;
+            bytes.split_at_checked(u32::from_le_bytes(*length) as usize)
+        }
+        let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).ok();
+        let (parent, bytes) = bytes.split_first_chunk()?;
+        let (id, bytes) = bytes.split_first_chunk()?;
+        let (name, bytes) = part(bytes)?;
+        let (model, json) = part(bytes)?;
+        Some(NewObject {
+            parent: *parent,
+            id: *id,
+            name: text(name)?,
+            model: model.to_vec(),
+            json: text(json)?,
+        })
+    }
+}
+
 /// Returns where the socket of a game is, as that game sees it.
 ///
 /// The number changes with everything that goes through it.
 fn socket(game: u32) -> Option<PathBuf> {
     let folder = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
-    Some(folder.join(format!("lycan-edits-2-{game}.sock")))
+    Some(folder.join(format!("lycan-edits-3-{game}.sock")))
 }
 
-/// Sends edits to a running game.
+/// Sends edits and new objects to a running game.
 ///
 /// The game undoes all of them once this is dropped.
 #[derive(Debug)]
 pub struct Sender {
     stream: UnixStream,
     /// Is what the game had no room for yet.
-    waiting: Vec<u8>,
+    waiting: VecDeque<u8>,
     is_welcome: bool,
+    /// Is how many new objects the game does not have yet.
+    missing: usize,
 }
 
 impl Sender {
@@ -167,14 +228,29 @@ impl Sender {
         waiting.resize(SCENE, 0);
         Ok(Sender {
             stream,
-            waiting,
+            waiting: waiting.into(),
             is_welcome: false,
+            missing: 0,
         })
     }
 
     /// Adds an edit, which leaves with the next [`flush`](Sender::flush).
     pub fn push(&mut self, edit: &Edit) {
-        edit.write(&mut self.waiting);
+        self.add(EDIT, &edit.write());
+    }
+
+    /// Adds a new object, which leaves with the next [`flush`](Sender::flush).
+    ///
+    /// The game makes no edit before it has all new objects.
+    pub fn create(&mut self, object: &NewObject) {
+        self.missing += 1;
+        self.add(OBJECT, &object.write());
+    }
+
+    fn add(&mut self, kind: u8, message: &[u8]) {
+        self.waiting.push_back(kind);
+        self.waiting.extend((message.len() as u32).to_le_bytes());
+        self.waiting.extend(message);
     }
 
     /// Sends as much as the game has room for, without waiting for it.
@@ -183,17 +259,21 @@ impl Sender {
     ///
     /// Fails when the game closed, or takes no edits any more.
     pub fn flush(&mut self) -> io::Result<()> {
-        // The game only sends its answer, so later this finds out whether it is still there.
-        match self.stream.read(&mut [0; WELCOME.len()]) {
+        // The game only sends its answers, so this also finds out whether it is still there.
+        match self.stream.read(&mut [0; 256]) {
             Ok(0) => return Err(ErrorKind::BrokenPipe.into()),
-            Ok(_) => self.is_welcome = true,
+            Ok(count) => {
+                let made = count - usize::from(!self.is_welcome);
+                self.missing = self.missing.saturating_sub(made);
+                self.is_welcome = true;
+            }
             Err(e) if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
                 return Err(e);
             }
             _ => {}
         }
         while !self.waiting.is_empty() {
-            match self.stream.write(&self.waiting) {
+            match self.stream.write(self.waiting.as_slices().0) {
                 Ok(count) => drop(self.waiting.drain(..count)),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -208,9 +288,9 @@ impl Sender {
         self.is_welcome
     }
 
-    /// Returns whether the game still has to take something.
+    /// Returns whether the game still has to take something, or to make a new object.
     pub fn is_busy(&self) -> bool {
-        !self.waiting.is_empty()
+        !self.waiting.is_empty() || self.missing > 0
     }
 }
 
@@ -229,10 +309,10 @@ fn close(stream: &UnixStream) {
 /// Tells a sender that the game listens to it.
 fn welcome(mut stream: &UnixStream) -> io::Result<()> {
     stream.set_nonblocking(true)?;
-    stream.write_all(&WELCOME)
+    stream.write_all(&ANSWER)
 }
 
-/// Takes edits in the running game, and knows how to undo them.
+/// Takes edits and new objects in the running game, and knows how to undo them.
 #[derive(Debug)]
 pub struct Inbox {
     listener: UnixListener,
@@ -245,6 +325,14 @@ pub struct Inbox {
     waiting: [VecDeque<([u8; 16], Value)>; 2],
     /// Has what the map has for everything that was changed.
     before: HashMap<([u8; 16], bool), Value>,
+    /// Are all components that rest.
+    resting: Vec<[u8; 16]>,
+    /// Are the new objects that the game does not have yet.
+    objects: VecDeque<NewObject>,
+    /// Are those that it has.
+    made: Vec<[u8; 16]>,
+    /// Are those of the last sender, which have to go.
+    useless: VecDeque<[u8; 16]>,
 }
 
 impl Inbox {
@@ -269,6 +357,10 @@ impl Inbox {
             scene: Vec::new(),
             waiting: Default::default(),
             before: HashMap::new(),
+            resting: Vec::new(),
+            objects: VecDeque::new(),
+            made: Vec::new(),
+            useless: VecDeque::new(),
         })
     }
 
@@ -284,18 +376,17 @@ impl Inbox {
                 continue;
             }
             self.stream = Some(stream);
-            self.bytes.clear();
             self.scene.clear();
             self.receive_or_undo();
         }
-        self.take();
     }
 
     fn receive_or_undo(&mut self) {
-        if self.receive().is_err() {
+        if self.receive().and_then(|()| self.take()).is_err() {
             if let Some(stream) = self.stream.take() {
                 close(&stream);
             }
+            self.bytes.clear();
             self.undo();
         }
     }
@@ -305,20 +396,26 @@ impl Inbox {
         let Some(stream) = &mut self.stream else {
             return Ok(());
         };
-        let start = self.bytes.len();
-        self.bytes.resize(start + CHUNK, 0);
-        let result = stream.read(&mut self.bytes[start..]);
-        self.bytes
-            .truncate(start + result.as_ref().copied().unwrap_or_default());
-        match result {
-            Ok(0) => Err(ErrorKind::UnexpectedEof.into()),
-            Err(e) if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Err(e),
-            _ => Ok(()),
+        for _ in 0..CHUNKS {
+            let start = self.bytes.len();
+            self.bytes.resize(start + CHUNK, 0);
+            let result = stream.read(&mut self.bytes[start..]);
+            self.bytes
+                .truncate(start + result.as_ref().copied().unwrap_or_default());
+            match result {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(CHUNK) => {}
+                Err(e) if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {
+                    return Err(e);
+                }
+                _ => break,
+            }
         }
+        Ok(())
     }
 
-    /// Puts the edits that are complete in line.
-    fn take(&mut self) {
+    /// Puts everything that is complete in line, and fails when something never can be.
+    fn take(&mut self) -> io::Result<()> {
         let bytes = std::mem::take(&mut self.bytes);
         let mut rest = &bytes[..];
         if self.scene.is_empty()
@@ -327,18 +424,43 @@ impl Inbox {
             self.scene = scene.to_vec();
             rest = others;
         }
+        // The new objects can have the ids of those that still have to go.
         while !self.scene.is_empty()
-            && let Some((edit, others)) = rest.split_at_checked(EDIT)
+            && self.useless.is_empty()
+            && let Some((&[kind, ref length @ ..], others)) = rest.split_first_chunk::<5>()
         {
+            let length = u32::from_le_bytes(*length) as usize;
+            if length > LONGEST {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            let Some((message, others)) = others.split_at_checked(length) else {
+                break;
+            };
             rest = others;
             // A broken one can only come from another program, and changes nothing.
-            if let Some(edit) = Edit::read(edit) {
-                let key = (edit.id, edit.now.is_place());
-                self.before.entry(key).or_insert(edit.before);
-                self.push(edit.id, edit.now);
+            match kind {
+                EDIT => {
+                    if let Some(edit) = Edit::read(message) {
+                        self.edit(&edit);
+                    }
+                }
+                OBJECT => self.objects.extend(NewObject::read(message)),
+                _ => {}
             }
         }
-        self.bytes = rest.to_vec();
+        let done = bytes.len() - rest.len();
+        self.bytes = bytes;
+        self.bytes.drain(..done);
+        Ok(())
+    }
+
+    fn edit(&mut self, edit: &Edit) {
+        let key = (edit.id, edit.now.is_place());
+        self.before.entry(key).or_insert(edit.before);
+        if edit.now == Value::Resting && !self.resting.contains(&edit.id) {
+            self.resting.push(edit.id);
+        }
+        self.push(edit.id, edit.now);
     }
 
     /// Puts a value in line, or replaces the one that waits for the same.
@@ -350,11 +472,17 @@ impl Inbox {
         }
     }
 
-    /// Brings back what the map has.
+    /// Brings back what the map has, and then takes away what it does not have.
     fn undo(&mut self) {
         for ((id, _), before) in std::mem::take(&mut self.before) {
             self.push(id, before);
         }
+        // The engine only brings a component back when it notices a change.
+        let both = [false, true].map(Value::Enabled);
+        let resting = self.resting.drain(..);
+        self.waiting[1].extend(resting.flat_map(|id| both.map(|value| (id, value))));
+        self.objects.clear();
+        self.useless.extend(self.made.drain(..));
     }
 
     /// Returns whether the edits are for the scene with this name.
@@ -366,7 +494,7 @@ impl Inbox {
 
     /// Returns the next object with its new place.
     pub fn next_place(&mut self) -> Option<([u8; 16], Place)> {
-        match self.waiting[0].pop_front()? {
+        match self.next(0, Value::is_place)? {
             (id, Value::At(place)) => Some((id, place)),
             _ => None,
         }
@@ -374,15 +502,55 @@ impl Inbox {
 
     /// Returns the next component, and whether it should do anything.
     pub fn next_switch(&mut self) -> Option<([u8; 16], bool)> {
-        match self.waiting[1].pop_front()? {
+        match self.next(1, |value| matches!(value, Value::Enabled(_)))? {
             (id, Value::Enabled(is_enabled)) => Some((id, is_enabled)),
             _ => None,
         }
+    }
+
+    /// Returns the next component that should rest.
+    pub fn next_rest(&mut self) -> Option<[u8; 16]> {
+        let next = self.next(1, |value| *value == Value::Resting);
+        next.map(|(id, _)| id)
+    }
+
+    /// Returns the first in a line if it is right, and nothing while it could be for a new object.
+    fn next(&mut self, line: usize, is_right: fn(&Value) -> bool) -> Option<([u8; 16], Value)> {
+        let line = &mut self.waiting[line];
+        let is_ready = self.objects.is_empty();
+        line.pop_front_if(|(_, value)| is_ready && is_right(value))
+    }
+
+    /// Returns the name and the file of the model that the next new object needs.
+    pub fn next_model(&mut self) -> Option<(String, Vec<u8>)> {
+        let object = self.objects.front_mut()?;
+        let model = std::mem::take(&mut object.model);
+        (!model.is_empty()).then(|| (object.name.clone(), model))
+    }
+
+    /// Returns the next new object once its model was taken, and tells the sender about it.
+    pub fn next_object(&mut self) -> Option<NewObject> {
+        let object = self.objects.pop_front_if(|new| new.model.is_empty())?;
+        self.made.push(object.id);
+        if let Some(stream) = &mut self.stream {
+            // The next look finds out by itself when nobody listens any more.
+            let _ = stream.write_all(&ANSWER);
+        }
+        Some(object)
+    }
+
+    /// Returns the next object that has to go, once everything else is as it was.
+    pub fn next_removal(&mut self) -> Option<[u8; 16]> {
+        let is_ready = self.waiting.iter().all(VecDeque::is_empty);
+        self.useless.pop_front_if(|_| is_ready)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+    use std::path::Path;
+
     use lycan_map::Map;
     use mat::{Addr, Memory};
 
@@ -423,14 +591,39 @@ mod tests {
         }
     }
 
-    /// Returns this many senders and the other end, without any folder.
-    fn connect_all<const N: usize>(name: &str) -> ([Sender; N], Inbox) {
+    fn rest(id: u8) -> Edit {
+        Edit {
+            now: Value::Resting,
+            ..switch(id, true)
+        }
+    }
+
+    fn rock(id: u8, model: Vec<u8>) -> NewObject {
+        NewObject {
+            parent: [100; 16],
+            id: [id; 16],
+            name: "rock.vmdl".to_owned(),
+            model,
+            json: r#"{"Name":"rock"}"#.to_owned(),
+        }
+    }
+
+    /// Returns the end of the game, and where others reach it.
+    fn open(name: &str) -> (PathBuf, Inbox) {
         let path = env::temp_dir().join(format!("lycan-{name}-{}.sock", process::id()));
         let inbox = Inbox::new(UnixListener::bind(&path).unwrap()).unwrap();
-        let senders = [(); N].map(|()| {
-            let stream = UnixStream::connect(&path).unwrap();
-            Sender::new(stream, "pond").unwrap()
-        });
+        (path, inbox)
+    }
+
+    fn join(path: &Path) -> Sender {
+        let stream = UnixStream::connect(path).unwrap();
+        Sender::new(stream, "pond").unwrap()
+    }
+
+    /// Returns this many senders and the other end, without any folder.
+    fn connect_all<const N: usize>(name: &str) -> ([Sender; N], Inbox) {
+        let (path, inbox) = open(name);
+        let senders = [(); N].map(|()| join(&path));
         fs::remove_file(path).unwrap();
         (senders, inbox)
     }
@@ -499,12 +692,15 @@ mod tests {
     fn a_late_or_broken_edit_does_no_harm() {
         let (mut sender, mut inbox) = connect("broken");
         send(&mut sender, &[]);
-        let mut bytes = Vec::new();
-        shift(1, f32::NAN).write(&mut bytes);
         let mut mixed = shift(1, 5.0);
         mixed.before = Value::Enabled(true);
-        mixed.write(&mut bytes);
-        shift(3, 5.0).write(&mut bytes);
+        for edit in [shift(1, f32::NAN), mixed] {
+            sender.push(&edit);
+        }
+        sender.add(EDIT, &shift(2, 5.0).write()[1..]);
+        sender.add(OBJECT, &rock(2, Vec::new()).write()[..40]);
+        sender.push(&shift(3, 5.0));
+        let bytes: Vec<u8> = sender.waiting.drain(..).collect();
         let (first, second) = bytes.split_at(bytes.len() - 7);
         sender.waiting.extend(first);
         sender.flush().unwrap();
@@ -515,6 +711,118 @@ mod tests {
         inbox.look();
         assert_eq!(inbox.next_place(), Some(([3; 16], moved(5.0))));
         assert_eq!(inbox.next_place(), None);
+    }
+
+    #[test]
+    fn edits_wait_until_the_game_has_all_new_objects() {
+        let (mut sender, mut inbox) = connect("new");
+        let rocks = [rock(5, vec![1, 2]), rock(6, vec![3])];
+        rocks.iter().for_each(|rock| sender.create(rock));
+        for edit in [shift(5, 7.0), rest(1), switch(2, false)] {
+            sender.push(&edit);
+        }
+        sender.flush().unwrap();
+        inbox.look();
+        for rock in &rocks {
+            assert_eq!((inbox.next_place(), inbox.next_rest()), (None, None));
+            assert_eq!((inbox.next_switch(), inbox.next_object()), (None, None));
+            sender.flush().unwrap();
+            assert!(sender.is_welcome() && sender.is_busy());
+            let model = Some((rock.name.clone(), rock.model.clone()));
+            assert_eq!((inbox.next_model(), inbox.next_model()), (model, None));
+            let object = inbox.next_object().unwrap();
+            assert_eq!((object.parent, object.id), (rock.parent, rock.id));
+            assert_eq!(object.json, rock.json);
+        }
+        sender.flush().unwrap();
+        assert!(!sender.is_busy());
+        assert_eq!(inbox.next_place(), Some(([5; 16], moved(7.0))));
+        // Both are in one line, so none of them comes too early.
+        assert_eq!(inbox.next_switch(), None);
+        assert_eq!(inbox.next_rest(), Some([1; 16]));
+        assert_eq!(inbox.next_rest(), None);
+        assert_eq!(inbox.next_switch(), Some(([2; 16], false)));
+        assert_eq!(inbox.next_removal(), None);
+    }
+
+    #[test]
+    fn a_large_object_takes_several_frames() {
+        let (mut sender, mut inbox) = connect("large");
+        let model: Vec<u8> = (0..2 * CHUNKS * CHUNK).map(|i| (i % 251) as u8).collect();
+        sender.create(&rock(5, model.clone()));
+        let mut frames = 0;
+        let found = loop {
+            sender.flush().unwrap();
+            inbox.look();
+            frames += 1;
+            if let Some((_, found)) = inbox.next_model() {
+                break found;
+            }
+        };
+        // Each of them takes all that the socket holds, which is more than a single chunk.
+        assert!(found == model && (2..8).contains(&frames), "{frames}");
+    }
+
+    #[test]
+    fn a_message_that_is_too_long_ends_the_connection() {
+        let (mut sender, mut inbox) = connect("long");
+        send(&mut sender, &[shift(1, 5.0)]);
+        inbox.look();
+        assert!(inbox.next_place().is_some());
+        sender.waiting.push_back(OBJECT);
+        sender.waiting.extend((LONGEST as u32 + 1).to_le_bytes());
+        sender.flush().unwrap();
+        inbox.look();
+        assert_eq!(inbox.next_place(), Some(([1; 16], HOME)));
+        assert!(sender.flush().is_err());
+    }
+
+    #[test]
+    fn new_objects_go_last_and_before_those_of_the_next_sender() {
+        let (path, mut inbox) = open("order");
+        let mut first = join(&path);
+        first.create(&rock(5, vec![1]));
+        for edit in [shift(5, 7.0), switch(1, true), rest(1)] {
+            first.push(&edit);
+        }
+        first.flush().unwrap();
+        inbox.look();
+        assert!(inbox.next_model().is_some() && inbox.next_object().is_some());
+        assert!(inbox.next_place().is_some() && inbox.next_rest().is_some());
+
+        // What it does not finish is no part of what the next one says.
+        first.waiting.push_back(EDIT);
+        first.flush().unwrap();
+        inbox.look();
+        drop(first);
+        let mut second = join(&path);
+        fs::remove_file(path).unwrap();
+        second.create(&rock(5, vec![2]));
+        second.create(&rock(6, vec![3]));
+        second.flush().unwrap();
+        inbox.look();
+        second.flush().unwrap();
+        assert!(second.is_welcome());
+        assert_eq!((inbox.next_model(), inbox.next_removal()), (None, None));
+        assert_eq!(inbox.next_place(), Some(([5; 16], HOME)));
+        assert_eq!(inbox.next_removal(), None);
+        // Only a change brings back what rested.
+        let switches: Vec<_> = iter::from_fn(|| inbox.next_switch()).collect();
+        assert!(switches.ends_with(&[([1; 16], false), ([1; 16], true)]));
+        inbox.look();
+        assert_eq!(inbox.next_model(), None);
+        assert_eq!(inbox.next_removal(), Some([5; 16]));
+        assert_eq!(inbox.next_removal(), None);
+
+        inbox.look();
+        assert_eq!(inbox.next_model(), Some(("rock.vmdl".to_owned(), vec![2])));
+        assert!(inbox.next_object().is_some());
+        // The game never gets the other one, so only the first one has to go.
+        drop(second);
+        inbox.look();
+        assert_eq!((inbox.next_model(), inbox.next_object()), (None, None));
+        assert_eq!(inbox.next_removal(), Some([5; 16]));
+        assert_eq!(inbox.next_removal(), None);
     }
 
     #[test]

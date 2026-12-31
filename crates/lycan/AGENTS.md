@@ -15,7 +15,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `facts/` | Reads what else gets recorded, with a file for each group of channels |
 | `hooks.rs` | Loads the library of `lycan_hooks` into the game, and finds it there |
 | `ring.rs` | Describes the memory in which the hooks leave events, for both sides |
-| `edits.rs` | Hands edits of objects to the hooks through a socket, and keeps what undoes them, for both sides |
+| `edits.rs` | Hands edits of objects and new ones to the hooks through a socket, and keeps what undoes them, for both sides |
 | `game.rs` | Finds things by their names in the game's code |
 | `types/` | Mirrors the engine's classes as they lie in memory, with a file for each |
 | `objects.rs` | Reads objects of a gamemode by the names of their fields |
