@@ -1,6 +1,6 @@
 //! Lets the running game have the same changes as the map in the view.
 //!
-//! The game takes them only while the user plays alone or hosts the server, and undoes them when this ends.
+//! The game undoes them when the connection ends.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

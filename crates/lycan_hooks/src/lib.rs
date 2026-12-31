@@ -88,12 +88,6 @@ class! {
     }
 }
 
-class! {
-    struct Network = "Sandbox.Network.NetworkSystem" {
-        is_host = "IsHost": bool,
-    }
-}
-
 call! {
     struct FindObject<'call> = "Sandbox.GameObjectDirectory:FindByGuid" -> "Sandbox.GameObject" {
         directory: Option<Object<'call>>,
