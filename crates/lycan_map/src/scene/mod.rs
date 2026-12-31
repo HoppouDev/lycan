@@ -193,6 +193,7 @@ mod tests {
                     },
                 }]},
                 { "Enabled": false, "Components": [model("d", "d.vmdl")] },
+                { "Flags": 34816, "Components": [model("f", "f.vmdl")] },
                 { "Name": "zone", "Components": [
                     { "__type": "Sandbox.SphereCollider", "Center": "1,2,3", "Radius": 4, "IsTrigger": true },
                     { "__type": "Sandbox.ModelCollider", "Model": { "Path": "b.vmdl" }, "IsTrigger": false },

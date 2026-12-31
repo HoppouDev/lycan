@@ -26,6 +26,8 @@ const SHOWN: [&str; 3] = [
 const HIDDEN: [&str; 3] = ["models/dev/", "/animals/", "models/fx/"];
 /// Starts the names of effects that are drops of water.
 const DEW: &str = "models/fx/dew_";
+/// Is the flag of objects that the game removes as soon as it has loaded them.
+const EDITOR_ONLY: u64 = 0x800;
 /// Is how deep prefabs can be in each other, which ends those that contain themselves.
 const DEEPEST: usize = 16;
 
@@ -94,7 +96,8 @@ impl<'a> Walk<'a> {
                 &instance
             }
         };
-        if object["Enabled"] == false {
+        let flags = object["Flags"].as_u64().unwrap_or_default();
+        if object["Enabled"] == false || flags & EDITOR_ONLY != 0 {
             return;
         }
         let place = parent.place * transform(object);
