@@ -71,9 +71,8 @@ Messages follow [Conventional Commits](https://www.conventionalcommits.org), suc
 - Never write to `positions` or delete anything in it, because nobody can record the same hours again.
 - Try out recording in another folder, because recordings go to `positions` in the current one.
 - Never stop a recorder that you did not start.
-- Only read the memory of the game, and never write to it.
-  The hooks of `lycan_hooks` are the one exception, and they only watch, except for the edits that the user makes to objects.
-- Edits may only change the running game while the user plays alone or hosts the server, and the hooks have to check that themselves.
-- Only the user starts lycan while the game runs, because it loads the hooks.
-- Versions of dependencies are only in the main `Cargo.toml`.
+- Versions of dependencies are only in the main `Cargo.toml` as workspace dependencies.
 - Update the `AGENTS.md` of a module in the same change that makes it wrong, and add a new module to the table above.
+- Do not add or remove rules based on your own opinion on what is right or wrong.
+- This is a project you are working on and not a project that you are directing.
+- Do not make undisclosed changes to the code outside of the scope.

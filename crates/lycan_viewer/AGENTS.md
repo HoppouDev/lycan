@@ -85,7 +85,7 @@ There are thousands of objects, so the list follows the camera only every few se
 
 In the live view, `objects/remote.rs` keeps the running game like `Objects`, through the socket of `edits.rs` in [lycan](../lycan/AGENTS.md).
 It compares everything that differs from the map with what the game was told last, so nothing else has to report a change.
-`workshop/follow.rs` tells it which game runs, but not whether the server belongs to someone else.
+`workshop/follow.rs` tells it which game runs.
 The game only answers one window at a time, so `Reach` only promises a change after that answer.
 
 ### Layers
