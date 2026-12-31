@@ -18,8 +18,6 @@ import lycan_render::map::sprites::light::light_at;
 
 /// Is the brightest that anything gets, because the game has bloom for the rest.
 const BRIGHTEST: f32 = 8.0;
-/// Is the most that a particle covers, because a pixel without any alpha left would count as one without a map.
-const MOST: f32 = 0.98;
 /// Is the bit of a look that says whether the light of the map falls on it, like in `effects.rs`.
 const LIT: u32 = 256u;
 /// Is the number of a ball, which has no picture.
@@ -99,5 +97,5 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     let on_view = (in.position.xy - view.viewport.xy) / view.viewport.zw;
     let ahead = -depth_ndc_to_view_z(in.position.z) / INCH;
     let there = haze_until(haze, haze_sampler, on_view, ahead);
-    return vec4<f32>(behind_haze(min(color.rgb, vec3<f32>(BRIGHTEST)), there), min(color.a, MOST));
+    return vec4<f32>(behind_haze(min(color.rgb, vec3<f32>(BRIGHTEST)), there), color.a);
 }

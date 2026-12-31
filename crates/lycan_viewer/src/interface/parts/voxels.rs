@@ -10,7 +10,7 @@ use slint::{Color, ComponentHandle};
 use super::{Front, model};
 use crate::camera::{Middle, Pilot};
 use crate::map::Reading;
-use crate::settings::{Detail, LEAST, Settings, Viewpoint, WeatherChoice};
+use crate::settings::{Detail, LEAST, Settings, TextureQuality, Viewpoint, WeatherChoice};
 use crate::text::about;
 use crate::view::{View, height};
 use crate::workshop::{Built, Places};
@@ -28,6 +28,13 @@ const SCALE: (f32, f32) = (32.0, 0.12);
 pub(crate) const LOOKS: [Look; 2] = [Look::Surface, Look::Fog];
 /// Has the sizes of voxels in the order of their buttons.
 pub(crate) const DETAILS: [Detail; 3] = [Detail::Coarse, Detail::Medium, Detail::Fine];
+
+/// Has how sharp textures can be in the order of their buttons.
+pub(crate) const TEXTURES: [TextureQuality; 3] = [
+    TextureQuality::Low,
+    TextureQuality::Medium,
+    TextureQuality::High,
+];
 
 /// Has the weathers in the order of their buttons.
 pub(crate) const WEATHERS: [WeatherChoice; 4] = [
@@ -73,6 +80,8 @@ pub(super) fn show_settings(
     let look = LOOKS.iter().position(|look| *look == settings.look);
     let detail = DETAILS.iter().position(|detail| *detail == settings.detail);
     let weather = WEATHERS.iter().position(|one| *one == settings.weather);
+    let textures = TEXTURES.iter().position(|one| *one == settings.textures);
+    show.set_textures(textures.unwrap_or_default() as i32);
     show.set_weather(weather.unwrap_or_default() as i32);
     show.set_has_mist(settings.has_mist);
     show.set_has_weather(land.weather().is_some());

@@ -834,7 +834,7 @@ mod tests {
             _ => None,
         });
         let samples = samples.expect("the player should have spawned");
-        let map = Map::open(&samples[0].scene).unwrap().unwrap();
+        let map = Map::open(&samples[0].scene, 1024).unwrap().unwrap();
         let (_, look) = session.look(&samples);
         let all = |name: &str| -> HashMap<[u8; 16], Addr> {
             let path = format!(

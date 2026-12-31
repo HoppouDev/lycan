@@ -10,7 +10,6 @@ use bevy::math::Vec3A;
 use bevy::pbr::ScreenSpaceTransmission;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
-use bevy::render::camera::TemporalJitter;
 use bevy::render::extract_component::ExtractComponent;
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
@@ -122,7 +121,6 @@ pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Ent
             // The colors have to stay as they are until the voxels are in front of them.
             (Tonemapping::None, DebandDither::Disabled),
             ClusterConfig::Single,
-            TemporalJitter::default(),
             // Shaders stay the same with a picture that reflects nothing, wherever the camera is.
             (
                 AmbientLight::default(),

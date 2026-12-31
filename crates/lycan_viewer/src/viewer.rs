@@ -21,7 +21,7 @@ use crate::objects::remote::{self, Remote};
 use crate::objects::{self, Edit, Inspector};
 use crate::opening::{self, NOTHING, Open};
 use crate::people::{self, Chosen, Crowd, Now};
-use crate::picture::{self, Cancel, Painter, Saved, TakePicture};
+use crate::picture::{self, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
 use crate::recording::MapChoice;
 use crate::settings::Settings;
@@ -72,7 +72,6 @@ fn add_resources(app: &mut App) {
         .init_resource::<Remote>()
         .add_message::<Open>()
         .add_message::<TakePicture>()
-        .add_message::<Cancel>()
         .add_message::<Move>()
         .add_message::<Edit>()
         .add_message::<Touch>()
@@ -101,7 +100,7 @@ impl Plugin for ViewerPlugin {
                 (
                     (opening::open, opening::receive).chain(),
                     picture::finish,
-                    // Everything in a picture stands still until all of its frames are averaged.
+                    // A picture shows a single moment, so nothing goes on until it is taken.
                     (
                         playback::play,
                         people::crowd::look,
@@ -130,7 +129,7 @@ impl Plugin for ViewerPlugin {
                     )
                         .chain(),
                     people::now::look,
-                    (picture::cancel, picture::start).chain(),
+                    picture::start,
                     voxels::hide,
                     voxels::order.run_if(not(any_with_component::<Painter>)),
                     voxels::show,

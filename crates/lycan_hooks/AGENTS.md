@@ -1,6 +1,6 @@
 # lycan_hooks
 
-This library runs inside the game, where `clrhook` loads it, tells `lycan` what happens at the moment it does, and changes objects as the user asks.
+This library runs inside the game, where `clrhook` loads it, tells `lycan` what happens at the moment it does, and changes, adds and removes objects as the user asks.
 
 The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole project, and [STYLE.md](../../STYLE.md) the style.
 
@@ -13,7 +13,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 ## Rules
 
 - A hook never changes an argument, a result or whether a method runs.
-- Only the hooks on `GameTick` change the game, and only by calling methods of the engine with `call!`, never by writing to memory.
+- Only the hooks on `GameTick` change the game, and only by calling methods of the engine with `call!` and making its objects with `new!`, never by writing to memory.
 - Panels and the sky have scenes of their own, so an edit has to wait for the scene that it is for.
 - A mistake in a hook can crash the game, so keep hooks short and leave all decisions to `lycan`.
 - `TrySet` runs many times per frame, so drop what nobody needs before anything else.

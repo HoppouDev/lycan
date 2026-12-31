@@ -119,13 +119,7 @@ fn sight(uv: vec2<f32>) -> Sight {
     return Sight(ray, away, inside.x, inside.y);
 }
 
-/// Returns the ray for a pixel of the layer in this frame.
-fn sight_aside(pixel: vec2<f32>) -> Sight {
-    return sight((pixel + rays.aside) / view.main_pass_viewport.zw);
-}
-
-/// Returns after which share of a step the rays of this frame look first.
-fn first_share() -> f32 {
-    // The golden ratio spreads the starts of all frames evenly over a step.
-    return fract(0.5 + f32(rays.frame) * 0.618034);
+/// Returns the ray for a place in the layer, in pixels.
+fn sight_at(pixel: vec2<f32>) -> Sight {
+    return sight(pixel / view.main_pass_viewport.zw);
 }

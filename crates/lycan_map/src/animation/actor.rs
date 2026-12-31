@@ -980,7 +980,7 @@ mod tests {
 
     impl Played {
         fn new() -> Self {
-            let wardrobe = Wardrobe::open("puddle_pond").unwrap().unwrap();
+            let wardrobe = Wardrobe::open("puddle_pond", 1024).unwrap().unwrap();
             let animations = wardrobe.animations.unwrap();
             let bones = wardrobe.pieces[0].bones.iter();
             let mut played = Played {

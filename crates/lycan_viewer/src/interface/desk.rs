@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use bevy::prelude::Message;
 use lycan::recorder::control::Control;
-use lycan_window::{Action, Do, MainWindow, Note, Show};
+use lycan_window::{Action, Do, MainWindow, Show};
 use slint::{CloseRequestResponse, ComponentHandle, SharedString, Weak};
 
 use super::frames::Frames;
@@ -80,7 +80,6 @@ impl Desk {
             return;
         };
         let show = window.global::<Show>();
-        let is_painting = show.get_note() == Note::Painting;
         let is_open = show.get_has_recording();
         // Whoever uses something else is done with the search.
         if window.get_is_searching() && !matches!(action, Action::Walk | Action::Hover) {
@@ -103,7 +102,7 @@ impl Desk {
                 window.set_has_list(false);
                 window.set_has_appearance(!window.get_has_appearance());
             }
-            Action::Pictures if is_open && !is_painting => self.open_pictures(&window),
+            Action::Pictures if is_open => self.open_pictures(&window),
             Action::Search | Action::Hide | Action::List => {}
             Action::Appearance | Action::Pictures => {}
             Action::Help => window.invoke_open_help(),
@@ -121,7 +120,6 @@ impl Desk {
             }
             // The switch changed the setting already.
             Action::SingleKeys => {}
-            Action::Quit if is_painting && value == 0 => window.invoke_ask_to_quit(),
             // The window can only fail to hide when it is already gone.
             Action::Quit => drop(window.hide()),
             Action::Leave if !window.get_has_cards() => window.set_has_cards(true),

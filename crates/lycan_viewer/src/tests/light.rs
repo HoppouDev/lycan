@@ -3,10 +3,11 @@
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
-use lycan_render::{Cast, Character, Costumes, Land};
+use lycan_render::{Cast, Character, Costumes, Land, Repaint};
 
 use super::{color_at, difference, draw, light, open_with_someone_at};
 use super::{put_camera, take_last_picture, take_picture};
+use crate::stage::Stage;
 use crate::view::View;
 
 #[test]
@@ -266,4 +267,25 @@ fn thin_things_shade_what_is_close_behind_them() {
         let other = brightness(x, z);
         assert!((other - sunny).abs() < 0.02, "{x}, {z} has {other}");
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn other_textures_replace_those_that_are_shown() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    let land = Land::of(&[ground]).lit(light(), [0.5; 3]).textured();
+    stage.world().insert_resource(land);
+    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(stage.world(), eye);
+    let middle = |stage: &mut Stage| {
+        let picture = take_last_picture(stage);
+        color_at(&picture, picture.size() / 2)
+    };
+    let gray = middle(&mut stage);
+    assert!((gray.red - gray.blue).abs() < 0.02, "it is {gray:?}");
+    let red = Repaint::plain([255, 0, 0, 255]);
+    stage.world().resource_mut::<Land>().repaint(red);
+    let red = middle(&mut stage);
+    assert!(red.red > red.blue + 0.2, "it is {red:?}");
 }

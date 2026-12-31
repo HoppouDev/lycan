@@ -17,6 +17,7 @@ mod outlines;
 pub(crate) mod prints;
 pub(crate) mod probes;
 pub(crate) mod ready;
+pub(crate) mod repaint;
 #[cfg(any(test, feature = "samples"))]
 mod samples;
 pub(crate) mod shadows;
@@ -137,6 +138,7 @@ impl Plugin for MapPlugin {
                 line::draw,
                 effects::draw,
                 prints::draw,
+                repaint::repaint,
             )
                 .chain()
                 .in_set(MapSystems::Place),

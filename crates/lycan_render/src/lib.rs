@@ -10,8 +10,8 @@
     reason = "Bevy gives systems everything they use as a parameter, by value"
 )]
 
-mod average;
 pub mod colors;
+mod edges;
 mod layer;
 mod map;
 mod rest;
@@ -41,10 +41,11 @@ pub use self::map::light::SUN;
 pub use self::map::line::Line;
 pub use self::map::objects::{Object, Objects};
 pub use self::map::ready::Ready;
+pub use self::map::repaint::Repaint;
 pub use self::map::sprites::effects::{Effect, EffectKind, Effects};
 pub use self::map::things::{Flops, Thing, Way};
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};
-pub use self::rest::{HIGH, Halved, Rest, STILL, shake};
+pub use self::rest::{HIGH, Halved, Rest};
 pub use self::voxels::textures::Textures;
 pub use self::voxels::{Look, Rays};
 
@@ -78,7 +79,7 @@ impl Plugin for RenderPlugin {
                 RenderStartup,
                 (
                     voxels::prepare,
-                    average::prepare,
+                    edges::prepare,
                     blur::prepare,
                     // Only Bevy's own pipeline tells whether shaders can have several pictures.
                     haze::prepare_passes.after(MeshPipelineSystems),
@@ -91,7 +92,6 @@ impl Plugin for RenderPlugin {
                     layer::prepare.in_set(RenderSystems::PrepareViews),
                     map::shadows::leave_out.in_set(RenderSystems::PrepareViews),
                     map::shadows::check.in_set(RenderSystems::Cleanup),
-                    average::create_sums.in_set(RenderSystems::PrepareResources),
                     blur::replace
                         .after(RenderSystems::PrepareResourcesFlush)
                         .before(RenderSystems::PrepareBindGroups),
@@ -117,14 +117,12 @@ impl Plugin for RenderPlugin {
                         .in_set(Core3dSystems::MainPass)
                         .after(haze::show)
                         .before(main_transmissive_pass_3d),
-                    average::draw.in_set(Core3dSystems::EarlyPostProcess),
-                    average::bend
+                    edges::enlarge.in_set(Core3dSystems::EarlyPostProcess),
+                    edges::bend
                         .in_set(Core3dSystems::PostProcess)
                         .after(tonemapping)
                         .before(smaa),
-                    average::unbend
-                        .in_set(Core3dSystems::PostProcess)
-                        .after(smaa),
+                    edges::unbend.in_set(Core3dSystems::PostProcess).after(smaa),
                 ),
             );
     }
@@ -137,7 +135,7 @@ impl Plugin for RenderPlugin {
 
 /// Puts all shaders into the program.
 fn embed_shaders(app: &mut App) {
-    embedded_asset!(app, "average.wesl");
+    embedded_asset!(app, "edges.wesl");
     embedded_asset!(app, "voxels/surface.wesl");
     embedded_asset!(app, "voxels/fog.wesl");
     embedded_asset!(app, "voxels/flat.wesl");

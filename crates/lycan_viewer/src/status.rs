@@ -11,8 +11,6 @@ pub(crate) enum Status {
     Idle,
     /// Is about something that takes a while.
     Working(String),
-    /// Is about a picture, with the part that is finished from 0 to 1.
-    Painting(f32),
     /// Is about something that worked.
     Done(String),
     /// Tells where a picture was saved.

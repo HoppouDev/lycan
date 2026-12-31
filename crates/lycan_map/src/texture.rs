@@ -14,6 +14,10 @@ use crate::resource::{Resource, list_at, read_at};
 
 /// Is how many pixels each side of a packed square has.
 const BLOCK: u32 = 4;
+/// Is the most pixels on a side of a PNG file, which has no smaller sizes.
+const LARGEST_PNG: u32 = 2048;
+/// Is the most pixels on a side of what surrounds everything, because haze and reflections count its sizes.
+const LARGEST_CUBE: u32 = 1024;
 
 /// Starts the block that describes a texture.
 #[repr(C)]
@@ -213,13 +217,19 @@ impl Texture {
     }
 
     /// Reads a texture without the sizes that have more pixels than this on a side.
+    ///
+    /// PNG files and what surrounds everything have limits of their own.
     pub(crate) fn read(file: &Resource, content: Content, most: u32) -> Result<Self, Error> {
         let block = file.block("DATA")?;
         let head: Head = read_at(block, 0)?;
         let mut pixels = head.pixels(content)?;
         if head.format == Head::PNG {
-            return Texture::new(pixels, unpack_png(file.rest()?, pixels.size, most)?);
+            return Texture::new(pixels, unpack_png(file.rest()?, pixels.size, LARGEST_PNG)?);
         }
+        let most = match pixels.layout {
+            Layout::Flat => most,
+            Layout::Cube => LARGEST_CUBE,
+        };
         let packed = lengths(block, &head)?;
         let (first, pictures) = pictures(file.rest()?, &pixels, packed.as_deref(), most)?;
         pixels.size = pixels.size_at(first);
@@ -241,7 +251,7 @@ impl Texture {
     }
 
     /// Reads a PNG file.
-    fn picture(file: &[u8], most: u32) -> Result<Self, Error> {
+    fn picture(file: &[u8]) -> Result<Self, Error> {
         let reader = png::Decoder::new(Cursor::new(file)).read_info();
         let size = reader.map_err(|_| Error::Unknown("picture"))?.info().size();
         let pixels = Pixels {
@@ -251,7 +261,7 @@ impl Texture {
             format: Format::Rgba8,
             levels: 1,
         };
-        Texture::new(pixels, unpack_png(file, size.into(), most)?)
+        Texture::new(pixels, unpack_png(file, size.into(), LARGEST_PNG)?)
     }
 
     /// Returns what its pixels are like.
@@ -277,7 +287,7 @@ pub(crate) fn read_all(
     let read: Vec<_> = names
         .par_iter()
         .map(|(name, content)| match name.ends_with(PICTURE) {
-            true => Texture::picture(&folders.picture(name)?, most),
+            true => Texture::picture(&folders.picture(name)?),
             false => Texture::read(&folders.open(name, "texture")?, *content, most),
         })
         .collect();
@@ -519,8 +529,23 @@ pub(crate) mod tests {
     #[test]
     fn leaves_out_pictures_that_need_too_much_memory() {
         let file = Resource::new(write_png([2, 1], ColorType::Rgba)).unwrap();
-        assert!(Texture::read(&file, Content::Colors, 2).is_ok());
-        assert!(Texture::read(&file, Content::Colors, 1).is_err());
+        let png = file.rest().unwrap();
+        assert!(unpack_png(png, [2, 1], 2).is_ok());
+        assert!(unpack_png(png, [2, 1], 1).is_err());
+    }
+
+    #[test]
+    fn a_low_limit_leaves_out_nothing_that_has_no_smaller_size() {
+        let around = Head {
+            flags: Head::CUBE,
+            ..head(2, Format::Rgba8)
+        };
+        let around = compile(around, &[vec![7; 96], vec![8; 24]]);
+        for bytes in [write_png([2, 1], ColorType::Rgba), around] {
+            let file = Resource::new(bytes).unwrap();
+            let texture = Texture::read(&file, Content::Colors, 1).unwrap();
+            assert_eq!(texture.pixels.size[0], 2);
+        }
     }
 
     #[test]

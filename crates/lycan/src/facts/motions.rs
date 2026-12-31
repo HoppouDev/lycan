@@ -599,7 +599,7 @@ mod tests {
         const WARM_UP: f32 = 8.0;
         const TIME: f32 = 30.0;
 
-        let wardrobe = Wardrobe::open("puddle_pond").unwrap().unwrap();
+        let wardrobe = Wardrobe::open("puddle_pond", 1024).unwrap().unwrap();
         let animations = wardrobe.animations.as_ref().unwrap();
         let body = &wardrobe.pieces[0].bones;
         let mut session = Session::find().unwrap();

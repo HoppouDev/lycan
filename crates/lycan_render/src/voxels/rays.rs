@@ -18,17 +18,6 @@ pub enum Look {
     Flat,
 }
 
-impl Look {
-    /// Returns how many frames are averaged, after which more make no visible difference.
-    pub fn frames(self) -> u32 {
-        match self {
-            // Light comes from many directions, and each frame only follows two of them.
-            Look::Surface => 64,
-            Look::Fog | Look::Flat => 16,
-        }
-    }
-}
-
 /// Says how a camera sees the voxels, with the same fields as in the shader.
 #[derive(Clone, Component, Copy, Debug, Default, ExtractComponent, PartialEq, ShaderType)]
 #[extract_app(RenderApp)]
@@ -51,10 +40,6 @@ pub struct Rays {
     pub hot: f32,
     /// Is how much light a meter of the hottest fog holds back.
     pub fog: f32,
-    /// Counts the frames of the same picture, which only the render world knows.
-    pub frame: u32,
-    /// Is how far beside the middle of a pixel this frame looks, which only the render world knows.
-    pub aside: Vec2,
     /// Is the length of a step through fog in voxels.
     pub step: f32,
     /// Is the time for a cubic meter at the level 0, and how often it doubles until the level 1.
@@ -63,8 +48,6 @@ pub struct Rays {
     pub deep: f32,
     /// Is the exposure, the brightness and the saturation of the map.
     pub film: Vec3,
-    /// Is how much this frame counts in the picture of the map, which only the render world knows.
-    pub share: f32,
     /// Is how much of their own colors marked pixels of the map keep, and the exposure of those.
     pub own: Vec2,
     /// Is where haze starts and ends in inches and its falloff, which only the render world knows.

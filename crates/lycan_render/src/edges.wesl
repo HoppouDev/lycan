@@ -1,4 +1,4 @@
-//! Averages the frames of a view that rests, and bends the colors of others, which both makes edges smooth.
+//! Enlarges frames with half of the resolution, and bends the colors of all for SMAA.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
@@ -17,19 +17,6 @@ fn enlarge(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
         near[i] = textureLoad(frames, at, 0).rgb;
     }
     return vec4<f32>(mix(mix(near[0], near[1], share.x), mix(near[2], near[3], share.x), share.y), 1.0);
-}
-
-/// Adds a frame to the sum of the ones before. The last channel counts them.
-@fragment
-fn add(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(textureLoad(frames, vec2<i32>(in.position.xy), 0).rgb, 1.0);
-}
-
-/// Shows the average of all frames.
-@fragment
-fn show(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let sum = textureLoad(frames, vec2<i32>(in.position.xy), 0);
-    return vec4<f32>(sum.rgb / sum.a, 1.0);
 }
 
 /// Spreads colors as evenly as eyes see them, so that edges in the dark count too.

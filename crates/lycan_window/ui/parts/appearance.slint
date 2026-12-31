@@ -151,6 +151,21 @@ export component Appearance inherits Card {
                 }
             }
 
+            if Show.has-map || Show.has-people : Setting {
+                name: "Textures";
+                spacing: 6px;
+
+                SegmentedButton {
+                    accessible-label: "Textures";
+                    items: [{ text: "Low" }, { text: "Medium" }, { text: "High" }];
+                    current_index <=> Show.textures;
+
+                    index_changed(index) => {
+                        Do.act(Action.textures, index);
+                    }
+                }
+            }
+
             if Show.has-voxels : VerticalLayout {
                 spacing: 12px;
 

@@ -10,13 +10,12 @@ use bevy::render::render_resource::binding_types::{
     uniform_buffer,
 };
 use bevy::render::render_resource::{
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
-    BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState, ColorWrites,
-    CompareFunction, DepthBiasState, DepthStencilState, Extent3d, FilterMode, FragmentState,
-    PipelineCache, RenderPipeline, RenderPipelineDescriptor, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderStages, StencilState, TextureDataOrder, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView,
-    TextureViewDescriptor,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
+    CachedRenderPipelineId, ColorTargetState, ColorWrites, CompareFunction, DepthBiasState,
+    DepthStencilState, Extent3d, FilterMode, FragmentState, PipelineCache, RenderPipeline,
+    RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages,
+    StencilState, TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor,
 };
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::view::ViewUniform;
@@ -44,8 +43,8 @@ pub(crate) struct Pass {
     fog_of_2: [CachedRenderPipelineId; 2],
     /// Are for all pixels, in the same way.
     fog: [CachedRenderPipelineId; 2],
-    /// Adds a frame to the picture of the map.
-    blend_map: CachedRenderPipelineId,
+    /// Gives the picture of the map its final colors.
+    draw_map: CachedRenderPipelineId,
     show_surface: CachedRenderPipelineId,
     show_fog: CachedRenderPipelineId,
     /// Draws columns, and shows them.
@@ -97,19 +96,6 @@ impl Maker<'_> {
     }
 }
 
-/// Blends a frame into an average, where the constant of the pass is its share.
-fn averaged() -> BlendState {
-    let share = BlendComponent {
-        src_factor: BlendFactor::Constant,
-        dst_factor: BlendFactor::OneMinusConstant,
-        operation: BlendOperation::Add,
-    };
-    BlendState {
-        color: share,
-        alpha: share,
-    }
-}
-
 /// Lets a pass write its depth where the one that is there compares like this.
 fn depth(compare: CompareFunction) -> DepthStencilState {
     DepthStencilState {
@@ -141,7 +127,6 @@ pub(crate) fn prepare(
         fullscreen: &fullscreen,
         layout: &layout,
     };
-    // Every frame counts for the average, whatever is in front.
     let any = Some(depth(CompareFunction::Always));
     let nearest = Some(depth(CompareFunction::GreaterEqual));
     // Passes are at a depth of 0, so those that fill pixels keep later ones away from them.
@@ -149,25 +134,24 @@ pub(crate) fn prepare(
         depth_write_enabled: Some(false),
         ..depth(CompareFunction::Less)
     });
-    let average = Some(averaged());
     let over = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
     let (before, finished) = (Some(&before_layout), Some(&finished_layout));
     commands.insert_resource(Pass {
-        surface: maker.queue(&surface, "surface", None, average, any.clone()),
+        surface: maker.queue(&surface, "surface", None, None, any.clone()),
         fog_of_4: maker.queue(&fog, "fog_of_4", None, None, None),
         fog_of_2: [
             maker.queue(&fog, "blend_of_4", before, None, any.clone()),
             maker.queue(&fog, "fog_of_2", None, None, unfilled.clone()),
         ],
         fog: [
-            maker.queue(&fog, "blend_of_2", before, average, any.clone()),
-            maker.queue(&fog, "fog", None, average, unfilled),
+            maker.queue(&fog, "blend_of_2", before, None, any.clone()),
+            maker.queue(&fog, "fog", None, None, unfilled),
         ],
         show_surface: maker.queue(&surface, "show_surface", finished, over, nearest),
-        blend_map: maker.queue(&map, "blend_map", before, None, any.clone()),
+        draw_map: maker.queue(&map, "draw_map", None, None, any.clone()),
         show_fog: maker.queue(&fog, "show_fog", finished, over, any),
         flat: [
-            maker.queue(&flat, "flat", None, average, None),
+            maker.queue(&flat, "flat", None, None, None),
             maker.queue(&flat, "show_flat", finished, over, None),
         ],
         sampler: device.create_sampler(&SamplerDescriptor {
@@ -266,7 +250,7 @@ pub(super) struct Pipelines<'a> {
     pub(super) alone: &'a RenderPipeline,
     pub(super) fog_of_2: [&'a RenderPipeline; 2],
     pub(super) fog: [&'a RenderPipeline; 2],
-    pub(super) blend_map: &'a RenderPipeline,
+    pub(super) draw_map: &'a RenderPipeline,
     pub(super) show: &'a RenderPipeline,
 }
 
@@ -283,7 +267,7 @@ impl Pass {
             alone: find(alone)?,
             fog_of_2: [find(self.fog_of_2[0])?, find(self.fog_of_2[1])?],
             fog: [find(self.fog[0])?, find(self.fog[1])?],
-            blend_map: find(self.blend_map)?,
+            draw_map: find(self.draw_map)?,
             show: find(show)?,
         })
     }
@@ -310,7 +294,7 @@ impl Pass {
         layer: &Layer,
     ) -> BindGroup {
         let [map, map_depth] = match layer.has_map() {
-            true => [layer.maps()[0], &layer.map_depth],
+            true => [&layer.map, &layer.map_depth],
             // An old picture may still be there.
             false => self.no_map.each_ref(),
         };

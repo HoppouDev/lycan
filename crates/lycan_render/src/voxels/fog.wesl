@@ -2,7 +2,7 @@
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import lycan_render::voxels::picture::{Drawn, backdrop_depth, depth_of_map, distance_of, figures, layer, layer_depth, on_backdrop, over_map};
-import lycan_render::voxels::rays::{MOST_STEPS, PAST, Sight, first_share, next, sight, sight_aside};
+import lycan_render::voxels::rays::{MOST_STEPS, PAST, Sight, next, sight, sight_at};
 import lycan_render::voxels::volume::{color, level_in, rays, view};
 
 /// Is how much light can differ between rays that are 4 pixels apart.
@@ -76,33 +76,33 @@ fn blend_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return blend(in, SAME_OF_2, 2);
 }
 
-/// Returns the fog behind a pixel in this frame of the layer.
-fn glow_aside(pixel: vec2<f32>) -> vec4<f32> {
+/// Returns the fog at a place in the layer, in pixels.
+fn glow_at(pixel: vec2<f32>) -> vec4<f32> {
     let distance = distance_of(depth_of_map(vec2<i32>(pixel)));
-    return glow(sight_aside(pixel), first_share(), distance + rays.deep);
+    return glow(sight_at(pixel), distance + rays.deep);
 }
 
 /// Draws the fog for every fourth pixel in both directions.
 @fragment
 fn fog_of_4(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return glow_aside(floor(in.position.xy) * 4.0 + 0.5);
+    return glow_at(floor(in.position.xy) * 4.0 + 0.5);
 }
 
 /// Draws the fog for every second pixel in both directions, where it is not filled yet.
 @fragment
 fn fog_of_2(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return glow_aside(floor(in.position.xy) * 2.0 + 0.5);
+    return glow_at(floor(in.position.xy) * 2.0 + 0.5);
 }
 
 /// Draws the fog into the layer, where it is not filled yet.
 @fragment
 fn fog(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    return glow_aside(in.position.xy);
+    return glow_at(in.position.xy);
 }
 
-/// Returns the pixel at or next to this one where the map was as far away in its first frame.
+/// Returns the pixel at or next to this one where the map was as far away when the fog was drawn.
 ///
-/// Edges only shake by less than a pixel, so without one, something moved, and this returns -1.
+/// Plants sway by about a pixel, so without one, something moved, and this returns -1.
 fn same_place(pixel: vec2<i32>, distance: f32) -> vec2<i32> {
     var least = max(MOVED, distance * MOVED_FAR);
     if abs(distance - distance_of(textureLoad(layer_depth, pixel, 0))) <= least {
@@ -128,24 +128,22 @@ fn show_fog(in: FullscreenVertexOutput) -> Drawn {
     let depth = textureLoad(figures, pixel, 0);
     let behind = textureLoad(backdrop_depth, on_backdrop(pixel), 0);
     if depth > 0.0 && depth >= behind {
-        return Drawn(glow(sight(in.uv), 0.5, distance_of(depth)), depth);
+        return Drawn(glow(sight(in.uv), distance_of(depth)), depth);
     }
-    // The fog ends where the map was in its first frame, but people on it go on.
+    // The fog ends where the map was when it was drawn, but people on it go on.
     let distance = distance_of(behind);
     let same = same_place(pixel, distance);
     if same.x < 0 {
         let deep = select(rays.deep, 0.0, behind > textureLoad(layer_depth, pixel, 0));
-        return Drawn(over_map(glow(sight(in.uv), 0.5, distance + deep), pixel), behind);
+        return Drawn(over_map(glow(sight(in.uv), distance + deep), pixel), behind);
     }
     return Drawn(over_map(textureLoad(layer, same, 0), pixel), behind);
 }
 
 /// Returns the light of the fog up to a distance in meters straight ahead, and how much it hides.
-///
-/// The ray first looks after this share of a step.
-fn glow(sight: Sight, share: f32, distance: f32) -> vec4<f32> {
+fn glow(sight: Sight, distance: f32) -> vec4<f32> {
     let ray = sight.ray;
-    let first = sight.start + rays.step * share;
+    let first = sight.start + rays.step * 0.5;
     // Each look stands for half of a step on both sides, but there is nothing behind the volume.
     let last = min(sight.end, distance / sight.away + rays.step * 0.5);
     var glow = vec3<f32>(0.0);

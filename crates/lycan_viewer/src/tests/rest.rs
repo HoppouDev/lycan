@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::RenderApp;
 use lycan_map::{Air, Light};
 use lycan_recording::samples::recording;
-use lycan_render::{CurrentWeather, Land, MapView, STILL};
+use lycan_render::{CurrentWeather, Land, MapView};
 
 use super::{
     VIEW, color_at, difference, draw, is_drawing, light, open, open_walk, open_with_someone_at,
@@ -51,8 +51,10 @@ fn nothing_is_drawn_while_time_goes_on_until_someone_moves() {
         stage.world().resource_mut::<Playback>().moment = moment;
         stage.update();
     };
-    // The camera goes to everyone first.
     go_to(&mut stage, Duration::ZERO);
+    // On its way to everyone, the camera may stand still for a moment.
+    let eye = Transform::from_xyz(5.0, 10.0, 20.0).looking_at(Vec3::X * 5.0, Vec3::Y);
+    put_camera(stage.world(), eye);
     run_until(&mut stage, |world| !is_drawing(world));
     for step in 1..100 {
         go_to(&mut stage, Duration::from_millis(90) * step);
@@ -60,11 +62,14 @@ fn nothing_is_drawn_while_time_goes_on_until_someone_moves() {
     }
     go_to(&mut stage, Duration::from_secs(15));
     assert!(is_drawing(stage.world()));
+    // The first trail still waits for its shader.
+    run_until(&mut stage, |world| !is_drawing(world));
 
-    // Only people are averaged again, because the voxels would take many more frames.
-    for _ in 0..=STILL {
-        stage.update();
-    }
+    // A single picture is enough.
+    go_to(&mut stage, Duration::from_secs(16));
+    assert!(is_drawing(stage.world()));
+    stage.update();
+    stage.update();
     assert!(!is_drawing(stage.world()));
 }
 
@@ -176,7 +181,6 @@ fn edges_in_the_dark_are_smooth_while_the_camera_moves() {
     let mut eye = Transform::from_xyz(0.0, 0.0, 15.0).looking_to(Vec3::NEG_Z, up);
     put_camera(stage.world(), eye);
     draw(&mut stage, 60);
-    // The first frame at a new place is no average of others.
     eye.translation.z = 14.9;
     put_camera(stage.world(), eye);
     let picture = take_picture(&mut stage);

@@ -316,7 +316,6 @@ pub(crate) fn show(
         onto: kept(target.main_texture_view()),
         depth: None,
         size,
-        share: 1.0,
     };
     paint(
         &mut context,

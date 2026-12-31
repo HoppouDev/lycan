@@ -23,10 +23,6 @@ struct Rays {
     hot: f32,
     /// Is how much light a meter of the hottest fog holds back.
     fog: f32,
-    /// Counts the frames of the same picture.
-    frame: u32,
-    /// Is how far beside the middle of a pixel this frame looks, in pixels.
-    aside: vec2<f32>,
     /// Is the length of a step through fog.
     step: f32,
     /// Is the time for a cubic meter at the level 0, and how often it doubles until the level 1.
@@ -35,8 +31,6 @@ struct Rays {
     deep: f32,
     /// Is the exposure, the brightness and the saturation of the map.
     film: vec3<f32>,
-    /// Is how much this frame counts in the picture of the map.
-    share: f32,
     /// Is how much of their own colors marked pixels keep, and the exposure of those.
     own: vec2<f32>,
     /// Is where haze that hides those starts and ends in inches, and its falloff.

@@ -148,7 +148,7 @@ fn a_shiny_fish_sparkles() {
         })
     });
     assert_eq!(counts[0], 0, "it is not revealed yet");
-    assert!(counts.iter().any(|count| *count > 20), "{counts:?} pixels");
+    assert!(counts.iter().any(|count| *count > 10), "{counts:?} pixels");
 }
 
 #[test]

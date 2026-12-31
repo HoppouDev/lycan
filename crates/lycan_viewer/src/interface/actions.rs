@@ -15,10 +15,10 @@ use crate::interface::parts::Front;
 use crate::interface::parts::objects::{self, Catalog};
 use crate::interface::parts::people::{List, SORTS};
 use crate::interface::parts::player::{End, Hovered, SPEEDS, set_end};
-use crate::interface::parts::voxels::{DETAILS, LOOKS, WEATHERS, least};
+use crate::interface::parts::voxels::{DETAILS, LOOKS, TEXTURES, WEATHERS, least};
 use crate::objects::Inspector;
 use crate::people::{Chosen, Selection};
-use crate::picture::{Cancel, Painter, TakePicture};
+use crate::picture::TakePicture;
 use crate::playback::Playback;
 use crate::recording::Opened;
 use crate::settings::{PictureSize, Settings, Viewpoint, WeatherChoice};
@@ -38,7 +38,7 @@ pub(crate) const PICTURES: [PictureSize; 3] =
 
 /// Is everything that wishes change.
 #[derive(SystemParam)]
-struct Controls<'w, 's> {
+struct Controls<'w> {
     front: NonSend<'w, Front>,
     settings: ResMut<'w, Settings>,
     pilot: Res<'w, Pilot>,
@@ -51,16 +51,13 @@ struct Controls<'w, 's> {
     hovered: ResMut<'w, Hovered>,
     status: ResMut<'w, Status>,
     opened: Option<Res<'w, Opened>>,
-    painters: Query<'w, 's, (), With<Painter>>,
     moves: MessageWriter<'w, Move>,
     pictures: MessageWriter<'w, TakePicture>,
-    cancel: MessageWriter<'w, Cancel>,
 }
 
 /// Is what `Esc` goes back from, the first of these that applies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
-    Picture,
     Search,
     Object,
     Camera,
@@ -70,8 +67,8 @@ enum Step {
 
 /// Returns the first step that applies.
 fn step_back(applies: impl Fn(Step) -> bool) -> Option<Step> {
-    use Step::{Camera, Chosen, Object, Only, Picture, Search};
-    let steps = [Picture, Search, Object, Camera, Only, Chosen];
+    use Step::{Camera, Chosen, Object, Only, Search};
+    let steps = [Search, Object, Camera, Only, Chosen];
     steps.into_iter().find(|step| applies(*step))
 }
 
@@ -93,7 +90,7 @@ fn act(mut asked: MessageReader<Wish>, mut controls: Controls) {
     }
 }
 
-impl Controls<'_, '_> {
+impl Controls<'_> {
     fn act(&mut self, Wish(action, value): Wish) {
         // Without a recording, there is nothing to change.
         if self.opened.is_none() && action != Action::Dismiss {
@@ -147,7 +144,6 @@ impl Controls<'_, '_> {
                 self.settings.picture = size;
                 self.pictures.write(TakePicture(size));
             }
-            Action::Cancel => drop(self.cancel.write(Cancel)),
             Action::Dismiss => *self.status = Status::Idle,
             Action::Leave => self.leave(),
             Action::Voxels => self.settings.has_voxels = !self.settings.has_voxels,
@@ -157,6 +153,9 @@ impl Controls<'_, '_> {
             Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
             Action::Mist => self.settings.has_mist = !self.settings.has_mist,
+            Action::Textures => {
+                self.settings.textures = TEXTURES[value as usize % TEXTURES.len()];
+            }
             Action::Weather => {
                 let weather = WEATHERS[value as usize % WEATHERS.len()];
                 self.settings.weather = weather;
@@ -349,7 +348,6 @@ impl Controls<'_, '_> {
     /// Goes back one step.
     fn leave(&mut self) {
         let step = step_back(|step| match step {
-            Step::Picture => !self.painters.is_empty(),
             Step::Search => !self.list.search().is_empty() || !self.catalog.search().is_empty(),
             Step::Object => self.inspector.picked().is_some(),
             Step::Camera => self.settings.viewpoint != Viewpoint::Free,
@@ -357,7 +355,6 @@ impl Controls<'_, '_> {
             Step::Chosen => self.chosen.last().is_some(),
         });
         match step {
-            Some(Step::Picture) => drop(self.cancel.write(Cancel)),
             Some(Step::Search) => {
                 self.list.find(String::new());
                 self.catalog.find(String::new());
@@ -380,14 +377,14 @@ mod tests {
 
     #[test]
     fn escape_goes_back_from_the_outside_to_the_inside() {
-        use Step::{Camera, Chosen, Only, Picture, Search};
-        let mut open = vec![Chosen, Only, Camera, Search, Picture];
+        use Step::{Camera, Chosen, Only, Search};
+        let mut open = vec![Chosen, Only, Camera, Search];
         let mut left = Vec::new();
         while let Some(step) = step_back(|step| open.contains(&step)) {
             open.retain(|other| *other != step);
             left.push(step);
         }
-        assert_eq!(left, [Picture, Search, Camera, Only, Chosen]);
+        assert_eq!(left, [Search, Camera, Only, Chosen]);
     }
 
     #[test]

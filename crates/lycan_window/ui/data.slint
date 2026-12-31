@@ -69,6 +69,8 @@ export enum Action {
     cut,
     // Shows or hides mist.
     mist,
+    // Shows textures of a quality from the list.
+    textures,
     // Shows a weather from the list, of which the first one is that of the game.
     weather,
     // Draws less often while another window has the focus.
@@ -105,7 +107,6 @@ export enum Action {
     pictures,
     // Saves a picture in a size from the list.
     save,
-    cancel,
     dismiss,
     recordings,
     // Shows the running game.
@@ -252,8 +253,6 @@ export enum Note {
     none,
     // Takes a while.
     working,
-    // Tells how much of a picture is finished.
-    painting,
     done,
     // Tells where a picture is.
     saved,
@@ -370,6 +369,7 @@ export global Show {
     // Is missing for maps without any.
     in property <bool> has-weather;
     in-out property <bool> has-mist;
+    in-out property <int> textures;
     in-out property <int> weather;
     // Says why there is no map, or nothing.
     in property <string> map-problem;
@@ -399,7 +399,6 @@ export global Show {
 
     in property <Note> note;
     in property <string> note-text;
-    in property <float> note-share;
 
     in property <[string]> picture-sizes;
     in property <[Offer]> offers;

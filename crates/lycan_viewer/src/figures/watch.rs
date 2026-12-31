@@ -15,7 +15,7 @@ use crate::view::View;
 const SEEN: f32 = 0.5;
 /// Is how far the visor of a figure is from its middle, in meters.
 const VISOR: f32 = 1.5 * RADIUS;
-/// Is how long people have to stand still until the view is averaged.
+/// Is how long people have to stand still until the view waits for nobody any more.
 const CALM: Duration = Duration::from_millis(500);
 
 /// Is what the last picture shows.

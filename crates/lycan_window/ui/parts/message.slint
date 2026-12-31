@@ -1,4 +1,4 @@
-import { CircularProgressIndicator, IconButton, LinearProgressIndicator, MaterialPalette, MaterialText, TextButton } from "@material";
+import { CircularProgressIndicator, IconButton, MaterialPalette, MaterialText, TextButton } from "@material";
 import { Action, Do, Note, Show } from "../data.slint";
 import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
@@ -95,7 +95,7 @@ export component Message inherits Card {
                     accessible-role: AccessibleRole.none;
                     width: 20px;
                     height: 20px;
-                    source: root.current == Note.problem ? Icons.error : root.current == Note.jumped ? Icons.history : root.current == Note.painting ? Icons.photo : root.current == Note.seeing ? Icons.people : root.current == Note.hint ? Icons.help : root.current == Note.speed ? Icons.arrow : Icons.done;
+                    source: root.current == Note.problem ? Icons.error : root.current == Note.jumped ? Icons.history : root.current == Note.seeing ? Icons.people : root.current == Note.hint ? Icons.help : root.current == Note.speed ? Icons.arrow : Icons.done;
                     colorize: root.current == Note.problem ? MaterialPalette.error : Theme.quiet;
                 }
             }
@@ -110,11 +110,6 @@ export component Message inherits Card {
                     text: Show.note == Note.none ? root.last-text : Show.note-text;
                     color: Theme.text;
                     wrap: TextWrap.word-wrap;
-                }
-
-                if root.current == Note.painting : LinearProgressIndicator {
-                    height: 4px;
-                    progress: Show.note-share;
                 }
             }
 
@@ -166,19 +161,6 @@ export component Message inherits Card {
 
                 clicked => {
                     Do.act(Action.show-pictures, 0);
-                }
-            }
-
-            if root.current == Note.painting : TextButton {
-                text: "Cancel";
-                tooltip: Do.tip("Don't save the picture", Action.leave, 0);
-
-                changed has-focus => {
-                    root.has-keys = self.has-focus;
-                }
-
-                clicked => {
-                    Do.act(Action.cancel, 0);
                 }
             }
 

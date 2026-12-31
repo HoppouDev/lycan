@@ -3,20 +3,14 @@
 use bevy::prelude::*;
 use lycan_render::Rest;
 
-use crate::picture::Painter;
 use crate::view::View;
 
 /// Lets water flow and wind blow while there is a map.
 ///
 /// Both follow the clock that Bevy sends to all shaders, because changing materials would make
 /// Bevy prepare all of their copies again.
-/// Nothing may move while a picture is painted, because it is an average of many frames.
-pub(crate) fn flow(
-    mut time: ResMut<Time<Virtual>>,
-    view: Single<&Rest, With<View>>,
-    painters: Query<(), With<Painter>>,
-) {
-    match view.is_live && painters.is_empty() {
+pub(crate) fn flow(mut time: ResMut<Time<Virtual>>, view: Single<&Rest, With<View>>) {
+    match view.is_live {
         true => time.unpause(),
         false => time.pause(),
     }
@@ -49,7 +43,7 @@ mod tests {
     #[test]
     fn wind_is_as_fast_as_in_the_game_whatever_the_frame_rate_is() {
         // The clock of the game counts real seconds.
-        let mut rest = Rest::new(1);
+        let mut rest = Rest::default();
         rest.is_live = true;
         for frames in [20, 60, 180] {
             let seconds = wind_after(rest.clone(), frames * 3, Duration::from_secs(1) / frames);
@@ -59,7 +53,7 @@ mod tests {
 
     #[test]
     fn nothing_moves_while_the_map_is_paused() {
-        let seconds = wind_after(Rest::new(1), 60, Duration::from_millis(16));
+        let seconds = wind_after(Rest::default(), 60, Duration::from_millis(16));
         assert!(seconds.abs() < f32::EPSILON, "{seconds} s passed");
     }
 }

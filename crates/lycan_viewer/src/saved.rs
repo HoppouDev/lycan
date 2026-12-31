@@ -5,7 +5,7 @@ use bevy::settings::{ReflectSettingsGroup, SaveSettingsSync, SettingsGroup, Sett
 use lycan_render::Look;
 use lycan_volume::FARTHEST;
 
-use crate::settings::{Detail, LEAST, Settings, WeatherChoice};
+use crate::settings::{Detail, LEAST, Settings, TextureQuality, WeatherChoice};
 
 /// Is the name of the folder for it, beside those of other programs.
 const NAME: &str = "lycan";
@@ -32,6 +32,7 @@ pub(crate) struct Memory {
     pub(crate) has_trails: bool,
     pub(crate) has_map: bool,
     pub(crate) cuts_trees: bool,
+    pub(crate) textures: TextureQuality,
     pub(crate) weather: WeatherChoice,
     pub(crate) has_mist: bool,
     pub(crate) is_steady: bool,
@@ -82,6 +83,7 @@ impl Memory {
             has_trails: settings.has_trails,
             has_map: settings.has_map,
             cuts_trees: settings.cuts_trees,
+            textures: settings.textures,
             weather: settings.weather,
             has_mist: settings.has_mist,
             is_steady: settings.is_steady,
@@ -102,6 +104,7 @@ impl Memory {
         settings.has_trails = self.has_trails;
         settings.has_map = self.has_map;
         settings.cuts_trees = self.cuts_trees;
+        settings.textures = self.textures;
         settings.weather = self.weather;
         settings.has_mist = self.has_mist;
         settings.is_steady = self.is_steady;
@@ -165,6 +168,7 @@ mod tests {
             has_trails: false,
             has_map: false,
             cuts_trees: false,
+            textures: TextureQuality::High,
             weather: WeatherChoice::Fog,
             has_mist: false,
             is_steady: true,

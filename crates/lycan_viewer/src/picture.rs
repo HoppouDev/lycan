@@ -1,4 +1,4 @@
-//! Saves pictures of the view that are larger and smoother than the screen.
+//! Saves pictures of the view that are larger than the screen.
 
 use std::fs;
 use std::io;
@@ -11,11 +11,10 @@ use std::thread::{self, JoinHandle};
 use bevy::camera::SubCameraView;
 use bevy::image::IntoDynamicImageError;
 use bevy::prelude::*;
-use bevy::render::camera::TemporalJitter;
 use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::RequestRedraw;
-use lycan_render::{Look, Rays, Rest, STILL, add_camera, shake};
+use lycan_render::{Look, Rays, Rest, add_camera};
 
 use crate::camera::camera;
 use crate::playback::Playback;
@@ -27,14 +26,12 @@ use crate::wake::Wake;
 
 /// Is the folder for pictures.
 const PICTURES: &str = "pictures";
+/// Is how many frames a picture needs, because what is behind glass builds on the last frames.
+pub(crate) const FRAMES: u32 = 32;
 
 /// Asks for a picture of the view in some size.
 #[derive(Debug, Message)]
 pub(crate) struct TakePicture(pub(crate) PictureSize);
-
-/// Asks to give up on a picture that is not finished.
-#[derive(Debug, Message)]
-pub(crate) struct Cancel;
 
 /// Is why a picture can't be saved.
 #[derive(Debug, thiserror::Error)]
@@ -54,6 +51,8 @@ enum Error {
 pub(crate) struct Painter {
     image: Handle<Image>,
     path: PathBuf,
+    /// Counts the frames in which nothing was missing.
+    frames: u32,
 }
 
 /// Hears from the threads that write files, because a large picture takes seconds.
@@ -113,7 +112,7 @@ pub(crate) fn start(
     painters: Query<(), With<Painter>>,
     opened: Option<Res<Opened>>,
     mut images: ResMut<Assets<Image>>,
-    mut playback: ResMut<Playback>,
+    playback: Res<Playback>,
     mut status: ResMut<Status>,
 ) {
     let asked = asked.read().last().filter(|_| painters.is_empty());
@@ -145,8 +144,7 @@ pub(crate) fn start(
             return;
         }
     };
-    // Everyone has to stand still while the frames are averaged.
-    playback.pause();
+    *status = Status::Working("Saving the picture".to_owned());
     let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     let image = images.add(image);
     let painter = commands.spawn((
@@ -155,8 +153,12 @@ pub(crate) fn start(
         projection,
         *rays,
         *look,
-        Rest::new(look.frames()),
-        Painter { image, path },
+        Rest::default(),
+        Painter {
+            image,
+            path,
+            frames: 0,
+        },
     ));
     let painter = painter.id();
     add_camera(&mut commands, &mut images, painter, -4);
@@ -181,43 +183,23 @@ pub(crate) fn show_folder() -> io::Result<()> {
     Ok(())
 }
 
-/// Gives up on a picture.
-pub(crate) fn cancel(
-    mut commands: Commands,
-    mut asked: MessageReader<Cancel>,
-    painters: Query<(Entity, &Painter)>,
-    mut images: ResMut<Assets<Image>>,
-    mut status: ResMut<Status>,
-) {
-    if asked.read().count() == 0 {
-        return;
-    }
-    for (entity, painter) in &painters {
-        commands.entity(entity).despawn();
-        images.remove(&painter.image);
-        *status = Status::Done("Canceled the picture".to_owned());
-    }
-}
-
-/// Averages frames for a picture, and takes it when there are enough.
+/// Takes a picture as soon as nothing is missing in it.
 pub(crate) fn go_on(
     mut commands: Commands,
-    painter: Option<Single<(Entity, &Painter, &Camera, &mut Rest, &mut TemporalJitter)>>,
-    mut status: ResMut<Status>,
+    painter: Option<Single<(Entity, &mut Painter, &mut Rest)>>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let Some(painter) = painter else {
         return;
     };
-    let (entity, painter, camera, mut rest, mut jitter) = painter.into_inner();
+    let (entity, mut painter, mut rest) = painter.into_inner();
     redraw.write(RequestRedraw);
-    if rest.frame == STILL {
+    if painter.frames == FRAMES {
         return;
     }
-    let left = rest.go_on();
-    jitter.offset = shake(rest.frame, camera.clip_from_view());
-    *status = Status::Painting(rest.share(left));
-    if left == 0 {
+    painter.frames = if rest.go_on() { 0 } else { painter.frames + 1 };
+    rest.needs_map = true;
+    if painter.frames == FRAMES {
         commands
             .spawn(Screenshot::image(painter.image.clone()))
             .observe(keep(entity, painter.clone()));
@@ -234,17 +216,15 @@ fn keep(
     ResMut<Assets<Image>>,
     Query<(), With<Painter>>,
     ResMut<Saved>,
-    ResMut<Status>,
     Option<Res<Wake>>,
 ) {
-    move |captured, mut commands, mut images, painters, mut saved, mut status, wake| {
-        // It may have been canceled while the picture was on its way.
+    move |captured, mut commands, mut images, painters, mut saved, wake| {
+        // Another recording may have been opened while the picture was on its way.
         if !painters.contains(entity) {
             return;
         }
         commands.entity(entity).despawn();
         images.remove(&painter.image);
-        *status = Status::Working("Saving the picture".to_owned());
         let wake = wake.map(|wake| wake.clone());
         let (picture, path) = (captured.image.clone(), painter.path.clone());
         let sender = saved.sender.clone();

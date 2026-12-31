@@ -17,8 +17,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use lycan_map::Sprite;
 
-use super::rain::FAST;
-use super::{chance, sprites};
+use super::{COVERING, chance, sprites};
 use crate::map::characters::Cast;
 use crate::map::haze::HAZE;
 use crate::map::materials::blend;
@@ -704,7 +703,7 @@ impl Material for Specks {
         ])?;
         descriptor.vertex.buffers = vec![layout];
         descriptor.primitive.cull_mode = None;
-        blend(descriptor, FAST);
+        blend(descriptor, COVERING);
         Ok(())
     }
 }

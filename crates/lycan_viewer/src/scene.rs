@@ -16,7 +16,6 @@ use bevy::render::render_resource::PollType;
 use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
 pub use lycan_render::Look;
-use lycan_render::{Rest, STILL};
 
 use crate::camera::{BEAT, EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE};
 use crate::map::{Fitting, Reading};
@@ -39,6 +38,8 @@ const FAR: f32 = 60.0;
 const TURN: f32 = 1e-4;
 /// Is how many frames pass until the time of one has come back from the graphics card.
 const LATE: u32 = 3;
+/// Is enough frames for a view to rest.
+const SETTLED: u32 = 16;
 /// Is enough frames for the shaders to be ready and the camera to stop.
 const WARM_UP: u32 = 60;
 
@@ -224,11 +225,8 @@ impl Scene {
 
     /// Draws until the voxels are finished and the time of the last frame came in.
     fn settle(&mut self) {
-        let world = self.stage.world();
-        let mut view = world.query_filtered::<&Rest, With<View>>();
-        let frames = view.single(world).map_or(0, |rest| rest.voxel_frames);
         // With a map, the view never rests.
-        for _ in 0..=frames + STILL {
+        for _ in 0..SETTLED {
             if !self.is_active() {
                 break;
             }

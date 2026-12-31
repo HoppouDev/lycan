@@ -46,12 +46,12 @@ Without one, the camera is off when nobody moves, and nothing in 3D is drawn at 
 People then only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
 `Desk::plan` in `interface/frames.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
 While another window has the focus, `Settings::is_calm` keeps every view at 15 frames in a second.
-While voxels grow, as in the running game, they are not averaged, because their light would change with each new build.
 
 ### Map
 
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
 Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
+`Settings::textures` limits the size of the textures of both, and another choice reads the files again but only replaces the textures, so changed objects stay as they are.
 Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, and `act.rs` moves it by playing the animations of the game up to the shown moment.
 After a jump in time it starts 8 seconds earlier, so the same moment always looks the same.
 `swing.rs` then lets ears, hair and skirts swing, which only depends on the last frames.
@@ -65,7 +65,7 @@ The recorded value for sitting is also on while someone slides, so `Act` first f
 Recordings say which face someone makes, so there are no rules for that either.
 They are capsules while there is no wardrobe, such as in other games.
 `Rest::is_live` lets the map go on for as long as there is one.
-`clock.rs` stops the clock of wind and water while a picture is saved, which averages many frames.
+`clock.rs` stops the clock of wind and water without a map.
 Everything else needs `Time<Real>`.
 `weather::follow` alone decides on the weather, and gives it to the renderer as a `Change`.
 It comes from the clock of the game at the shown moment, or from `Settings::weather`.
@@ -87,6 +87,8 @@ In the live view, `objects/remote.rs` keeps the running game like `Objects`, thr
 It compares everything that differs from the map with what the game was told last, so nothing else has to report a change.
 `workshop/follow.rs` tells it which game runs.
 The game only answers one window at a time, so `Reach` only promises a change after that answer.
+The game has a landscape in one piece, so the first change of a piece makes `Remote` read it again in a thread and send all pieces as new objects.
+Until the game has made them, their `Reach` is `Soon`, and their changes wait.
 
 ### Layers
 

@@ -2,13 +2,13 @@
 //!
 //! `clrhook` loads this library, and [`lycan::ring`] describes how the events get out again.
 //! No hook may change what a method does, so none of them takes a `&mut`, a `Cell` or a `Slot`.
-//! Only those that make the [edits](lycan::edits) of the user return anything, which are calls of the engine's own methods.
+//! Only those that make the [edits](lycan::edits) of the user return anything, which are calls for the game to make.
 
 use std::cell::Cell;
 use std::iter::once;
 use std::sync::{LazyLock, Mutex};
 
-use clrhook::{Object, Str, call, class, hooks, value};
+use clrhook::{Object, Str, call, class, delegate, hooks, new, value};
 use lycan::edits::{Inbox, Place};
 use lycan::ring::{ACTION, DIRECTION, Kind, NO_ACTION, Ring, SIGNALS};
 
@@ -113,6 +113,76 @@ call! {
     struct Switch<'call> = "Sandbox.Component:set_Enabled" {
         component: FindComponent<'call>,
         is_enabled: bool,
+    }
+}
+
+// The component still counts as enabled after this, which is what others get when they join.
+call! {
+    struct Rest<'call> = "Sandbox.Component:OnDisabledInternal" {
+        component: FindComponent<'call>,
+    }
+}
+
+call! {
+    struct Material = "Sandbox.Material:Load" -> "Sandbox.Material" {
+        path: String,
+    }
+}
+
+delegate! {
+    struct LoadMaterial = "System.Func`2<string, Sandbox.Material>" => fn(path: Str) -> Material {
+        Material { path: path.to_string() }
+    }
+}
+
+call! {
+    struct Prepare<'call> = "Sandbox.VmdlImporter:Prepare" -> "System.Collections.Generic.IEnumerable`1<Sandbox.Model>" {
+        name: String,
+        bytes: Vec<u8>,
+        read: Option<Object<'call>>,
+        material: LoadMaterial,
+        surface: Option<Object<'call>>,
+        data: Option<Object<'call>>,
+    }
+}
+
+new! {
+    struct Steps<'call> = "System.Collections.Generic.List`1<Sandbox.Model>" {
+        steps: Prepare<'call>,
+    }
+}
+
+// The list goes through all steps when it is made, and a hook can only return a call without a result.
+call! {
+    struct Build<'call> = "System.Collections.Generic.List`1<Sandbox.Model>:Clear" {
+        steps: Steps<'call>,
+    }
+}
+
+new! {
+    struct NewObject<'call> = "Sandbox.GameObject" {
+        parent: FindObject<'call>,
+        is_enabled: bool,
+        name: Option<Str<'call>>,
+    }
+}
+
+call! {
+    struct Parse = "Sandbox.Json:ParseToJsonObject" -> "System.Text.Json.Nodes.JsonObject" {
+        json: String,
+    }
+}
+
+call! {
+    struct Fill<'call> = "Sandbox.GameObject:Deserialize" {
+        object: NewObject<'call>,
+        json: Parse,
+    }
+}
+
+call! {
+    struct Remove<'call> = "Sandbox.GameObject:DestroyImmediate" {
+        object: FindObject<'call>,
     }
 }
 
@@ -221,6 +291,39 @@ hooks! {
         let (id, is_enabled) = next(scene, Inbox::next_switch)?;
         let component = FindComponent { directory: scene.directory(), id: guid(id) };
         Some(Switch { component, is_enabled })
+    }
+
+    "Sandbox.Scene:GameTick" => fn on_frame_with_rest(scene: Scene, _seconds: f64) -> Option<Rest> {
+        let id = next(scene, Inbox::next_rest)?;
+        let component = FindComponent { directory: scene.directory(), id: guid(id) };
+        Some(Rest { component })
+    }
+
+    // The object that needs the model comes in the same frame, because the engine soon forgets what nothing uses.
+    "Sandbox.Scene:GameTick" => fn on_frame_with_model(
+        scene: Scene, _seconds: f64,
+    ) -> Option<Build> {
+        let (name, bytes) = next(scene, Inbox::next_model)?;
+        let material = LoadMaterial;
+        let steps = Prepare { name, bytes, read: None, material, surface: None, data: None };
+        Some(Build { steps: Steps { steps } })
+    }
+
+    "Sandbox.Scene:GameTick" => fn on_frame_with_object(
+        scene: Scene, _seconds: f64,
+    ) -> Option<Fill> {
+        let new = next(scene, Inbox::next_object)?;
+        let parent = FindObject { directory: scene.directory(), id: guid(new.parent) };
+        let object = NewObject { parent, is_enabled: false, name: None };
+        Some(Fill { object, json: Parse { json: new.json } })
+    }
+
+    "Sandbox.Scene:GameTick" => fn on_frame_with_removal(
+        scene: Scene, _seconds: f64,
+    ) -> Option<Remove> {
+        let id = next(scene, Inbox::next_removal)?;
+        let object = FindObject { directory: scene.directory(), id: guid(id) };
+        Some(Remove { object })
     }
 }
 

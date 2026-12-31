@@ -14,6 +14,11 @@ use crate::mesh::Mesh;
 const LEAST: usize = 64;
 /// Is how many different pieces with the same texture places are compared with another one.
 const MOST_ALIKE: usize = 8;
+/// Is the least size of a copy compared with the first one.
+///
+/// The game collides with a mesh as if it had at least a hundredth of its size, and people can make
+/// copies smaller.
+const SMALLEST: f32 = 0.1;
 /// Is a piece that others are compared with.
 struct Piece {
     points: Points,
@@ -46,10 +51,11 @@ pub(crate) fn take_apart(mesh: &Mesh) -> Vec<Copies> {
         let key = (triangles.len(), sum_of_uvs(mesh, indices));
         let points = Points::new(mesh, indices);
         let others = alike.entry(key).or_default();
-        let copy = others.iter().take(MOST_ALIKE);
-        let copy = copy
-            .into_iter()
-            .find_map(|other| Some((other.found, other.points.fit(&points)?)));
+        let copy = others.iter().take(MOST_ALIKE).find_map(|other| {
+            let place = other.points.fit(&points)?;
+            let is_large = place.matrix3.x_axis.length() >= SMALLEST;
+            is_large.then_some((other.found, place))
+        });
         match copy {
             Some((number, place)) => found[number].1.push(place),
             None => {

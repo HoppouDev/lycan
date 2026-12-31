@@ -393,13 +393,8 @@ fn shafts_of_light_hold_still() {
     let steps = rows[0].iter().zip(&rows[0][step..]).map(|(a, b)| b - a);
     let edge = steps.fold(0.0, f32::max);
     assert!(edge > 0.3, "the sharpest edge is {edge}");
-    // Averaging frames moves every edge by a part of a pixel, so neighbors count too.
     for next in &rows[1..] {
-        let changes = rows[0].windows(3).zip(&next[1..]).map(|(near, now)| {
-            let least = near.iter().copied().fold(1.0, f32::min);
-            let highest = near.iter().copied().fold(0.0, f32::max);
-            (least - now).max(now - highest)
-        });
+        let changes = rows[0].iter().zip(next).map(|(a, b)| (a - b).abs());
         let change = changes.fold(0.0, f32::max);
         assert!(change < 0.01, "the mist changes by {change}");
     }

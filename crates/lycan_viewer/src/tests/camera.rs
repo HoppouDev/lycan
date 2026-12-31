@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use lycan_recording::PlayerId;
 use lycan_render::Land;
 
-use super::{draw, is_at_rest, open_with_someone_at, put_camera, run_until};
+use super::{draw, is_drawing, open_with_someone_at, put_camera, run_until};
 use crate::camera::{Drive, EYES, Middle, Touch};
 use crate::people::{Chosen, Selection};
 use crate::playback::Playback;
@@ -19,7 +19,7 @@ use crate::view::View;
 #[ignore = "needs a graphics card"]
 fn the_mouse_looks_around_on_the_spot_and_the_wheel_only_changes_the_speed() {
     let mut stage = open_with_someone_at(Vec3::ZERO);
-    run_until(&mut stage, is_at_rest);
+    run_until(&mut stage, |world| !is_drawing(world));
     let mut view = stage.world().query_filtered::<&Transform, With<View>>();
     let before = *view.single(stage.world()).unwrap();
 
@@ -38,7 +38,7 @@ fn the_mouse_looks_around_on_the_spot_and_the_wheel_only_changes_the_speed() {
     assert!(matches!(status, Status::Speed(speed) if *speed > 25.0));
 
     // Nothing may move the camera on, or the view would never rest.
-    run_until(&mut stage, is_at_rest);
+    run_until(&mut stage, |world| !is_drawing(world));
     assert_eq!(*view.single(stage.world()).unwrap(), after);
 }
 
@@ -105,7 +105,7 @@ fn the_middle_is_only_measured_again_after_something_changed() {
 fn held_keys_move_the_camera_out_of_eyes_until_they_are_released() {
     let place = vec3(3.0, 1.0, -2.0);
     let mut stage = open_with_someone_at(place);
-    run_until(&mut stage, is_at_rest);
+    run_until(&mut stage, |world| !is_drawing(world));
     stage.world().resource_mut::<Playback>().moment = Duration::from_secs(5);
     stage.world().resource_mut::<Chosen>().pick(PlayerId::YOU);
     stage.world().resource_mut::<Settings>().viewpoint = Viewpoint::Eyes;

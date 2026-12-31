@@ -1,12 +1,10 @@
-//! Lets a view that rests become smooth, and stops drawing it afterwards.
+//! Stops drawing a view once nothing in it changes any more.
 
 use std::time::Duration;
 
-use bevy::anti_alias::smaa::Smaa;
 use bevy::prelude::*;
-use bevy::render::camera::TemporalJitter;
 use bevy::window::RequestRedraw;
-use lycan_render::{Backdrop, Halved, Look, Rays, Rest, shake};
+use lycan_render::{Backdrop, Halved, Look, Rays, Rest};
 
 use crate::settings::Settings;
 use crate::view::View;
@@ -23,7 +21,7 @@ const SOON: Duration = Duration::from_millis(5);
 /// Is the time between two pictures of a map on its beat, which are 30 in a second.
 pub(crate) const BEAT: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
-/// Tells that something in the view changed, so that averaging has to start over.
+/// Tells that something in the view changed, so that it has to be drawn again.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Stir(pub(crate) bool);
 
@@ -115,12 +113,10 @@ pub(crate) fn rest(
             &mut Camera,
             &Rays,
             &mut Rest,
-            &mut TemporalJitter,
             &GlobalTransform,
             &Look,
             &mut Halved,
             &Backdrop,
-            (Entity, Has<Smaa>),
         ),
         With<View>,
     >,
@@ -128,20 +124,10 @@ pub(crate) fn rest(
     mut pace: Local<Pace>,
     mut stir: ResMut<Stir>,
     (mut motion, mut due): (ResMut<Motion>, Local<Duration>),
-    mut last: Local<Seen>,
-    (mut commands, mut redraw): (Commands, MessageWriter<RequestRedraw>),
+    (mut last, mut was_active): (Local<Seen>, Local<bool>),
+    mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    let (
-        mut camera,
-        rays,
-        mut rest,
-        mut jitter,
-        transform,
-        look,
-        mut halved,
-        backdrop,
-        (view, has_smaa),
-    ) = camera.into_inner();
+    let (mut camera, rays, mut rest, transform, look, mut halved, backdrop) = camera.into_inner();
     let has_map = backdrop.version() > 0;
     let people = motion.next;
     let seen = Seen::new(&camera, transform, rays, *look, backdrop);
@@ -169,41 +155,26 @@ pub(crate) fn rest(
         *pace = Pace::default();
     }
     // Time only tells how fast the view is while the camera moves and nothing waits on purpose.
-    let is_paced = is_new && rest.frame == 0 && !motion.is_calm;
+    let is_paced = is_new && *was_active && !motion.is_calm;
     let is_slow = is_paced && pace.is_slow(time.delta_secs());
     let half = seen.size.map(|side| side.div_ceil(2));
     let was_halved = halved.now.is_some();
     let next = is_slow.then_some(half);
     let is_resized = halved.now != next;
     halved.set_if_neq(Halved { next, ..*halved });
-    // A halved frame can't be averaged with others, and neither can people who move.
     let is_moved = is_new || was_halved || is_resized;
     let is_different = is_moved || is_stirred;
     rest.is_live = has_map;
-    // The map is smooth by itself, and another average would take rain away.
-    let left = match is_different || rest.is_live || people.is_some() {
-        true => rest.start_over(),
-        false => rest.go_on(),
-    };
-    let needs_voxels = rest.needs_map;
+    let is_missing = rest.go_on();
     rest.needs_map |= is_moved || rest.is_live;
-    let is_active = is_different || rest.is_live || needs_voxels || people.is_none() && left > 0;
+    let is_active = is_different || rest.is_live || is_missing;
+    *was_active = is_active;
     if camera.is_active != is_active {
         camera.is_active = is_active;
     }
-    // Averaging smooths edges better, but only once nothing moves.
-    let is_single = rest.frame == 0;
-    match is_single {
-        true if !has_smaa => drop(commands.entity(view).insert(Smaa::default())),
-        false if has_smaa => drop(commands.entity(view).remove::<Smaa>()),
-        _ => {}
-    }
-    if is_active {
-        jitter.offset = shake(rest.frame, camera.clip_from_view());
-    }
     // The next frame may be the same as this one when people are slow or far away.
     let is_due = people.is_some_and(|next| next < SOON);
-    if is_due || is_active && (is_new || was_halved || needs_voxels || people.is_none()) {
+    if is_due || is_active && (is_new || was_halved || is_missing || people.is_none()) {
         redraw.write(RequestRedraw);
     }
 }

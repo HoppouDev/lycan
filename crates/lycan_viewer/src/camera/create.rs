@@ -8,7 +8,6 @@ use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::light::cluster::ClusterConfig;
 use bevy::prelude::*;
-use bevy::render::camera::TemporalJitter;
 use bevy::render::view::NoIndirectDrawing;
 use lycan_render::{HIGH, Halved, Look, Rays, Rest, SUN, add_camera, colors};
 
@@ -37,7 +36,7 @@ pub(crate) fn camera(
         NoIndirectDrawing,
         // Other curves would change the colors, which the legend explains.
         Tonemapping::Linear,
-        TemporalJitter::default(),
+        Smaa::default(),
         RenderLayers::layer(VIEW_LAYER),
     )
 }
@@ -76,9 +75,8 @@ pub(crate) fn create(world: &mut World, picture: Handle<Image>) {
         controller,
         Rays::default(),
         Look::default(),
-        Rest::new(Look::default().frames()),
+        Rest::default(),
         Halved::default(),
-        Smaa::default(),
     ));
     let view = view.id();
     world.resource_scope(|world, mut images: Mut<Assets<Image>>| {

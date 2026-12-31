@@ -21,6 +21,7 @@ use lycan_recording::METERS;
 use super::MAP_LAYER;
 use super::land::{Coat, FRESH, Stock};
 use super::ready::{image, mesh};
+use super::repaint::Repaint;
 use super::shadows::Casters;
 use super::things::{self, Things};
 
@@ -157,6 +158,8 @@ pub struct Cast {
     /// Is a wardrobe that nobody uses yet.
     next: Option<Box<Costumes>>,
     shared: Option<Shared>,
+    /// Has pictures that replace those of the wardrobe.
+    repaint: Option<Repaint>,
     /// Is for how many more frames something may be missing, because not everything arrives at once.
     fresh: u32,
     /// Counts up with each new wardrobe.
@@ -178,9 +181,20 @@ impl Cast {
         self.next = Some(costumes);
     }
 
+    /// Replaces the textures of the wardrobe with the next update.
+    pub fn repaint(&mut self, repaint: Repaint) {
+        self.repaint = Some(repaint);
+    }
+
+    /// Returns new pictures once, with those that they replace.
+    pub(super) fn repainted(&mut self) -> Option<(Repaint, &[Handle<Image>])> {
+        let shared = self.shared.as_ref()?;
+        Some((self.repaint.take()?, &shared.images))
+    }
+
     /// Forgets the wardrobe, so that nobody has a body until there is another one.
     pub fn clear(&mut self) {
-        (self.next, self.shared) = (None, None);
+        (self.next, self.shared, self.repaint) = (None, None, None);
         self.version += 1;
     }
 

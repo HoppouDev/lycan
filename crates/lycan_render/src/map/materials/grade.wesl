@@ -5,8 +5,6 @@
 
 /// Is the alpha of a pixel with that mark (`TONEMAP_EXEMPT_SENTINEL`).
 const MARK: f32 = 16384.0;
-/// Is the least alpha that still counts as one, because something in front can lower it.
-const LEAST_MARK: f32 = 1024.0;
 
 /// Are the numbers of the shader of the game, for which light comes from the left as a row.
 const INSET: mat3x3<f32> = mat3x3<f32>(

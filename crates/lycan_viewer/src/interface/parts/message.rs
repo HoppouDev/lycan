@@ -84,10 +84,6 @@ pub(super) fn show_status(
     };
     let (note, text) = match &*status {
         Status::Working(text) => (Note::Working, text.as_str()),
-        Status::Painting(share) => {
-            show.set_note_share(*share);
-            (Note::Painting, "Painting the picture")
-        }
         Status::Problem(text) => (Note::Problem, text.as_str()),
         Status::Jumped(text) => (Note::Jumped, text.as_str()),
         Status::Saved(_) => (Note::Saved, saved.as_str()),

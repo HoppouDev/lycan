@@ -16,6 +16,7 @@ use super::characters::Costumes;
 use super::heights::Heights;
 use super::land::Land;
 use super::ready::{Ground, Ready, Shape, Standing, image};
+use super::repaint::Repaint;
 
 /// Are the tiles of a sheet that have the pictures of a face, in the order of `faces`.
 const FACE: [u32; 6] = [5, 0, 10, 15, 3, 12];
@@ -122,6 +123,13 @@ fn surroundings(sides: [[u8; 4]; 6]) -> Image {
     };
     let texture = lycan_map::Texture::new(pixels, sides.concat());
     image(texture.expect("six pixels should be a valid texture"))
+}
+
+impl Repaint {
+    /// Returns a single texture with this color.
+    pub fn plain(color: [u8; 4]) -> Self {
+        Repaint::new(vec![texture(1, lycan_map::Content::Colors, |_| color)])
+    }
 }
 
 /// Returns a round shape with this material.
@@ -424,6 +432,14 @@ impl Land {
         self.with(|ready| {
             ready.light = light;
             ready.materials[0].color = Vec3::from_array(color).extend(1.0).to_array();
+        })
+    }
+
+    /// Returns the same map with shapes that have a texture, which is white.
+    pub fn textured(self) -> Self {
+        self.with(|ready| {
+            ready.images.extend(Repaint::plain([255; 4]).0);
+            ready.materials[0].texture = Some(0);
         })
     }
 

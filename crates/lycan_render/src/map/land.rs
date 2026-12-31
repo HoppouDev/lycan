@@ -23,6 +23,7 @@ use super::materials::water::Water;
 use super::objects::{Objects, Part};
 use super::probes;
 use super::ready::{Ground, Ready, Shape, Standing};
+use super::repaint::Repaint;
 use super::sprites::clouds::{self, Cover};
 use super::sprites::rain::{self, Fall};
 use super::{MAP_LAYER, Scenery};
@@ -35,6 +36,9 @@ pub(super) const FRESH: u32 = 3;
 pub struct Land {
     /// Is a map that is not in the world yet.
     pub(super) next: Option<Box<Ready>>,
+    /// Has all pictures of the map, and those that replace them with the next update.
+    images: Vec<Handle<Image>>,
+    repaint: Option<Repaint>,
     /// Has all entities of the map.
     pub(super) root: Option<Entity>,
     /// Has those that would only be in the way of a camera that looks at the map from outside.
@@ -59,6 +63,16 @@ impl Land {
     /// Puts a map into the world with the next update.
     pub fn show(&mut self, ready: Box<Ready>) {
         self.next = Some(ready);
+    }
+
+    /// Replaces the textures of the map with the next update.
+    pub fn repaint(&mut self, repaint: Repaint) {
+        self.repaint = Some(repaint);
+    }
+
+    /// Returns new pictures once, with those that they replace.
+    pub(super) fn repainted(&mut self) -> Option<(Repaint, &[Handle<Image>])> {
+        Some((self.repaint.take()?, &self.images))
     }
 
     /// Removes the map from the world.
@@ -286,6 +300,7 @@ pub(super) fn place(
     }
     *land = Land {
         next: None,
+        repaint: None,
         soil,
         root: Some(root),
         outside: Some(outside),
@@ -297,10 +312,22 @@ pub(super) fn place(
         sky: ready.sky.map(|sky| images[sky].clone()),
         weather: ready.weather,
         heights: Some(ready.heights),
+        images,
     };
 }
 
 impl Stock<'_> {
+    /// Lets Bevy prepare all materials again, because they keep the pictures that they had.
+    pub(super) fn renew(&mut self) {
+        self.surfaces.iter_mut().for_each(|_| ());
+        self.waters.iter_mut().for_each(|_| ());
+        self.glasses.iter_mut().for_each(|_| ());
+        self.faces.iter_mut().for_each(|_| ());
+        self.grounds.iter_mut().for_each(|_| ());
+        self.covers.iter_mut().for_each(|_| ());
+        self.falls.iter_mut().for_each(|_| ());
+    }
+
     /// Adds the material with the textures that belong to it.
     pub(super) fn coat(&mut self, material: &Material, images: &[Handle<Image>]) -> Coat {
         if let Kind::Water(water) = &material.kind {

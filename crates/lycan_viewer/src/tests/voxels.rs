@@ -8,8 +8,8 @@ use lycan_recording::Moment;
 use lycan_render::{Land, Look, Rays, colors};
 
 use super::{
-    color_at, difference, is_at_rest, is_drawing, largest_difference, open_walk, put_camera,
-    run_until, take_last_picture, take_picture,
+    color_at, difference, is_drawing, largest_difference, open_walk, put_camera, run_until,
+    take_last_picture, take_picture,
 };
 use crate::camera::Move;
 use crate::map::Reading;
@@ -30,13 +30,13 @@ fn the_surface_is_where_the_voxels_are_and_has_the_color_of_much_time() {
     run_until(&mut stage, |world| world.contains_resource::<Built>());
 
     // The camera goes to everything first, and must not do that after it was put somewhere.
-    run_until(&mut stage, is_at_rest);
+    run_until(&mut stage, |world| !is_drawing(world));
     stage.world().resource_mut::<Playback>().moment = Duration::from_secs(20);
     let eye = Transform::from_translation(place + vec3(1.0, 1.0, 3.0)).looking_at(place, Vec3::Y);
     let world = stage.world();
     put_camera(world, eye);
     stage.update();
-    run_until(&mut stage, is_at_rest);
+    run_until(&mut stage, |world| !is_drawing(world));
     let picture = take_picture(&mut stage);
 
     let world = stage.world();
@@ -112,7 +112,7 @@ fn the_map_in_2d_adds_up_what_is_above_each_other_and_keeps_its_angle() {
         stage.world().write_message(ask);
         stage.update();
     }
-    run_until(&mut stage, is_at_rest);
+    run_until(&mut stage, |world| !is_drawing(world));
     let picture = take_picture(&mut stage);
 
     let world = stage.world();
@@ -167,7 +167,7 @@ fn someone_in_front_of_the_fog_hides_it() {
         let moment = Duration::from_millis(moment);
         stage.world().resource_mut::<Playback>().moment = moment;
         stage.update();
-        run_until(&mut stage, is_at_rest);
+        run_until(&mut stage, |world| !is_drawing(world));
         let picture = take_picture(&mut stage);
         color_at(&picture, picture.size() / 2)
     });
@@ -222,14 +222,14 @@ fn voxels_that_change_step_by_step_look_like_those_built_at_once() {
                 world.contains_resource::<Built>() && !world.resource::<Workshop>().is_busy()
             });
         }
-        run_until(&mut stage, is_at_rest);
+        run_until(&mut stage, |world| !is_drawing(world));
         let world = stage.world();
         world.resource_mut::<Playback>().moment = Duration::from_secs(30);
         let place = vec3(-4.0, 1.0, 0.0);
         let eye = Transform::from_translation(place + vec3(0.0, 5.0, 9.0));
         put_camera(world, eye.looking_at(place, Vec3::Y));
         stage.update();
-        run_until(&mut stage, is_at_rest);
+        run_until(&mut stage, |world| !is_drawing(world));
         take_picture(&mut stage)
     });
     let ends = [UVec2::ZERO, at_once.size() / 2].map(|pixel| color_at(&at_once, pixel));

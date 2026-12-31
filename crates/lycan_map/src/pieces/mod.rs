@@ -193,6 +193,15 @@ mod tests {
     }
 
     #[test]
+    fn tiny_rocks_are_no_copies_of_large_ones() {
+        let mut merged = rock(0);
+        merged.append(&rock(1).turned(place(0.05, 1.0, Vec3::X * 900.0)));
+        let pieces = take_apart(&merged);
+        let counts: Vec<_> = pieces.iter().map(|piece| piece.places.len()).collect();
+        assert_eq!(counts, [1, 1]);
+    }
+
+    #[test]
     fn large_shapes_become_small_parts() {
         let groups = arrange(
             &tube(5000, 10.0, 400.0),

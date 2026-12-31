@@ -318,27 +318,3 @@ export component Stopping inherits Dialog {
         wrap: TextWrap.word-wrap;
     }
 }
-
-// Asks before a picture is lost.
-export component Leaving inherits Dialog {
-    title: "Quit without the picture?";
-    default-action-text: "Stay here";
-    actions: ["Quit"];
-    description: "The picture isn't finished, and would be lost.";
-
-    default-action-clicked => {
-        root.close();
-    }
-
-    action-clicked(index) => {
-        root.close();
-        Do.act(Action.quit, 1);
-    }
-
-    MaterialText {
-        width: min(root.width - 80px, 360px);
-        text: root.description;
-        color: Theme.text;
-        wrap: TextWrap.word-wrap;
-    }
-}

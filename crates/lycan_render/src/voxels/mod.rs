@@ -21,7 +21,7 @@ use self::textures::Textures;
 use crate::layer::{Layer, half};
 use crate::map::camera::{Backdrop, MapView};
 use crate::rest::Rest;
-use crate::stroke::{Stroke, cleared, emptied, kept, paint};
+use crate::stroke::{Stroke, cleared, emptied, paint};
 
 pub(crate) use self::pipelines::prepare;
 pub use self::rays::{Look, Rays};
@@ -95,39 +95,29 @@ struct Canvas<'a> {
 }
 
 impl Canvas<'_> {
-    /// Adds this frame of the map to its picture.
+    /// Replaces the picture of the map with this frame.
     fn draw_map(&self, context: &mut RenderContext) {
-        let [last, next] = self.layer.maps();
-        let last = self
-            .pass
-            .bind_before(context.render_device(), self.cache, last);
         let stroke = Stroke {
             name: "map",
-            pipelines: &[self.pipelines.blend_map],
-            before: Some(&last),
-            onto: emptied(next),
+            pipelines: &[self.pipelines.draw_map],
+            before: None,
+            onto: emptied(&self.layer.map),
             depth: Some(cleared(&self.layer.map_depth, 0.0)),
             size: self.layer.pixels(),
-            share: 1.0,
         };
         paint(context, self.group, stroke);
     }
 
-    /// Adds a frame to the picture of the voxels.
+    /// Draws the picture of the voxels.
     fn draw_voxels(&self, context: &mut RenderContext, look: Look) {
         let layer = self.layer;
         let stroke = Stroke {
             name: "layer",
             pipelines: &[self.pipelines.alone],
             before: None,
-            onto: match layer.frames {
-                0 => emptied(&layer.color),
-                _ => kept(&layer.color),
-            },
+            onto: emptied(&layer.color),
             depth: (look == Look::Surface).then(|| cleared(&layer.depth, 0.0)),
             size: layer.pixels(),
-            // The first frame only shows the voxels at once, so the second one replaces it.
-            share: 1.0 / layer.frames.max(1) as f32,
         };
         match look {
             Look::Fog => self.draw_fog(context, stroke),
@@ -149,7 +139,6 @@ impl Canvas<'_> {
             onto: emptied(&layer.coarse[1]),
             depth: None,
             size: half(size),
-            share: 1.0,
         };
         paint(context, self.group, first);
         let second = Stroke {
@@ -159,7 +148,6 @@ impl Canvas<'_> {
             onto: emptied(&layer.coarse[0]),
             depth: Some(cleared(&layer.coarse_depth, 1.0)),
             size,
-            share: 1.0,
         };
         paint(context, self.group, second);
         let third = Stroke {
@@ -195,23 +183,16 @@ pub(crate) fn draw(
     };
     let cache = sources.cache.as_ref();
     let Some(pipelines) = pass.find(cache, *look) else {
-        rest.tell(0);
+        rest.tell(true);
         return;
     };
     let map = backdrop.filter(|_| layer.has_map());
     let map = map.and_then(|backdrop| sources.map_of(backdrop));
     let device = context.render_device();
-    let group = prepass.depth_only_view().and_then(|figures| {
-        let kept = map.map(|[map, _]| [map, &layer.depth]);
-        let voxels = match look {
-            Look::Fog => kept,
-            // Nothing may read a picture that is drawn.
-            Look::Surface | Look::Flat => map,
-        };
-        let all = sources.bind(device, &pass, figures, map)?;
-        Some((all, sources.bind(device, &pass, figures, voxels)?))
-    });
-    let Some((group, voxels)) = group else {
+    let group = prepass
+        .depth_only_view()
+        .and_then(|figures| sources.bind(device, &pass, figures, map));
+    let Some(group) = group else {
         return;
     };
     let group = (&group, &[view.offset, index.index()][..]);
@@ -227,25 +208,19 @@ pub(crate) fn draw(
         canvas.draw_map(&mut context);
     }
     // Without the picture of the map, this frame would have to be drawn again.
-    if map.is_some() || !layer.has_map() {
-        if layer.frames <= rest.voxel_frames {
-            if layer.frames == 0 && map.is_some() {
-                layer.keep_map(&mut context);
-            }
-            let canvas = Canvas {
-                group: (&voxels, group.1),
-                ..canvas
-            };
-            canvas.draw_voxels(&mut context, *look);
-            layer.frames += 1;
+    if !layer.is_drawn && (map.is_some() || !layer.has_map()) {
+        if map.is_some() {
+            layer.keep_map(&mut context);
         }
-        layer.go_on();
+        canvas.draw_voxels(&mut context, *look);
+        layer.is_drawn = true;
     }
-    // Parts of the map are missing until all of its shaders are ready.
-    if map.is_some() && cache.waiting_pipelines().next().is_some() {
-        layer.start_over();
+    // Parts of the map and figures are missing until all of their shaders are ready.
+    let is_waiting = cache.waiting_pipelines().next().is_some();
+    if map.is_some() && is_waiting {
+        layer.is_drawn = false;
     }
-    rest.tell(layer.frames);
+    rest.tell(is_waiting || !layer.is_drawn);
 
     let finished = pass.finish(context.render_device(), cache, &layer);
     let stroke = Stroke {
@@ -255,7 +230,6 @@ pub(crate) fn draw(
         onto: target.get_color_attachment(),
         depth: (*look != Look::Flat).then(|| depth.get_attachment(StoreOp::Store)),
         size: layer.pixels(),
-        share: 1.0,
     };
     paint(&mut context, group, stroke);
 }

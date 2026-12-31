@@ -20,8 +20,6 @@ pub(crate) struct Stroke<'a> {
     pub(crate) onto: RenderPassColorAttachment<'a>,
     pub(crate) depth: Option<RenderPassDepthStencilAttachment<'a>>,
     pub(crate) size: UVec2,
-    /// Is how much the pass counts, if it adds to an average.
-    pub(crate) share: f32,
 }
 
 /// Fills a picture. `group` has what all passes of a view need.
@@ -45,8 +43,6 @@ pub(crate) fn paint(context: &mut RenderContext, group: (&BindGroup, &[u32]), st
     if let Some(before) = stroke.before {
         drawing.set_bind_group(1, before, &[]);
     }
-    let share = stroke.share;
-    drawing.set_blend_constant(LinearRgba::new(share, share, share, share));
     for pipeline in stroke.pipelines {
         drawing.set_render_pipeline(pipeline);
         drawing.draw(0..3, 0..1);

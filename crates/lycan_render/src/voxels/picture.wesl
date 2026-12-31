@@ -10,7 +10,7 @@ import lycan_render::voxels::volume::view;
 /// Is the picture from the pass before, which has the voxels without people for the last pass.
 @group(1) @binding(0) var layer: texture_2d<f32>;
 @group(1) @binding(1) var layer_depth: texture_depth_2d;
-/// Is the last picture of the map, and where it is.
+/// Is the finished picture of the map, and where it is.
 @group(1) @binding(2) var backdrop: texture_2d<f32>;
 @group(1) @binding(3) var backdrop_depth: texture_depth_2d;
 

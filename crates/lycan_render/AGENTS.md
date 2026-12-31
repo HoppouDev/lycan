@@ -8,17 +8,15 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 ## Views that rest
 
 `layer.rs` keeps the voxels and the map as two pictures, because sending rays takes far longer than everything else.
-Rays are only sent again when something in `Shown` differs, and until enough frames are averaged.
-Trails and capsules are drawn in front of both pictures, and averaged once the voxels are finished if there is no map.
+Rays are only sent again when something in `Shown` differs, or while a shader is missing.
+Trails and capsules are drawn in front of both pictures.
 
-`Rest` tells how far a view has come, and the program that uses this library calls `Rest::go_on` for each frame.
+`Rest` tells whether something is missing in the last frame, and the program that uses this library calls `Rest::go_on` for each frame.
 `Rest::is_live` lets the map go on, with water that flows and plants that sway.
-Each frame is then blended into the last ones where nothing moved away, except for what is as fast as rain.
-Nothing may average the finished view again, because that would take the rain away.
 Otherwise the last picture of the map stays until the view changes.
 
-A view whose frames are not averaged, which is every one with a map, gets smooth edges from Bevy's `Smaa`.
-That compares colors as if they were spread as eyes see them, so `average.rs` bends them before it and undoes that afterwards.
+No frame is mixed with others, so each one gets smooth edges from Bevy's `Smaa`.
+That compares colors as if they were spread as eyes see them, so `edges.rs` bends them before it and undoes that afterwards.
 Without this, edges in the dark stay jagged.
 
 ## Voxels
@@ -26,10 +24,10 @@ Without this, edges in the dark stay jagged.
 Rays jump over everything that is empty or below the least level, by what `jumps.rs` in [lycan_volume](../lycan_volume/AGENTS.md) packs for the shader.
 Fog first gets a ray for every fourth pixel in both directions, then for every second one, and then for the rest.
 Each time, pixels whose neighbors look the same are blended from them, and need no ray.
-Characters are part of the map and move, so voxels must not depend on where it is after their first frame.
-The surface ignores the map until it is shown, and fog ends where the map was in that first frame.
+Characters are part of the map and move, so voxels must not depend on where it is after they were drawn.
+The surface ignores the map until it is shown, and fog ends where the map was then.
 `show_fog` calculates it anew for pixels where something moved since.
-It takes the fog of the pixel next to it at edges, which only shake, because a few rays all over the picture take as long as many.
+It takes the fog of the pixel next to it at edges of plants, which only sway, because a few rays all over the picture take as long as many.
 
 ## Map
 
@@ -45,7 +43,7 @@ Crowns of trees and far scenery are below `Land::outside`, which only shows whil
 ## Light
 
 The map has the light and the colors of the game, which are not those of Bevy.
-`light.wesl` lights each surface, and `grade.wesl` turns the light into colors once `blend_map` in `voxels/map.wesl` adds the frame to the picture of the map.
+`light.wesl` lights each surface, and `grade.wesl` turns the light into colors in `draw_map` in `voxels/map.wesl`.
 Surfaces reflect the sun, and the pictures of `probes.rs` where the map has some, which is only near its start.
 `probes.wesl` blends those as the game does, so they carry other numbers than what Bevy means by them.
 Mist near them gets light from their blurriest level, blended with the same ranks.
@@ -64,7 +62,7 @@ Those shadows miss what is thinner than a few centimeters, or as close as that t
 `contact.wesl` finds these in the depth of the picture like the game does, but only for solid surfaces that the sun reaches, because nothing else is in that depth.
 
 Characters keep about half of their own colors, so their pixels have `MARK` as alpha, and `grade.wesl` looks for that.
-In haze they lose them, so `layer.rs` gives `blend_map` the haze after it noticed what changed, because voxels stay the same.
+In haze they lose them, so `layer.rs` gives `draw_map` the haze after it noticed what changed, because voxels stay the same.
 Whatever light goes through has to blend with `see_through` in `materials/mod.rs`, or the mark behind it gets lost.
 
 ## Air
@@ -87,8 +85,7 @@ All clouds share one square on the whole view, whose shader goes through them fr
 With a square for each cloud, most of the time went into clouds behind others.
 Only the material of the clouds changes, whenever one of them ends, and that of the rain while it gets heavier.
 Rain ends at the heights of `heights.rs`, which leaves don't raise.
-Clouds leave the alpha of the picture alone, but fast sprites lower it, and `blend_map` then takes those pixels from the newest frame.
-Otherwise the average of the last frames would hide drops.
+Sprites leave the alpha of the picture alone, which says where there is a map and what keeps its own color.
 
 ## Materials
 
@@ -104,6 +101,7 @@ Both add the haze before them themselves.
 Bumps need the directions of the texture, which only the meshes of materials with bumps keep.
 Bevy binds all of these materials together, because sorting copies by material takes the processor longer than everything else.
 Cards that can't do that take the other branch of each `@if(BINDLESS)`, so both need a new texture.
+`Repaint` replaces all pictures at once, and a frame later has all materials prepared again, because they keep the pictures that they had.
 
 The pass for the depth cuts all holes, and the one for the color only draws where the depth is exactly the same, so both have to move corners in the same way.
 Bevy draws water and glass after everything else on the map and gives them the picture and the depth of that, so rays end at the ground below the water.
@@ -142,12 +140,13 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | Files | Job |
 | --- | --- |
 | `lib.rs` | Adds all passes in their order |
-| `rest.rs`, `layer.rs`, `average.rs` | Bring a view to rest, keep its pictures, and average its frames |
+| `rest.rs`, `layer.rs`, `edges.rs` | Bring a view to rest, keep its pictures, and make its edges smooth |
 | `stroke.rs` | Fills a picture with one pass |
 | `voxels/` | Keeps the voxels on the graphics card, and shows them as `surface.wesl`, `fog.wesl` or `flat.wesl` |
 | `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |
-| `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and add a frame to that of the map |
+| `voxels/picture.wesl`, `voxels/map.wesl` | Read the pictures of other passes, and give that of the map its colors |
 | `map/` | Puts maps into the world, with their cameras, their light and their shadows |
+| `map/repaint.rs` | Replaces the textures of the map and of characters by sharper or simpler ones |
 | `map/objects.rs` | Changes where objects of the map are, and whether they are shown |
 | `map/outlines.rs` | Draws what others bump into of objects as lines |
 | `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |

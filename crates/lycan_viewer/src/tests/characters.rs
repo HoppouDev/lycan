@@ -313,7 +313,7 @@ fn fog_follows_people_who_walk_while_the_view_rests() {
     let left = largest_difference(&shoot(before, away), &shoot(away, away));
     assert!(left < 0.05, "someone who left changes a pixel by {left}");
 
-    // Edges shake, so only the middle of the hand is always the same.
+    // The hand is in the middle of the picture.
     let mut hand = |from, to| {
         let picture = shoot(from, to);
         color_at(&picture, picture.size() / 2)

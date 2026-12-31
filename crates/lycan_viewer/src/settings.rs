@@ -60,6 +60,30 @@ impl WeatherChoice {
     }
 }
 
+/// Is how sharp the textures of the map and of characters are.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+pub(crate) enum TextureQuality {
+    /// Leaves more memory of the graphics card to the game.
+    Low,
+    #[default]
+    Medium,
+    /// Is everything that the game has.
+    High,
+}
+
+impl TextureQuality {
+    /// Returns the most pixels on a side of a texture, for the map and for characters.
+    ///
+    /// Bodies and faces fill whole textures, while those of the map repeat.
+    pub(crate) fn most(self) -> [u32; 2] {
+        match self {
+            TextureQuality::Low => [512, 1024],
+            TextureQuality::Medium => [1024, 2048],
+            TextureQuality::High => [4096, 4096],
+        }
+    }
+}
+
 /// Says what to show and how.
 #[derive(Clone, Debug, PartialEq, Resource)]
 pub(crate) struct Settings {
@@ -94,6 +118,7 @@ pub(crate) struct Settings {
     pub(crate) has_map: bool,
     /// Leaves out what hides the map from outside, such as crowns of trees.
     pub(crate) cuts_trees: bool,
+    pub(crate) textures: TextureQuality,
     pub(crate) weather: WeatherChoice,
     /// Shows mist with shafts of light, which the game only has with volumetric fog.
     pub(crate) has_mist: bool,
@@ -140,6 +165,7 @@ impl Default for Settings {
             has_trails: true,
             has_map: true,
             cuts_trees: true,
+            textures: TextureQuality::default(),
             weather: WeatherChoice::default(),
             has_mist: true,
             is_steady: false,

@@ -2,14 +2,19 @@
 //!
 //! The game undoes them when the connection ends.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
-use lycan::edits::{Edit, Place, Sender, Value};
-use lycan_map::Ids;
+use lycan::edits::{Edit, NewObject, Place, Sender, Value};
+use lycan_map::{Error, Fragment, Ids};
 use lycan_render::Objects;
+
+use crate::wake::Wake;
 
 /// Is how long to wait before looking for the hooks again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -29,6 +34,8 @@ pub(crate) enum Reach {
     Game,
     /// Means that it changes as well, but can't hide the object.
     Visible,
+    /// Means that it changes as well, once it has taken apart the landscape that the object is a piece of.
+    Soon,
     /// Means that the game takes the changes of another window.
     Taken,
     /// Means that no running game is shown.
@@ -37,6 +44,19 @@ pub(crate) enum Reach {
     NoHooks,
     /// Means that the game does not know the object, because it is only a part of something.
     Part,
+}
+
+/// Says how far the game is with a landscape, which it has in one piece at first.
+#[derive(Debug)]
+enum Landscape {
+    /// Means that a thread reads its pieces, and this is never locked for long.
+    Read(Mutex<Receiver<Result<Vec<Fragment>, Error>>>),
+    /// Means that the game still makes objects of its pieces.
+    Sent,
+    /// Means that the game has all of them.
+    Apart,
+    /// Means that it stays in one piece, because its files are missing or have something unknown.
+    Whole,
 }
 
 /// Has an edit for each object and component, and says whether it is about a place.
@@ -52,6 +72,8 @@ pub(crate) struct Remote {
     is_refused: bool,
     /// Has what the game was told, for each object and component.
     sent: Edits,
+    /// Has the landscapes with changed pieces, by their numbers.
+    landscapes: HashMap<usize, Landscape>,
     tried: Option<Instant>,
 }
 
@@ -66,16 +88,29 @@ impl Remote {
 
     /// Returns what a change of an object does in the running game.
     pub(crate) fn reach(&self, object: &lycan_render::Object) -> Reach {
+        let ids = object.known.ids.as_ref();
+        let landscape = ids.and_then(|ids| ids.landscape);
+        let state = landscape.and_then(|landscape| self.landscapes.get(&landscape));
         match &self.game {
             None => Reach::NoGame,
-            Some(_) if own_ids(object).is_none() => Reach::Part,
+            Some(_) if ids.is_none() || matches!(state, Some(Landscape::Whole)) => Reach::Part,
             Some(_) if !self.is_welcome() => match self.is_refused {
                 true => Reach::Taken,
                 false => Reach::NoHooks,
             },
-            Some(_) if object.is_drawn() && !can_hide(object.known.ids.as_ref()) => Reach::Visible,
+            Some(_) if object.is_drawn() && !can_hide(ids) => Reach::Visible,
+            Some(_) if landscape.is_some() && !matches!(state, Some(Landscape::Apart)) => {
+                Reach::Soon
+            }
             Some(_) => Reach::Game,
         }
+    }
+
+    /// Returns everything that changes the reach of an object.
+    fn looks(&self) -> (bool, bool, usize) {
+        let landscapes = self.landscapes.values();
+        let done = landscapes.filter(|one| matches!(one, Landscape::Apart | Landscape::Whole));
+        (self.is_welcome(), self.is_refused, done.count())
     }
 
     /// Returns whether the game answered that it takes the changes.
@@ -109,8 +144,88 @@ impl Remote {
         }
         if is_gone {
             (self.sender, self.sent) = (None, HashMap::new());
+            self.landscapes.clear();
+        }
+        if !is_busy {
+            let landscapes = self.landscapes.values_mut();
+            landscapes
+                .filter(|one| matches!(one, Landscape::Sent))
+                .for_each(|one| *one = Landscape::Apart);
         }
         is_busy && !is_gone
+    }
+
+    /// Starts to read each landscape of which someone changed a piece.
+    fn read(&mut self, objects: &Objects, wake: Option<&Wake>) {
+        // A game that takes the changes of another window would never get the pieces.
+        let Some(game) = self.game.as_ref().filter(|_| self.is_welcome()) else {
+            return;
+        };
+        for (number, object) in objects.all().iter().enumerate() {
+            let is_changed = objects.moved(number).is_some()
+                || !objects.is_visible(number)
+                || objects.is_passable(number);
+            let ids = object.known.ids.as_ref().filter(|_| is_changed);
+            let Some(landscape) = ids.and_then(|ids| ids.landscape) else {
+                continue;
+            };
+            let Some(id) = id(objects, landscape) else {
+                continue;
+            };
+            self.landscapes.entry(landscape).or_insert_with(|| {
+                let (sender, news) = mpsc::channel();
+                let (map, wake) = (game.scene.clone(), wake.cloned());
+                thread::spawn(move || {
+                    // Nobody waits any more when the connection ended meanwhile.
+                    let _ = sender.send(Fragment::all(&map, id));
+                    if let Some(Wake(wake)) = wake {
+                        wake();
+                    }
+                });
+                Landscape::Read(Mutex::new(news))
+            });
+        }
+    }
+
+    /// Sends the pieces of landscapes that were read meanwhile, and returns whether there were any.
+    fn receive(&mut self, objects: &Objects) -> bool {
+        let Some(sender) = &mut self.sender else {
+            return false;
+        };
+        let mut is_any = false;
+        for (number, landscape) in &mut self.landscapes {
+            let Landscape::Read(news) = landscape else {
+                continue;
+            };
+            let news = news.get_mut().unwrap_or_else(PoisonError::into_inner);
+            let fragments = match news.try_recv() {
+                Err(TryRecvError::Empty) => continue,
+                // The thread ended early, so something is wrong with the files.
+                Err(TryRecvError::Disconnected) => None,
+                Ok(fragments) => fragments
+                    .inspect_err(|e| warn!("Can't take a landscape apart: {e}"))
+                    .ok(),
+            };
+            // They differ when the files changed after the map was read.
+            let fragments = fragments.filter(|all| are_pieces(objects, *number, all));
+            is_any = true;
+            *landscape = match (id(objects, *number), fragments) {
+                (Some(parent), Some(fragments)) => {
+                    for fragment in fragments {
+                        sender.create(&NewObject {
+                            parent,
+                            id: fragment.object,
+                            name: fragment.name,
+                            model: fragment.model,
+                            json: fragment.json,
+                        });
+                    }
+                    Landscape::Sent
+                }
+                _ => Landscape::Whole,
+            };
+        }
+        is_any
     }
 
     /// Tells the game what is different from the last time.
@@ -118,7 +233,7 @@ impl Remote {
         let Some(sender) = &mut self.sender else {
             return;
         };
-        let wanted = wanted(objects);
+        let wanted = wanted(objects, &self.landscapes);
         changes(&self.sent, &wanted)
             .iter()
             .for_each(|edit| sender.push(edit));
@@ -126,10 +241,21 @@ impl Remote {
     }
 }
 
-/// Returns the ids of an object, unless the game only has it as a part of something.
-fn own_ids(object: &lycan_render::Object) -> Option<&Ids> {
-    let ids = object.known.ids.as_ref();
-    ids.filter(|ids| ids.landscape.is_none())
+/// Returns the id by which the game knows the object with a number.
+fn id(objects: &Objects, number: usize) -> Option<[u8; 16]> {
+    Some(objects.get(number)?.known.ids.as_ref()?.object)
+}
+
+/// Returns whether these are all pieces that the map in the view has of a landscape.
+fn are_pieces(objects: &Objects, landscape: usize, fragments: &[Fragment]) -> bool {
+    let ids = objects
+        .all()
+        .iter()
+        .filter_map(|one| one.known.ids.as_ref());
+    let ids = ids.filter(|ids| ids.landscape == Some(landscape));
+    let known: HashSet<_> = ids.map(|ids| &ids.object).collect();
+    let read = fragments.iter().flat_map(|fragment| &fragment.copies);
+    read.collect::<HashSet<_>>() == known
 }
 
 /// Returns whether the game can hide an object that it shows.
@@ -153,28 +279,52 @@ fn changes(sent: &Edits, wanted: &Edits) -> Vec<Edit> {
 }
 
 /// Returns everything that the game has to change to be like the map in the view.
-fn wanted(objects: &Objects) -> Edits {
+///
+/// Changes of pieces have to wait for the landscape that they are in.
+fn wanted(objects: &Objects, landscapes: &HashMap<usize, Landscape>) -> Edits {
+    let is_apart = |number: usize| {
+        let landscape = landscapes.get(&number);
+        matches!(landscape, Some(Landscape::Sent | Landscape::Apart))
+    };
     let mut wanted = HashMap::new();
     for (number, object) in objects.all().iter().enumerate() {
-        let Some(ids) = own_ids(object) else {
+        let ids = object.known.ids.as_ref();
+        let Some(ids) = ids.filter(|ids| ids.landscape.is_none_or(is_apart)) else {
             continue;
         };
         if let Some(moved) = objects.moved(number) {
             let before = original(ids);
+            let landscape = ids.landscape.and_then(|landscape| objects.get(landscape));
+            let (old, new) = match landscape {
+                None => (object.original(), moved),
+                // The view has a piece at its middle, but the game has it where its model starts.
+                Some(landscape) => {
+                    let old = landscape.original() * before;
+                    let start = old.translation - object.original().translation;
+                    (old, moved * old.with_translation(start))
+                }
+            };
             let edit = Edit {
                 id: ids.object,
-                now: Value::At(place(&within(&before, &object.original(), &moved))),
+                now: Value::At(place(&within(&before, &old, &new))),
                 before: Value::At(place(&before)),
             };
             wanted.insert((ids.object, true), edit);
         }
-        let hidden = ids.models.iter().filter(|_| !objects.is_shown(number));
-        let passable = ids.colliders.iter();
-        let passable = passable.filter(|_| objects.is_passable(number));
+        // Its pieces replace all of a landscape, but whoever joins has to get it whole.
+        let is_replaced = is_apart(number);
+        let now = match is_replaced {
+            true => Value::Resting,
+            false => Value::Enabled(false),
+        };
+        let is_hidden = is_replaced || !objects.is_shown(number);
+        let is_passable = is_replaced || objects.is_passable(number);
+        let hidden = ids.models.iter().filter(|_| is_hidden);
+        let passable = ids.colliders.iter().filter(|_| is_passable);
         wanted.extend(hidden.chain(passable).map(|id| {
             let edit = Edit {
                 id: *id,
-                now: Value::Enabled(false),
+                now,
                 before: Value::Enabled(true),
             };
             ((*id, false), edit)
@@ -219,18 +369,24 @@ fn place(at: &Transform) -> Place {
 pub(crate) fn follow(
     objects: Res<Objects>,
     mut remote: ResMut<Remote>,
+    wake: Option<Res<Wake>>,
     mut redraw: MessageWriter<RequestRedraw>,
 ) {
-    // Only the answer of the game changes what the card says.
+    // The card only has to change when this does.
     let inner = remote.bypass_change_detection();
-    let before = (inner.is_welcome(), inner.is_refused);
-    if inner.connect() || objects.is_changed() {
+    let before = inner.looks();
+    // A new connection has no landscapes yet, so nothing is missed.
+    if inner.connect() || inner.receive(&objects) || objects.is_changed() {
         inner.tell(&objects);
     }
     if inner.flush() {
         redraw.write(RequestRedraw);
     }
-    if (inner.is_welcome(), inner.is_refused) != before {
+    let is_other = inner.looks() != before;
+    if is_other || objects.is_changed() {
+        inner.read(&objects, wake.as_deref());
+    }
+    if is_other {
         remote.set_changed();
     }
 }
@@ -316,17 +472,15 @@ mod tests {
                 landscape: None,
             }),
         };
-        let mut part = known(None, 9.0, 30);
-        part.ids.as_mut().unwrap().landscape = Some(0);
-        let mut objects = Objects::new(vec![known(None, 5.0, 10), known(Some(0), 10.0, 20), part]);
-        assert!(wanted(&objects).is_empty());
+        let mut objects = Objects::new(vec![known(None, 5.0, 10), known(Some(0), 10.0, 20)]);
+        let whole = HashMap::new();
+        assert!(wanted(&objects, &whole).is_empty());
         let mut place = objects.place(0).unwrap();
         place.translation.y = 7.0;
         objects.put(0, &place);
         objects.show(0, false);
         objects.let_pass(1, true);
-        objects.show(2, false);
-        let wanted = wanted(&objects);
+        let wanted = wanted(&objects, &whole);
         // The inner one comes along by itself, but only the outer one hides both.
         let mut keys: Vec<_> = wanted
             .keys()
@@ -344,11 +498,93 @@ mod tests {
         assert_eq!(changes(&Edits::new(), &wanted).len(), 4);
         assert!(changes(&wanted, &wanted).is_empty());
         objects.reset(0);
-        let mut undone: Vec<_> = changes(&wanted, &super::wanted(&objects))
+        let mut undone: Vec<_> = changes(&wanted, &super::wanted(&objects, &whole))
             .iter()
             .map(|edit| (edit.id[0], edit.now == edit.before))
             .collect();
         undone.sort_unstable();
         assert_eq!(undone, [(10, true), (11, true), (21, true)]);
+    }
+
+    #[test]
+    fn pieces_wait_until_their_landscape_is_apart() {
+        let id = |last: u8| [last; 16];
+        let known = |at: &Transform, local, first: u8, landscape| lycan_map::Object {
+            name: "rock".to_owned(),
+            within: String::new(),
+            parent: None,
+            place: at.translation,
+            turn: at.rotation,
+            scale: at.scale,
+            obstacles: Vec::new(),
+            ids: Some(Ids {
+                object: id(first),
+                local,
+                models: vec![id(first + 1)],
+                colliders: vec![id(first + 2)],
+                landscape,
+            }),
+        };
+        let (landscape, copy) = (at(50.0, 0.7, 2.0), at(-20.0, 2.0, 0.5));
+        let whole = landscape.compute_affine();
+        let copy = copy.compute_affine();
+        let local = whole.inverse() * copy * whole;
+        let middle = Transform::from_xyz(30.0, 40.0, 5.0);
+        let mut objects = Objects::new(vec![
+            known(&landscape, Affine3A::IDENTITY, 1, None),
+            known(&middle, local, 4, Some(0)),
+        ]);
+        let moved = at(-7.0, 1.0, 3.0);
+        objects.put(1, &moved);
+        objects.let_pass(1, true);
+        assert!(wanted(&objects, &HashMap::new()).is_empty());
+
+        let wanted = wanted(&objects, &HashMap::from([(0, Landscape::Sent)]));
+        let mut switches: Vec<_> = wanted
+            .iter()
+            .filter(|((_, is_place), _)| !is_place)
+            .collect();
+        switches.sort_by_key(|((id, _), _)| *id);
+        let switches = switches.iter().map(|((id, _), edit)| (id[0], edit.now));
+        let off = Value::Enabled(false);
+        assert_eq!(
+            switches.collect::<Vec<_>>(),
+            [(2, Value::Resting), (3, Value::Resting), (6, off)]
+        );
+        // Both have each corner of the piece at the same place, although only the view knows its middle.
+        let Value::At(now) = wanted[&(id(4), true)].now else {
+            panic!("{wanted:?}");
+        };
+        let now = Affine3A::from_scale_rotation_translation(
+            now.scale.into(),
+            Quat::from_array(now.turn),
+            now.position.into(),
+        );
+        for corner in [vec3(3.0, -8.0, 1.0), vec3(0.0, 70.0, -4.0)] {
+            let game = (whole * now).transform_point3(corner);
+            let before = (copy * whole).transform_point3(corner);
+            let view = moved.transform_point(before - middle.translation);
+            assert!(game.distance(view) < 1e-2, "{game} is not {view}");
+        }
+
+        let fragment = |copies: &[u8]| Fragment {
+            object: id(9),
+            name: String::new(),
+            model: Vec::new(),
+            json: String::new(),
+            copies: copies.iter().map(|copy| id(*copy)).collect(),
+        };
+        // Without the right files it can only change in the view, whatever the game answers.
+        let mut remote = Remote::default();
+        remote.meet(Some(Game {
+            process: u32::MAX,
+            scene: "pond".to_owned(),
+        }));
+        assert_eq!(remote.reach(&objects.all()[1]), Reach::NoHooks);
+        remote.landscapes.insert(0, Landscape::Whole);
+        assert_eq!(remote.reach(&objects.all()[1]), Reach::Part);
+        assert!(are_pieces(&objects, 0, &[fragment(&[4])]));
+        assert!(!are_pieces(&objects, 0, &[fragment(&[4]), fragment(&[7])]));
+        assert!(!are_pieces(&objects, 0, &[]));
     }
 }

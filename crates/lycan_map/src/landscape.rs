@@ -325,7 +325,7 @@ mod tests {
         for (components, surface) in [(&[&renderer][..], None), (&[&renderer, &collider], Some(7))]
         {
             let fragments = read(&scene(components, "2,2,2"), surface).unwrap();
-            let map = Map::read(&folders, "pond").unwrap();
+            let map = Map::read(&folders, "pond", 1024).unwrap();
             let copies = fragments.iter().map(|fragment| fragment.copies.len());
             assert_eq!(copies.collect::<Vec<_>>(), [2, 1, 1]);
             let found = corners(&map, 0, &fragments);
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     #[ignore = "needs the files of the game"]
     fn both_landscapes_with_a_collider_can_be_taken_apart() {
-        let map = Map::open("puddle_pond").unwrap().unwrap();
+        let map = Map::open("puddle_pond", 1024).unwrap().unwrap();
         for name in ["terrain_main", "terrain_main_no_cam"] {
             let mut objects = map.objects.iter();
             let number = objects.position(|object| object.name == name).unwrap();

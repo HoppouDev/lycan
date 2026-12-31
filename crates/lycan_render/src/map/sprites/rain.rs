@@ -4,8 +4,7 @@ use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
-    AsBindGroup, BlendComponent, BlendFactor, BlendState, RenderPipelineDescriptor, ShaderType,
-    SpecializedMeshPipelineError,
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
 
@@ -29,15 +28,6 @@ const LOOP: f32 = 2.0;
 const NEAR: f32 = 5317.0;
 /// Is the most drops in a second around a player, with which places drip the fastest.
 const HEAVIEST: f32 = 600.0;
-
-/// Hides what is behind, and tells in the alpha of the picture how much of a pixel moves fast.
-pub(super) const FAST: BlendState = BlendState {
-    alpha: BlendComponent {
-        dst_factor: BlendFactor::OneMinusSrcAlpha,
-        ..COVERING.alpha
-    },
-    ..COVERING
-};
 
 /// Is the material that shows all drops.
 #[derive(Asset, AsBindGroup, Clone, Debug, TypePath)]
@@ -170,7 +160,7 @@ impl Material for Fall {
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
-        blend(descriptor, FAST);
+        blend(descriptor, COVERING);
         Ok(())
     }
 }

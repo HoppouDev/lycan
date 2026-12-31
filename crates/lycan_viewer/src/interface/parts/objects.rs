@@ -302,6 +302,9 @@ fn describe(reach: Reach) -> &'static str {
     match reach {
         Reach::Game => "The running game changes too, until you close lycan.",
         Reach::Visible => "The running game changes too, but it can't hide this.",
+        Reach::Soon => {
+            "The running game changes too, but needs a few seconds to take this landscape apart first."
+        }
         Reach::Taken => {
             "Only this view changes, because the game takes changes from another window of lycan."
         }
@@ -340,7 +343,8 @@ pub(super) fn show_picked(
         let angles = angles(place.rotation);
         let reach = remote.reach(object);
         let has_collider = (object.known.ids.as_ref()).is_some_and(|ids| !ids.colliders.is_empty());
-        let can_pass = has_collider && matches!(reach, Reach::Game | Reach::Visible);
+        let is_reached = matches!(reach, Reach::Game | Reach::Visible | Reach::Soon);
+        let can_pass = has_collider && is_reached;
         show.set_object(Object {
             name: object.known.name.as_str().into(),
             within: object.known.within.replace('/', " / ").into(),

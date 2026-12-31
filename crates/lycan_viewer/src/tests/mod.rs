@@ -23,11 +23,12 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use lycan_map::Light;
 use lycan_recording::MapId;
 use lycan_recording::samples::recording;
-use lycan_render::{Land, Look, Rest, STILL};
+use lycan_render::{Land, Look, Rest};
 
 use crate::camera::{BEAT, Pilot, Stir};
 use crate::map::Reading;
 use crate::opening::Open;
+use crate::picture::FRAMES;
 use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::view::View;
@@ -50,14 +51,6 @@ fn run_until(stage: &mut Stage, is_done: impl Fn(&mut World) -> bool) {
         assert!(start.elapsed() < PATIENCE, "this takes too long");
         stage.update();
     }
-}
-
-/// Returns whether the camera stands still.
-///
-/// A view that rests is not drawn any more, so a picture has to come before that.
-fn is_at_rest(world: &mut World) -> bool {
-    let mut view = world.query_filtered::<&Rest, With<View>>();
-    view.single(world).unwrap().frame >= STILL / 2
 }
 
 /// Puts the camera somewhere, and ends its way to anywhere else.
@@ -86,6 +79,8 @@ fn take_picture(stage: &mut Stage) -> Image {
             commands.insert_resource(Picture(shot.image.clone()));
         },
     );
+    // Only a view that is drawn can be taken.
+    stage.world().resource_mut::<Stir>().0 = true;
     // A view that waits for its next beat would leave the picture empty.
     if stage.world().resource::<Land>().is_there() {
         draw(stage, 1);
@@ -148,10 +143,10 @@ fn open_with_someone_at(place: Vec3) -> Stage {
     stage
 }
 
-/// Returns whether the last frame still needs more of the voxels.
-fn are_voxels_missing(world: &mut World) -> bool {
+/// Returns whether something is missing in the last frame.
+fn is_missing(world: &mut World) -> bool {
     let mut view = world.query_filtered::<&Rest, With<View>>();
-    view.single(world).unwrap().clone().start_over() > STILL
+    view.single(world).unwrap().clone().go_on()
 }
 
 /// Takes a picture of the view once nothing changes in it any more.
@@ -163,19 +158,17 @@ fn take_last_picture(stage: &mut Stage) -> Image {
     run_until(stage, |world| !world.resource::<Workshop>().is_busy());
     if stage.world().resource::<Land>().is_there() {
         draw(stage, 5);
-        // A map never rests, but its voxels do, and they start over whenever a shader comes late.
+        // A map never rests, but its voxels do once all shaders are there.
         let start = Instant::now();
-        while are_voxels_missing(stage.world()) {
-            assert!(start.elapsed() < PATIENCE, "the voxels are never finished");
+        while is_missing(stage.world()) {
+            assert!(start.elapsed() < PATIENCE, "something is always missing");
             draw(stage, 1);
         }
-        // From there, the same number of frames always looks the same.
-        draw(stage, 2 * STILL);
+        // Shadows and what is behind glass are finished later.
+        draw(stage, FRAMES);
         return take_picture(stage);
     }
     run_until(stage, |world| !is_drawing(world));
-    // Only a view that is drawn can be taken, and people alone don't change the rest.
-    stage.world().resource_mut::<Stir>().0 = true;
     take_picture(stage)
 }
 

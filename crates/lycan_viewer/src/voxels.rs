@@ -4,7 +4,7 @@ use std::thread;
 
 use bevy::prelude::*;
 use lycan_recording::Moment;
-use lycan_render::{Land, Look, Rays, Rest, Textures};
+use lycan_render::{Land, Look, Rays, Textures};
 use lycan_volume::{Choice, SCALE, level};
 
 use crate::people::Chosen;
@@ -74,20 +74,14 @@ pub(crate) fn order(
 pub(crate) fn show(
     settings: Res<Settings>,
     built: Option<Res<Built>>,
-    opened: Option<Res<Opened>>,
-    playback: Res<Playback>,
     land: Res<Land>,
-    view: Single<(&Camera, &mut Rays, &mut Look, &mut Rest), With<View>>,
+    view: Single<(&Camera, &mut Rays, &mut Look), With<View>>,
 ) {
-    let (camera, mut rays, mut look, mut rest) = view.into_inner();
+    let (camera, mut rays, mut look) = view.into_inner();
     look.set_if_neq(match Dimensions::of(camera).is_flat() {
         true => Look::Flat,
         false => settings.look,
     });
-    // While new voxels arrive all the time, the light would change with each of them.
-    let is_growing =
-        settings.grows && playback.is_playing || opened.is_some_and(|opened| opened.live.is_some());
-    rest.voxel_frames = if is_growing { 0 } else { look.frames() };
     let shape = match built.filter(|_| settings.has_voxels) {
         Some(built) => {
             let shape = built.rays(*look);

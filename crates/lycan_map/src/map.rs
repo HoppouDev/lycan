@@ -32,9 +32,6 @@ const HEADROOM: f32 = 140.0;
 /// These are 50 m, while the largest thing in Mouse Fishing has 11 and the smallest landscape 87.
 const LANDSCAPE: f32 = 2000.0;
 
-/// Is the most pixels on a side of a texture, because the running game needs the memory more.
-const MOST: u32 = 1024;
-
 /// Has everything that stands on a map and never moves.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Map {
@@ -71,19 +68,20 @@ pub struct Map {
 impl Map {
     /// Reads the map with this name, or returns nothing when it is not on this computer.
     ///
+    /// Its textures have at most this many pixels on a side.
     /// Parts that are broken are left out, and named in [`Map::problems`].
     ///
     /// # Errors
     ///
     /// Fails when the scene of the map can't be read.
-    pub fn open(name: &str) -> Result<Option<Map>, Error> {
+    pub fn open(name: &str, most: u32) -> Result<Option<Map>, Error> {
         match Folders::find(name) {
-            Some(folders) => Map::read(&folders, name).map(Some),
+            Some(folders) => Map::read(&folders, name, most).map(Some),
             None => Ok(None),
         }
     }
 
-    pub(crate) fn read(folders: &Folders, name: &str) -> Result<Map, Error> {
+    pub(crate) fn read(folders: &Folders, name: &str, most: u32) -> Result<Map, Error> {
         let mut map = Map::default();
         let scene = Scene::open(folders, name, &mut map.problems)?;
         let mut names = Names::default();
@@ -120,7 +118,7 @@ impl Map {
             map.objects[landscape].obstacles.clear();
         }
         map.add_dew(dew);
-        map.read_textures(folders, &textures);
+        map.read_textures(folders, &textures, most);
         Ok(map)
     }
 
@@ -350,8 +348,8 @@ impl Map {
     }
 
     /// Reads all textures, and removes those that are broken from their materials.
-    fn read_textures(&mut self, folders: &Folders, names: &[(String, Content)]) {
-        let (textures, numbers) = texture::read_all(folders, names, MOST, &mut self.problems);
+    fn read_textures(&mut self, folders: &Folders, names: &[(String, Content)], most: u32) {
+        let (textures, numbers) = texture::read_all(folders, names, most, &mut self.problems);
         self.textures = textures;
         let cube = |texture: usize| {
             let texture = numbers[texture]?;
@@ -549,7 +547,7 @@ mod tests {
     #[test]
     #[ignore = "needs the files of the game"]
     fn everything_on_the_map_belongs_to_an_object() {
-        let map = Map::open("puddle_pond").unwrap().unwrap();
+        let map = Map::open("puddle_pond", 1024).unwrap().unwrap();
         let mut parts = vec![0; map.objects.len()];
         for placement in &map.placements {
             parts[placement.object.unwrap()] += 1;

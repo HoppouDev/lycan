@@ -35,8 +35,6 @@ use crate::texture::{self as textures, Content, Texture};
 const PLAYER: &str = "prefabs/mouseplayer.prefab";
 /// Is the surface of everything that names no other.
 const SURFACE: &str = "surfaces/default.surface";
-/// Is the most pixels on a side of a texture, which is what bodies and faces have.
-const MOST: u32 = 2048;
 
 /// Is the component that shows a model with bones.
 const SHOWN: &str = "Sandbox.SkinnedModelRenderer";
@@ -189,17 +187,20 @@ impl Wardrobe {
 
     /// Reads the characters on the map with this name, or returns nothing when it is not on this computer.
     ///
+    /// Their textures have at most this many pixels on a side.
     /// Parts that are broken are left out, and named in [`Wardrobe::problems`].
     ///
     /// # Errors
     ///
     /// Fails when the body that everyone has can't be read.
-    pub fn open(map: &str) -> Result<Option<Wardrobe>, Error> {
+    pub fn open(map: &str, most: u32) -> Result<Option<Wardrobe>, Error> {
         let folders = Folders::find(map);
-        folders.map(|folders| Self::read(&folders)).transpose()
+        folders
+            .map(|folders| Self::read(&folders, most))
+            .transpose()
     }
 
-    fn read(folders: &Folders) -> Result<Wardrobe, Error> {
+    fn read(folders: &Folders, most: u32) -> Result<Wardrobe, Error> {
         let mut problems = Vec::new();
         let player = folders.open(PLAYER, "prefab")?.json()?;
         let player = Prefab::new(&player["RootObject"]);
@@ -273,7 +274,7 @@ impl Wardrobe {
         let (elements, defaults) = (numbered(elements), numbered(defaults));
 
         let (materials, wanted) = names.into_parts();
-        let (textures, numbers) = textures::read_all(folders, &wanted, MOST, &mut problems);
+        let (textures, numbers) = textures::read_all(folders, &wanted, most, &mut problems);
         let mut find = |texture: &usize, _| numbers[*texture];
         let mut found = |elements: &[Element]| -> Vec<Element> {
             let elements = elements.iter();
@@ -536,7 +537,7 @@ mod tests {
         }
 
         fn open(&self) -> Wardrobe {
-            Wardrobe::read(&Folders::only(self.0.clone())).unwrap()
+            Wardrobe::read(&Folders::only(self.0.clone()), 1024).unwrap()
         }
     }
 
@@ -744,13 +745,13 @@ mod tests {
         assert_eq!([body[0].color[3], body[1].color[3]], [1.0, 0.0]);
         closet.write("body.vmdl", b"broken");
         let folders = Folders::only(closet.0.clone());
-        assert!(Wardrobe::read(&folders).is_err());
+        assert!(Wardrobe::read(&folders, 1024).is_err());
     }
 
     #[test]
     #[ignore = "needs the files of the game"]
     fn everything_of_the_game_can_be_worn() {
-        let wardrobe = Wardrobe::open("puddle_pond").unwrap().unwrap();
+        let wardrobe = Wardrobe::open("puddle_pond", 1024).unwrap().unwrap();
         assert!(wardrobe.problems.is_empty(), "{:?}", wardrobe.problems);
         assert!(wardrobe.physique.is_some());
         assert!(wardrobe.animations.is_some());
