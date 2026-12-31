@@ -1,4 +1,4 @@
-//! Reads the values that the game writes into its JSON.
+//! Reads and writes the values that the game has in its JSON.
 
 use glam::{Affine3A, Quat, Vec3};
 use serde_json::Value;
@@ -44,12 +44,22 @@ pub(crate) fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
 /// Reads an id into the order in which .NET keeps its bytes.
 pub(crate) fn id(text: &str) -> Option<[u8; 16]> {
     let id = u128::from_str_radix(&text.replace('-', ""), 16).ok()?;
-    let mut bytes = id.to_be_bytes();
-    // The first three parts are numbers, and the others are bytes.
-    bytes[..4].reverse();
-    bytes[4..6].reverse();
-    bytes[6..8].reverse();
-    Some(bytes)
+    Some(swapped(id.to_be_bytes()))
+}
+
+/// Writes an id in the way in which [`id`] reads it.
+pub(crate) fn id_text(id: [u8; 16]) -> String {
+    let text = format!("{:032x}", u128::from_be_bytes(swapped(id)));
+    let parts = [0..8, 8..12, 12..16, 16..20, 20..32];
+    parts.map(|part| &text[part]).join("-")
+}
+
+/// Turns around the first three parts of an id, which are numbers, while the others are bytes.
+fn swapped(mut id: [u8; 16]) -> [u8; 16] {
+    id[..4].reverse();
+    id[4..6].reverse();
+    id[6..8].reverse();
+    id
 }
 
 /// Returns a rotation, which is none for numbers that can't be one.
@@ -68,4 +78,29 @@ pub(crate) fn transform(object: &Value) -> Affine3A {
     let turn = numbers(&object["Rotation"]).map_or(Quat::IDENTITY, turn);
     let place = numbers(&object["Position"]).map_or(Vec3::ZERO, Vec3::from_array);
     Affine3A::from_scale_rotation_translation(scale, turn, place)
+}
+
+/// Writes where an object is, in the way in which [`transform`] reads it.
+pub(crate) fn set_transform(object: &mut Value, place: &Affine3A) {
+    fn text<const N: usize>(numbers: [f32; N]) -> Value {
+        numbers.map(|number| number.to_string()).join(",").into()
+    }
+    let (scale, turn, place) = place.to_scale_rotation_translation();
+    object["Scale"] = text(scale.to_array());
+    object["Rotation"] = text(turn.to_array());
+    object["Position"] = text(place.to_array());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_ids_that_it_writes() {
+        let text = "1a7457dc-bd79-4234-96df-25f8884e8393";
+        let bytes = id(text).unwrap();
+        assert_eq!(bytes[..8], [0xdc, 0x57, 0x74, 0x1a, 0x79, 0xbd, 0x34, 0x42]);
+        assert_eq!(id_text(bytes), text);
+        assert_eq!(id_text([0; 16]), "00000000-0000-0000-0000-000000000000");
+    }
 }

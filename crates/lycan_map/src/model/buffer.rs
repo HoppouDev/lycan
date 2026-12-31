@@ -1,9 +1,11 @@
-//! Reads the vertices and indices of models from their buffers.
+//! Reads the vertices and indices of models from their buffers, and writes them.
 
 use std::borrow::Cow;
 use std::mem::offset_of;
 
-use bytemuck::{AnyBitPattern, CheckedBitPattern, NoUninit, Pod, Zeroable, checked};
+use bytemuck::{
+    AnyBitPattern, CheckedBitPattern, NoUninit, Pod, Zeroable, bytes_of, cast_slice, checked,
+};
 use glam::{Vec2, Vec3, Vec4};
 use half::f16;
 
@@ -86,12 +88,13 @@ enum Format {
 }
 
 /// Has the vertices or indices of a mesh.
+#[derive(Clone, Debug)]
 pub(super) struct Buffer<'a> {
     count: usize,
     /// Is how many bytes each one has.
     size: usize,
     attributes: Vec<Attribute>,
-    data: &'a [u8],
+    data: Cow<'a, [u8]>,
 }
 
 impl<'a> Buffer<'a> {
@@ -121,17 +124,78 @@ impl<'a> Buffer<'a> {
             return Err(Error::Unknown("buffer"));
         }
         let attributes = at + offset_of!(Entry, attributes) + entry.attributes as usize;
-        let mut attributes: Vec<Attribute> =
-            list_at(block, attributes, entry.attribute_count as usize)?;
-        // Only the first of several attributes with the same name is needed.
-        attributes.retain(|attribute| attribute.index == 0);
         let data = at + offset_of!(Entry, data) + entry.data as usize;
         Ok(Buffer {
             count,
             size: (entry.size & Entry::SIZE) as usize,
-            attributes,
-            data: slice(block, data, entry.length as usize)?,
+            attributes: list_at(block, attributes, entry.attribute_count as usize)?,
+            data: slice(block, data, entry.length as usize)?.into(),
         })
+    }
+
+    /// Returns a buffer with the numbers of vertices.
+    pub(super) fn of_indices(indices: &'a [u32]) -> Self {
+        Buffer {
+            count: indices.len(),
+            size: size_of::<u32>(),
+            attributes: Vec::new(),
+            data: cast_slice(indices).into(),
+        }
+    }
+
+    /// Returns a buffer with these vertices of this one in this order.
+    pub(super) fn part(&self, numbers: &[u32]) -> Result<Buffer<'static>, Error> {
+        let data = self.unpacked()?;
+        let mut part = Vec::with_capacity(numbers.len() * self.size);
+        for number in numbers {
+            part.extend(slice(&data, *number as usize * self.size, self.size)?);
+        }
+        Ok(Buffer {
+            count: numbers.len(),
+            size: self.size,
+            attributes: self.attributes.clone(),
+            data: part.into(),
+        })
+    }
+
+    /// Writes a block with one buffer of vertices and one of indices.
+    pub(super) fn write(vertices: &Buffer, indices: &Buffer) -> Vec<u8> {
+        // The attributes follow both entries, and then all data.
+        let first = size_of::<Head>();
+        let second = first + size_of::<Entry>();
+        let attributes = second + size_of::<Entry>();
+        let data = attributes + size_of_val(&*vertices.attributes);
+        let list = |entry: usize, at: usize| List {
+            start: (entry - at) as u32,
+            count: 1,
+        };
+        let head = Head {
+            vertices: list(first, offset_of!(Head, vertices)),
+            indices: list(second, offset_of!(Head, indices)),
+        };
+        let entry = |buffer: &Buffer, at: usize, data: usize| Entry {
+            count: buffer.count as u32,
+            size: buffer.size as u32,
+            attributes: (attributes - at - offset_of!(Entry, attributes)) as u32,
+            attribute_count: buffer.attributes.len() as u32,
+            data: (data - at - offset_of!(Entry, data)) as u32,
+            length: buffer.data.len() as u32,
+        };
+        [
+            bytes_of(&head),
+            bytes_of(&entry(vertices, first, data)),
+            bytes_of(&entry(indices, second, data + vertices.data.len())),
+            cast_slice(&vertices.attributes),
+            &vertices.data,
+            &indices.data,
+        ]
+        .concat()
+    }
+
+    /// Returns the same buffer with its data unpacked.
+    pub(super) fn into_unpacked(self) -> Result<Self, Error> {
+        let data = self.unpacked()?.into_owned().into();
+        Ok(Buffer { data, ..self })
     }
 
     fn is_packed(&self) -> bool {
@@ -144,21 +208,21 @@ impl<'a> Buffer<'a> {
         let widen = |indices: Vec<u16>| indices.into_iter().map(u32::from).collect();
         match (self.size, self.is_packed()) {
             (2, true) => {
-                let indices = meshopt::decode_index_buffer(self.data, self.count);
+                let indices = meshopt::decode_index_buffer(&self.data, self.count);
                 indices.map(widen).map_err(broken)
             }
-            (4, true) => meshopt::decode_index_buffer(self.data, self.count).map_err(broken),
-            (2, false) => list_at(self.data, 0, self.count).map(widen),
-            (4, false) => list_at(self.data, 0, self.count),
+            (4, true) => meshopt::decode_index_buffer(&self.data, self.count).map_err(broken),
+            (2, false) => list_at(&self.data, 0, self.count).map(widen),
+            (4, false) => list_at(&self.data, 0, self.count),
             _ => Err(Error::Unknown("index buffer")),
         }
     }
 
     /// Returns the bytes of all vertices.
-    fn unpacked(&self) -> Result<Cow<'a, [u8]>, Error> {
+    fn unpacked(&self) -> Result<Cow<'_, [u8]>, Error> {
         match self.is_packed() {
-            false => Ok(Cow::Borrowed(self.data)),
-            true => unpack(self.data, self.count, self.size).map(Cow::Owned),
+            false => Ok(Cow::Borrowed(&*self.data)),
+            true => unpack(&self.data, self.count, self.size).map(Cow::Owned),
         }
     }
 
@@ -232,8 +296,10 @@ impl<'a> Buffer<'a> {
 
     /// Returns the format of an attribute, if it is a known one, and where it is in each vertex.
     fn attribute(&self, name: &[u8]) -> Option<(Option<Format>, usize)> {
+        // Only the first of several attributes with the same name is needed.
         let mut attributes = self.attributes.iter();
-        let attribute = attributes.find(|attribute| attribute.has_name(name))?;
+        let attribute =
+            attributes.find(|attribute| attribute.index == 0 && attribute.has_name(name))?;
         let format = checked::try_cast(attribute.format).ok();
         Some((format, attribute.offset as usize))
     }
@@ -318,9 +384,9 @@ fn unpack(data: &[u8], count: usize, size: usize) -> Result<Vec<u8>, Error> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use bytemuck::{bytes_of, cast_slice};
-
     use super::*;
+    use crate::mesh::Mesh;
+    use crate::mesh::tests::tube;
     use crate::resource::tests::Packing;
 
     fn attribute(name: &str, format: Format, offset: u32) -> Attribute {
@@ -373,42 +439,68 @@ pub(super) mod tests {
             attribute("BLENDINDICES", Format::R8G8B8A8Uint, 20),
             attribute("BLENDWEIGHT", Format::R8G8B8A8Unorm, 24),
         ];
-        // The attributes follow both entries, and then all data.
-        let entries = size_of::<Head>();
-        let second = entries + size_of::<Entry>();
-        let attributes_at = second + size_of::<Entry>();
-        let vertices_at = attributes_at + size_of_val(&attributes);
-        let indices_at = vertices_at + vertex_data.len();
-        let list = |entry: usize, at: usize| List {
-            start: (entry - at) as u32,
-            count: 1,
-        };
-        let entry = |at: usize, count: u32, size: u32, data_at: usize, length: usize| Entry {
+        let buffer = |count, size, attributes: &[Attribute], data: Vec<u8>| Buffer {
             count,
             size,
-            attributes: (attributes_at - at - offset_of!(Entry, attributes)) as u32,
-            attribute_count: 0,
-            data: (data_at - at - offset_of!(Entry, data)) as u32,
-            length: length as u32,
+            attributes: attributes.to_vec(),
+            data: data.into(),
         };
-        let head = Head {
-            vertices: list(entries, offset_of!(Head, vertices)),
-            indices: list(second, offset_of!(Head, indices)),
+        let vertices = buffer(4, 28, &attributes, vertex_data);
+        Buffer::write(&vertices, &buffer(6, 2, &[], index_data))
+    }
+
+    /// Returns the corners of a mesh, each of which also has its number in a second texture.
+    pub(in crate::model) fn corners(mesh: &Mesh) -> Buffer<'static> {
+        let corners = mesh.corners();
+        let data = (0..corners.positions.len()).flat_map(|i| {
+            let [at, normal] = [corners.positions[i], corners.normals[i]];
+            let uv = corners.uvs[i];
+            let second = [i as f32, 0.5];
+            [
+                &at.to_array()[..],
+                &normal.to_array(),
+                &uv.to_array(),
+                &second,
+            ]
+            .concat()
+        });
+        let second = Attribute {
+            index: 1,
+            ..attribute("TEXCOORD", Format::R32G32Float, 32)
         };
-        let first = Entry {
-            attribute_count: attributes.len() as u32,
-            ..entry(entries, 4, 28, vertices_at, vertex_data.len())
-        };
-        let second = entry(second, 6, 2, indices_at, index_data.len());
-        [
-            bytes_of(&head),
-            bytes_of(&first),
-            bytes_of(&second),
-            cast_slice(&attributes),
-            &vertex_data,
-            &index_data,
-        ]
-        .concat()
+        Buffer {
+            count: corners.positions.len(),
+            size: 40,
+            attributes: vec![
+                attribute("POSITION", Format::R32G32B32Float, 0),
+                attribute("NORMAL", Format::R32G32B32Float, 12),
+                second,
+                attribute("TEXCOORD", Format::R32G32Float, 24),
+            ],
+            data: cast_slice(&data.collect::<Vec<f32>>()).to_vec().into(),
+        }
+    }
+
+    #[test]
+    fn a_part_keeps_everything_of_its_corners() {
+        let mesh = tube(5, 2.0, 1.0);
+        let buffer = corners(&mesh);
+        let numbers = [7, 2, 4];
+        let block = Buffer::write(
+            &buffer.part(&numbers).unwrap(),
+            &Buffer::of_indices(&[2, 0, 1]),
+        );
+        let [vertices, indices] = Buffer::read_all(&block).unwrap();
+        assert_eq!(indices[0].indices().unwrap(), [2, 0, 1]);
+        let attributes: &[u8] = cast_slice(&vertices[0].attributes);
+        assert_eq!(attributes, cast_slice::<_, u8>(&buffer.attributes));
+        let (size, all) = (buffer.size, &buffer.data);
+        let expected = numbers.map(|number| &all[number as usize * size..][..size]);
+        assert_eq!(*vertices[0].data, expected.concat());
+        // The second texture is no reason to read the wrong one.
+        let expected = numbers.map(|number| mesh.corners().uvs[number as usize]);
+        assert_eq!(vertices[0].vertices().unwrap().uvs, expected);
+        assert!(buffer.part(&[99]).is_err());
     }
 
     #[test]

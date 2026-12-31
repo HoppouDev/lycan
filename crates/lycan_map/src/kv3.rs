@@ -1,4 +1,4 @@
-//! Reads the binary form of data in models and materials, which the game calls KV3.
+//! Reads and writes the binary form of data in models and materials, which the game calls KV3.
 
 use std::borrow::Cow;
 
@@ -12,6 +12,12 @@ use crate::resource::read_at;
 const MAGIC: [u8; 4] = *b"\x023VK";
 /// Is the packing of blocks that are packed with LZ4.
 const LZ4: u32 = 1;
+/// Starts the oldest version, which has each value right after its type.
+const PLAIN: [u8; 4] = *b"VKV\x03";
+/// Is the id of its form without any packing.
+const UNPACKED: [u8; 16] = [
+    0x00, 0x05, 0x86, 0x1b, 0xd8, 0xf7, 0xc1, 0x40, 0xad, 0x82, 0x75, 0xa4, 0x82, 0x67, 0xe7, 0x14,
+];
 
 /// Starts a block.
 #[repr(C)]
@@ -23,6 +29,74 @@ struct Head {
     /// Has no meaning with LZ4, where some files of the game have any number.
     dictionary: u16,
     frame: u16,
+}
+
+/// Is a value to write, because those of `heatel` can only be read.
+#[derive(Debug)]
+pub(crate) enum Data<'a> {
+    Int(i64),
+    Float(f32),
+    Text(&'a str),
+    Blob(&'a [u8]),
+    List(Vec<Data<'a>>),
+    Object(Vec<(&'a str, Data<'a>)>),
+}
+
+impl<'a> Data<'a> {
+    /// Adds this to a block, whose texts go into a list of their own.
+    fn add(&self, block: &mut Vec<u8>, texts: &mut Vec<&'a str>) {
+        // Texts are the number that they have in their list, and all others start with their length.
+        let mut start = |kind: u8, number: usize| {
+            block.push(kind);
+            block.extend((number as u32).to_le_bytes());
+        };
+        match self {
+            Data::Int(number) => {
+                block.push(3);
+                block.extend(number.to_le_bytes());
+            }
+            Data::Float(number) => {
+                block.push(5);
+                block.extend(f64::from(*number).to_le_bytes());
+            }
+            Data::Text(text) => {
+                start(6, texts.len());
+                texts.push(text);
+            }
+            Data::Blob(bytes) => {
+                start(7, bytes.len());
+                block.extend(*bytes);
+            }
+            Data::List(values) => {
+                start(8, values.len());
+                values.iter().for_each(|value| value.add(block, texts));
+            }
+            Data::Object(fields) => {
+                start(9, fields.len());
+                for (name, value) in fields {
+                    block.extend((texts.len() as u32).to_le_bytes());
+                    texts.push(name);
+                    value.add(block, texts);
+                }
+            }
+        }
+    }
+}
+
+/// Writes a block in the oldest version, which is the simplest one that the game still reads.
+pub(crate) fn write(root: &Data) -> Vec<u8> {
+    let (mut values, mut texts) = (Vec::new(), Vec::new());
+    root.add(&mut values, &mut texts);
+    // The id of what is in the block has no meaning.
+    let mut block = [&PLAIN[..], &UNPACKED, &[0; 16]].concat();
+    block.extend((texts.len() as u32).to_le_bytes());
+    for text in texts {
+        block.extend(text.as_bytes());
+        block.push(0);
+    }
+    block.extend(values);
+    block.extend(u32::MAX.to_le_bytes());
+    block
 }
 
 /// Reads a block.
@@ -193,6 +267,23 @@ pub(crate) mod tests {
             ];
             assert_eq!(read.get("parts"), Some(&Value::Array(parts.into())));
         }
+    }
+
+    #[test]
+    fn reads_what_the_game_gets() {
+        let corners = Data::List(vec![Data::Float(0.5), Data::Int(-3)]);
+        let part = Data::Object(vec![
+            ("m_Vertices", Data::Blob(b"\0\x01\xff")),
+            ("corners", corners),
+        ]);
+        let root = Data::Object(vec![("m_name", Data::Text("rock")), ("part", part)]);
+        let block = super::write(&root);
+        let read = read(&block).unwrap();
+        assert_eq!(read.get("m_name").and_then(Value::as_str), Some("rock"));
+        let part = read.get("part").unwrap();
+        let bytes = part.get("m_Vertices").and_then(Value::as_blob);
+        assert_eq!(bytes, Some(&b"\0\x01\xff"[..]));
+        assert_eq!(list(part, "corners"), [Value::Float(0.5), Value::Int(-3)]);
     }
 
     #[test]

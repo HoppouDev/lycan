@@ -83,7 +83,7 @@ impl Map {
         }
     }
 
-    fn read(folders: &Folders, name: &str) -> Result<Map, Error> {
+    pub(crate) fn read(folders: &Folders, name: &str) -> Result<Map, Error> {
         let mut map = Map::default();
         let scene = Scene::open(folders, name, &mut map.problems)?;
         let mut names = Names::default();

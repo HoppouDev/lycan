@@ -12,7 +12,7 @@ mod thinner;
 
 use glam::Affine3A;
 
-use self::copies::{Copies, take_apart};
+pub(crate) use self::copies::{Copies, take_apart};
 use self::split::split;
 pub(crate) use self::thinner::thinner;
 use crate::cut::{Area, Side};

@@ -1,4 +1,4 @@
-//! Reads the container that all compiled files of the game share, which is a list of blocks.
+//! Reads and writes the container that all compiled files of the game share, which is a list of blocks.
 
 mod bytes;
 
@@ -7,11 +7,14 @@ use std::mem::offset_of;
 use std::ops::Range;
 use std::path::Path;
 
-use bytemuck::{Pod, Zeroable};
+use bytemuck::{Pod, Zeroable, bytes_of};
 use serde_json::Value;
 
 pub(crate) use self::bytes::{Reader, list_at, read_at, slice};
 use crate::error::Error;
+
+/// Is the only version of the container that the game reads.
+const VERSION: u16 = 12;
 
 /// Starts every compiled file.
 #[repr(C)]
@@ -19,7 +22,8 @@ use crate::error::Error;
 struct Head {
     /// Is where all blocks end.
     end: u32,
-    _versions: [u16; 2],
+    /// Are those of the container, and of what is in it.
+    versions: [u16; 2],
     /// Is where the list of blocks starts, counted from this number.
     list: u32,
     /// Is how many blocks there are.
@@ -109,10 +113,33 @@ impl Resource {
     }
 }
 
+/// Writes a file with these blocks.
+pub(crate) fn write(blocks: &[([u8; 4], &[u8])]) -> Vec<u8> {
+    let list = size_of::<Head>();
+    let mut start = list + blocks.len() * size_of::<Entry>();
+    let length: usize = blocks.iter().map(|(_, block)| block.len()).sum();
+    let head = Head {
+        end: (start + length) as u32,
+        versions: [VERSION, 0],
+        list: (list - offset_of!(Head, list)) as u32,
+        count: blocks.len() as u32,
+    };
+    let mut file = bytes_of(&head).to_vec();
+    for (kind, block) in blocks {
+        let at = file.len() + offset_of!(Entry, start);
+        file.extend(bytes_of(&Entry {
+            kind: *kind,
+            start: (start - at) as u32,
+            length: block.len() as u32,
+        }));
+        start += block.len();
+    }
+    blocks.iter().for_each(|(_, block)| file.extend(*block));
+    file
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
-    use bytemuck::bytes_of;
-
     use super::*;
 
     /// Tells tests whether to pack what they write, as the game does with most of it.
@@ -124,24 +151,11 @@ pub(crate) mod tests {
 
     /// Builds a compiled file with these blocks, and something after them.
     pub(crate) fn file(blocks: &[(&str, &[u8])], rest: &[u8]) -> Vec<u8> {
-        let list = size_of::<Head>();
-        let mut data = Vec::new();
-        let mut entries = Vec::new();
-        for (i, (kind, block)) in blocks.iter().enumerate() {
-            let start = list + blocks.len() * size_of::<Entry>() + data.len();
-            let offset = start - (list + i * size_of::<Entry>() + offset_of!(Entry, start));
-            entries.extend_from_slice(kind.as_bytes());
-            entries.extend_from_slice(&(offset as u32).to_le_bytes());
-            entries.extend_from_slice(&(block.len() as u32).to_le_bytes());
-            data.extend_from_slice(block);
-        }
-        let size = (list + entries.len() + data.len()) as u32;
-        let head = [size, 0, 8, blocks.len() as u32];
-        let head = head.iter().flat_map(|number| number.to_le_bytes());
-        head.chain(entries)
-            .chain(data)
-            .chain(rest.iter().copied())
-            .collect()
+        let kind = |kind: &str| kind.as_bytes().try_into().unwrap();
+        let blocks = blocks.iter().map(|(name, block)| (kind(name), *block));
+        let mut file = write(&blocks.collect::<Vec<_>>());
+        file.extend(rest);
+        file
     }
 
     /// Puts bytes into the block that keeps data next to JSON.

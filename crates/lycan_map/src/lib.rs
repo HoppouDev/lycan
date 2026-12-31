@@ -14,6 +14,7 @@ mod folders;
 mod ground;
 mod json;
 mod kv3;
+mod landscape;
 mod light;
 mod map;
 mod material;
@@ -39,6 +40,7 @@ pub use crate::cut::Area;
 pub use crate::error::Error;
 pub use crate::folders::game;
 pub use crate::ground::{Ground, Layer, Print, Soil};
+pub use crate::landscape::Fragment;
 pub use crate::light::Light;
 pub use crate::map::Map;
 pub use crate::material::{

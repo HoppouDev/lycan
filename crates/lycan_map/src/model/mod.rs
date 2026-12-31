@@ -1,8 +1,9 @@
-//! Reads the meshes of models.
+//! Reads the meshes of models, and writes models with parts of them.
 
 pub(crate) mod bones;
 mod buffer;
 pub(crate) mod physics;
+pub(crate) mod raw;
 
 use heatel::kv3::Value;
 
@@ -51,41 +52,53 @@ fn meshes(
             .iter()
             .map(Buffer::indices)
             .collect::<Result<_, _>>()?;
-        let objects = list(&data, "m_sceneObjects").iter();
-        let calls = objects.flat_map(|object| list(object, "m_drawCalls"));
-        let parts = calls.map(|call| part(call, &vertices, &indices));
+        let parts = calls(&data).map(|call| part(call, &vertices, &indices));
         let parts = parts.collect::<Result<_, _>>()?;
         Ok((data, parts))
     });
     meshes.collect()
 }
 
+/// Returns the commands with which the game draws a mesh.
+fn calls(data: &Value) -> impl Iterator<Item = &Value> {
+    let objects = list(data, "m_sceneObjects").iter();
+    objects.flat_map(|object| list(object, "m_drawCalls"))
+}
+
 /// Returns what one command of the game draws.
 fn part(call: &Value, vertices: &[Corners], indices: &[Vec<u32>]) -> Result<Part, Error> {
-    let buffer = |object: Option<&Value>| number(object?, "m_hBuffer");
-    let vertices = buffer(list(call, "m_vertexBuffers").first()).and_then(|i| vertices.get(i));
-    let indices = buffer(call.get("m_indexBuffer")).and_then(|i| indices.get(i));
-    let (vertices, indices) = vertices.zip(indices).ok_or(Error::Missing("buffer"))?;
+    let vertices = buffer(list(call, "m_vertexBuffers").first(), vertices)?;
+    let corners = drawn(call, indices)?;
+    let count = vertices.positions.len();
+    if corners.iter().any(|corner| *corner as usize >= count) {
+        return Err(Error::Short);
+    }
+    let material = call.get("m_material").and_then(Value::as_str);
+    Ok(Part {
+        mesh: vertices.part(corners),
+        material: material.unwrap_or_default().to_owned(),
+    })
+}
+
+/// Returns the buffer that a command names.
+fn buffer<'a, T>(named: Option<&Value>, buffers: &'a [T]) -> Result<&'a T, Error> {
+    let number = named.and_then(|named| number(named, "m_hBuffer"));
+    let buffer = number.and_then(|number| buffers.get(number));
+    buffer.ok_or(Error::Missing("buffer"))
+}
+
+/// Returns the number of each corner of the triangles that a command draws, which can be missing.
+fn drawn(call: &Value, indices: &[Vec<u32>]) -> Result<Vec<u32>, Error> {
+    let indices = buffer(call.get("m_indexBuffer"), indices)?;
     let start = number(call, "m_nStartIndex").unwrap_or(0);
     let count = number(call, "m_nIndexCount").unwrap_or(0) / 3 * 3;
     let base = number(call, "m_nBaseVertex").unwrap_or(0);
     let indices = start
         .checked_add(count)
         .and_then(|end| indices.get(start..end));
-    let mut corners = Vec::with_capacity(count);
-    for index in indices.ok_or(Error::Short)? {
-        let corner = base + *index as usize;
-        if corner >= vertices.positions.len() {
-            return Err(Error::Short);
-        }
-        corners.push(corner as u32);
-    }
-    let material = call.get("m_material").and_then(Value::as_str);
-    let material = material.unwrap_or_default().to_owned();
-    Ok(Part {
-        mesh: vertices.part(corners),
-        material,
-    })
+    let corners = indices.ok_or(Error::Short)?.iter();
+    let corners = corners.map(|index| u32::try_from(base.checked_add(*index as usize)?).ok());
+    corners.collect::<Option<_>>().ok_or(Error::Short)
 }
 
 #[cfg(test)]

@@ -48,12 +48,14 @@ pub struct Ids {
     pub landscape: Option<usize>,
 }
 
-/// Is what an id of a piece is for.
+/// Is what a made up id is for.
 #[derive(Clone, Copy)]
-enum Owner {
+pub(crate) enum Owner {
     Object = 1,
     Model,
     Collider,
+    /// Has all copies of a piece in it, of which the first one names it.
+    Copies,
 }
 
 impl Object {
@@ -108,7 +110,11 @@ impl Ids {
 }
 
 /// Returns an id for something of a piece, which no other piece of any landscape has.
-fn made_up(landscape: [u8; 16], (call, number): (usize, Option<usize>), owner: Owner) -> [u8; 16] {
+pub(crate) fn made_up(
+    landscape: [u8; 16],
+    (call, number): (usize, Option<usize>),
+    owner: Owner,
+) -> [u8; 16] {
     // The smallest pieces have no number, because they are together.
     let number = number.map_or(0, |number| number as u128 + 1);
     let mix = owner as u128 | number << 8 | (call as u128) << 40;
@@ -138,7 +144,7 @@ mod tests {
     #[test]
     fn no_two_pieces_share_an_id() {
         let numbers = [None, Some(0), Some(1), Some(70_000)];
-        let owners = [Owner::Object, Owner::Model, Owner::Collider];
+        let owners = [Owner::Object, Owner::Model, Owner::Collider, Owner::Copies];
         let ids = (0..300).flat_map(|call| {
             let ids = move |number| owners.map(|owner| made_up([5; 16], (call, number), owner));
             numbers.map(ids).into_iter().flatten()
