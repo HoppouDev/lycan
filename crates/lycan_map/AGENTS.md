@@ -50,7 +50,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Every `Placement` belongs to an `Object`, except for drops of dew, whose places are not in `Map::placements`.
   The game merges most of a landscape into a few models, so `map.rs` makes an object of each of their pieces and names it after its material.
-  `pieces::arrange` numbers those pieces before it splits large ones, so all parts of a piece have the same number.
+  `pieces::take_apart` numbers those pieces before large ones are split, so all parts of a piece have the same number.
+  `Ids::of_piece` makes up ids for them from those of the landscape, so they are the same each time.
 - Whatever moves is no part of a map, such as animals.
   So `model::read` leaves out bones, and only `character/` reads them, with `model::bones`, `model::physics` and `animation`.
   `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.

@@ -21,13 +21,22 @@ struct Piece {
     found: usize,
 }
 
-/// Returns all different pieces of a mesh, with the places of their copies.
-///
-/// The smallest pieces are together in one mesh, which is the last one and may be empty.
-pub(super) fn take_apart(mesh: &Mesh) -> Vec<(Mesh, Vec<Affine3A>)> {
+/// Is a piece of a mesh with all of its copies.
+#[derive(Clone, Debug)]
+pub(crate) struct Copies {
+    /// Has the corners of the first copy.
+    pub(crate) triangles: Vec<[u32; 3]>,
+    /// Are the places of all copies compared with the first one, and their numbers.
+    ///
+    /// The smallest pieces are together, and have none.
+    pub(crate) places: Vec<(Affine3A, Option<usize>)>,
+}
+
+/// Returns all different pieces of a mesh, and the smallest ones together at the end.
+pub(crate) fn take_apart(mesh: &Mesh) -> Vec<Copies> {
     let mut small = Vec::new();
     let mut alike: HashMap<_, Vec<Piece>> = HashMap::new();
-    let mut found: Vec<(Mesh, Vec<Affine3A>)> = Vec::new();
+    let mut found: Vec<(Vec<[u32; 3]>, Vec<Affine3A>)> = Vec::new();
     for triangles in connected(mesh) {
         if triangles.len() < LEAST {
             small.extend(triangles);
@@ -48,14 +57,22 @@ pub(super) fn take_apart(mesh: &Mesh) -> Vec<(Mesh, Vec<Affine3A>)> {
                     points,
                     found: found.len(),
                 });
-                found.push((
-                    mesh.corners().part(indices.iter().copied()),
-                    vec![Affine3A::IDENTITY],
-                ));
+                found.push((triangles, vec![Affine3A::IDENTITY]));
             }
         }
     }
-    let small = mesh.corners().part(small.into_iter().flatten());
-    found.push((small, vec![Affine3A::IDENTITY]));
+    let mut count = 0;
+    let found = found.into_iter().map(|(triangles, places)| {
+        let places: Vec<_> = places.into_iter().zip((count..).map(Some)).collect();
+        count += places.len();
+        Copies { triangles, places }
+    });
+    let mut found: Vec<_> = found.collect();
+    if !small.is_empty() {
+        found.push(Copies {
+            triangles: small,
+            places: vec![(Affine3A::IDENTITY, None)],
+        });
+    }
     found
 }

@@ -542,7 +542,9 @@ mod tests {
         let (objects, components) = (all("objectsById"), all("componentsById"));
         let (mut known, mut missing, mut elsewhere) = (0, Vec::new(), Vec::new());
         for object in &map.objects {
-            let Some(ids) = &object.ids else { continue };
+            // The game has no pieces of a landscape that is whole.
+            let ids = object.ids.as_ref().filter(|ids| ids.landscape.is_none());
+            let Some(ids) = ids else { continue };
             known += 1;
             let mut parts = ids.models.iter().chain(&ids.colliders);
             let Some(at) = objects.get(&ids.object) else {

@@ -114,6 +114,7 @@ impl<'a> Walk<'a> {
             local,
             models: Vec::new(),
             colliders: Vec::new(),
+            landscape: None,
         };
         let number = self.scene.objects.len();
         let mut is_known = false;

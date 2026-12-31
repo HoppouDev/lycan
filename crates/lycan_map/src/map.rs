@@ -15,7 +15,7 @@ use crate::material::{self, Kind, Material};
 use crate::mesh::Mesh;
 use crate::model;
 use crate::names::Names;
-use crate::object::{Object, join, stem};
+use crate::object::{Ids, Object, join, stem};
 use crate::obstacle::{Form, Obstacle, Wire};
 use crate::pieces::{Group, arrange, thinner};
 use crate::probe::Probe;
@@ -147,7 +147,7 @@ impl Map {
         for (((name, material), places), read) in models.into_iter().zip(read) {
             let read = self.check(name, read).unwrap_or_default();
             let is_landscape = is_landscape(&read, &places);
-            for mut part in read {
+            for (call, mut part) in read.into_iter().enumerate() {
                 let name_of_material = material.unwrap_or(&part.material).to_owned();
                 let name_of_material = name_of_material.as_str();
                 let paint = names.material(folders, name_of_material, &mut self.problems);
@@ -160,6 +160,7 @@ impl Map {
                     landscape: is_landscape.then(|| stem(name_of_material).to_owned()),
                     material: *material,
                     places: places.clone(),
+                    call,
                 });
             }
         }
@@ -216,50 +217,53 @@ impl Map {
     fn arrange(&mut self, parts: Vec<Part>) {
         let arranged: Vec<_> = parts
             .into_par_iter()
-            .map(|part| {
+            .map(|mut part| {
+                let mesh = std::mem::take(&mut part.mesh);
                 let places: Vec<_> = part.places.iter().map(|(place, _)| *place).collect();
-                let groups = arrange(&part.mesh, &places, &self.area);
+                let groups = arrange(&mesh, &places, &self.area);
                 let pieces = match part.landscape {
                     Some(_) => middles(&groups),
                     None => BTreeMap::new(),
                 };
-                (part.landscape, part.places, part.material, groups, pieces)
+                (part, groups, pieces)
             })
             .collect();
         let mut counts = HashMap::new();
-        for (landscape, places, material, groups, pieces) in arranged {
-            let pieces = landscape.map(|name| {
-                let parent = places.first().and_then(|(_, object)| *object);
-                self.add_pieces(&name, parent, pieces, &mut counts)
-            });
+        for (part, groups, pieces) in arranged {
+            let landscape = part.landscape.as_ref();
+            let pieces = landscape.map(|name| self.add_pieces(name, &part, pieces, &mut counts));
             for group in groups {
-                self.add(group, material, |number| match (&pieces, &places[..]) {
-                    (Some(pieces), _) => pieces.get(&number).copied(),
-                    // It is made of many pieces.
-                    (None, [(_, object)]) => *object,
-                    (None, places) => places.get(number?)?.1,
+                self.add(group, part.material, |number| {
+                    match (&pieces, &part.places[..]) {
+                        (Some(pieces), _) => pieces.get(&number).copied(),
+                        // It is made of many pieces.
+                        (None, [(_, object)]) => *object,
+                        (None, places) => places.get(number?)?.1,
+                    }
                 });
             }
         }
     }
 
-    /// Adds an object for each piece of a landscape, and returns their numbers.
+    /// Adds an object for each piece of a part of a landscape, and returns their numbers.
     ///
     /// The game has no names for them, so `name` is that of their material, and `counts` says how often it was used.
     fn add_pieces(
         &mut self,
         name: &str,
-        landscape: Option<usize>,
-        pieces: BTreeMap<Option<usize>, Vec3>,
+        part: &Part,
+        pieces: BTreeMap<Option<usize>, (Vec3, Affine3A)>,
         counts: &mut HashMap<String, usize>,
     ) -> HashMap<Option<usize>, usize> {
-        let landscape = landscape.map(|object| &self.objects[object]);
-        let obstacles = landscape.map(|object| object.obstacles.clone());
+        let landscape = part.places.first().and_then(|(_, object)| *object);
+        let landscape = landscape.map(|number| (number, self.objects[number].clone()));
+        let object = landscape.as_ref().map(|(_, object)| object);
+        let obstacles = object.map(|object| object.obstacles.clone());
         let obstacles = obstacles.unwrap_or_default();
-        let within = landscape.map(|object| join(&object.within, &object.name));
+        let within = object.map(|object| join(&object.within, &object.name));
         let within = within.unwrap_or_default();
         let count = counts.entry(name.to_owned()).or_default();
-        let add = |(number, middle): (Option<usize>, Vec3)| {
+        let add = |(number, (middle, whole)): (Option<usize>, (Vec3, Affine3A))| {
             let name = match number {
                 // The smallest pieces are together.
                 None => name.to_owned(),
@@ -269,8 +273,12 @@ impl Map {
                 }
             };
             let place = Affine3A::from_translation(middle);
+            let ids = landscape.as_ref().and_then(|(landscape, object)| {
+                Ids::of_piece(*landscape, object, (part.call, number), &whole)
+            });
             self.objects.push(Object {
                 obstacles: obstacles.clone(),
+                ids,
                 ..Object::new(name, within.clone(), place)
             });
             (number, self.objects.len() - 1)
@@ -391,22 +399,23 @@ fn is_landscape(parts: &[model::Part], places: &[(Affine3A, Option<usize>)]) -> 
     size.x.max(size.y) > LANDSCAPE
 }
 
-/// Returns the middle of each piece of a mesh that was taken apart.
-fn middles(groups: &[Group]) -> BTreeMap<Option<usize>, Vec3> {
-    let mut areas: BTreeMap<_, Area> = BTreeMap::new();
+/// Returns the middle of each piece of a mesh that was taken apart, and how it is compared with its first copy.
+fn middles(groups: &[Group]) -> BTreeMap<Option<usize>, (Vec3, Affine3A)> {
+    let mut areas: BTreeMap<_, (Area, Affine3A)> = BTreeMap::new();
     for group in groups {
         let own = Area::around(group.mesh.corners().positions.iter().copied());
-        for (number, place) in group.places() {
+        for place in &group.places {
             // Pieces are turned, so this is only about their middle.
-            let ends = [own.low, own.high].map(|end| place.transform_point3(end));
-            let known = areas.get(&number).into_iter();
-            let known = known.flat_map(|area| [area.low, area.high]);
-            areas.insert(number, Area::around(known.chain(ends)));
+            let ends = [own.low, own.high].map(|end| place.turn.transform_point3(end));
+            let known = areas.get(&place.number).into_iter();
+            let known = known.flat_map(|(area, _)| [area.low, area.high]);
+            let area = Area::around(known.chain(ends));
+            areas.insert(place.number, (area, place.whole));
         }
     }
     let middles = areas.into_iter();
     middles
-        .map(|(number, area)| (number, area.middle()))
+        .map(|(number, (area, whole))| (number, (area.middle(), whole)))
         .collect()
 }
 
@@ -422,6 +431,8 @@ struct Part {
     places: Vec<(Affine3A, Option<usize>)>,
     /// Is the name for pieces of it, if they are objects of their own.
     landscape: Option<String>,
+    /// Counts the parts of its model, also those that are left out.
+    call: usize,
 }
 
 #[cfg(test)]
@@ -473,18 +484,27 @@ mod tests {
         assert!(!is_landscape(std::slice::from_ref(&far), &places));
 
         let object = |name: &str| Object::new(name.to_owned(), "World".to_owned(), places[0].0);
-        let mut map = Map {
-            objects: vec![object("fence"), object("terrain")],
-            materials: vec![plain()],
-            ..Map::default()
-        };
-        let part = |part: model::Part, place: usize, landscape: Option<&str>| Part {
-            mesh: part.mesh,
+        let part = |part: &model::Part, place: usize, landscape: Option<&str>| Part {
+            mesh: part.mesh.clone(),
             material: 0,
             places: vec![places[place]],
             landscape: landscape.map(str::to_owned),
+            call: 0,
         };
-        map.arrange(vec![part(near, 0, None), part(far, 1, Some("rock_set"))]);
+        let arranged = |ids: Option<Ids>| {
+            let terrain = Object {
+                ids,
+                ..object("terrain")
+            };
+            let mut map = Map {
+                objects: vec![object("fence"), terrain],
+                materials: vec![plain()],
+                ..Map::default()
+            };
+            map.arrange(vec![part(&near, 0, None), part(&far, 1, Some("rock_set"))]);
+            map
+        };
+        let map = arranged(None);
         let pieces = map.objects[2..].iter();
         let pieces: Vec<_> = pieces
             .map(|object| (&*object.name, &*object.within))
@@ -509,6 +529,21 @@ mod tests {
                 "{object:?} is not at {part:?}"
             );
         }
+
+        // Each has ids of its own once the landscape has some, which are the same the next time.
+        assert!(map.objects.iter().all(|object| object.ids.is_none()));
+        let whole = Ids {
+            object: [7; 16],
+            local: Affine3A::IDENTITY,
+            models: vec![[8; 16]],
+            colliders: vec![[9; 16]],
+            landscape: None,
+        };
+        let map = arranged(Some(whole.clone()));
+        let ids = map.objects.iter().filter_map(|object| object.ids.as_ref());
+        let ids = ids.flat_map(|ids| [ids.object, ids.models[0], ids.colliders[0]]);
+        assert_eq!(ids.collect::<BTreeSet<_>>().len(), 4 * 3);
+        assert_eq!(arranged(Some(whole)).objects, map.objects);
     }
 
     #[test]

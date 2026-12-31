@@ -68,7 +68,7 @@ impl Remote {
     pub(crate) fn reach(&self, object: &lycan_render::Object) -> Reach {
         match &self.game {
             None => Reach::NoGame,
-            Some(_) if object.known.ids.is_none() => Reach::Part,
+            Some(_) if own_ids(object).is_none() => Reach::Part,
             Some(_) if !self.is_welcome() => match self.is_refused {
                 true => Reach::Taken,
                 false => Reach::NoHooks,
@@ -126,6 +126,12 @@ impl Remote {
     }
 }
 
+/// Returns the ids of an object, unless the game only has it as a part of something.
+fn own_ids(object: &lycan_render::Object) -> Option<&Ids> {
+    let ids = object.known.ids.as_ref();
+    ids.filter(|ids| ids.landscape.is_none())
+}
+
 /// Returns whether the game can hide an object that it shows.
 ///
 /// A prop makes its model in the running game, so the files of the map can lack its id.
@@ -150,7 +156,7 @@ fn changes(sent: &Edits, wanted: &Edits) -> Vec<Edit> {
 fn wanted(objects: &Objects) -> Edits {
     let mut wanted = HashMap::new();
     for (number, object) in objects.all().iter().enumerate() {
-        let Some(ids) = &object.known.ids else {
+        let Some(ids) = own_ids(object) else {
             continue;
         };
         if let Some(moved) = objects.moved(number) {
@@ -269,6 +275,7 @@ mod tests {
                 local: Affine3A::IDENTITY,
                 models: Vec::new(),
                 colliders: Vec::new(),
+                landscape: None,
             }),
         };
         assert!(!can_hide(known.ids.as_ref()));
@@ -306,10 +313,11 @@ mod tests {
                 local: Affine3A::from_translation(vec3(5.0, 0.0, 0.0)),
                 models: vec![id(number + 1)],
                 colliders: vec![id(number + 2)],
+                landscape: None,
             }),
         };
         let mut part = known(None, 9.0, 30);
-        part.ids = None;
+        part.ids.as_mut().unwrap().landscape = Some(0);
         let mut objects = Objects::new(vec![known(None, 5.0, 10), known(Some(0), 10.0, 20), part]);
         assert!(wanted(&objects).is_empty());
         let mut place = objects.place(0).unwrap();
