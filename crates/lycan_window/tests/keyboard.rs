@@ -32,10 +32,11 @@ const PERSON: [Action; 5] = [
 ];
 
 /// Are buttons of the list of objects and of the card about one.
-const OBJECT: [Action; 4] = [
+const OBJECT: [Action; 5] = [
     Action::Clear,
     Action::ShowObject,
     Action::ShowCollider,
+    Action::SwitchCollision,
     Action::ResetObject,
 ];
 
@@ -222,6 +223,7 @@ fn show_scene(typist: &Typist) {
         is_changed: true,
         is_drawn: true,
         collider: "Collider".into(),
+        can_pass: true,
         ..Object::default()
     });
     show.set_has_object(true);

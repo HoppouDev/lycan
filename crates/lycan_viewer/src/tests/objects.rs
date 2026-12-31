@@ -168,9 +168,12 @@ fn dragging_an_arrow_moves_the_object_and_not_the_camera() {
     );
 
     // This looks for the arrow everywhere, as someone with a mouse does.
-    let handles = stage.world().resource::<Handles>();
-    let mut places = (0..200 * 200).map(|at| vec2((at % 200) as f32, (at / 200) as f32) * 4.0);
-    let start = places.find(|place| handles.at(*place) == Some(Handle::Move(0)));
+    let places_of = |handles: &Handles| {
+        let places = (0..200 * 200).map(|at| vec2((at % 200) as f32, (at / 200) as f32) * 4.0);
+        let is_arrow = |place: &Vec2| handles.at(*place) == Some(Handle::Move(0));
+        places.filter(is_arrow).collect::<Vec<_>>().into_iter()
+    };
+    let start = places_of(stage.world().resource::<Handles>()).next();
     let start = start.expect("there is no arrow");
     let first = stage.world().resource::<Objects>().place(CROWN).unwrap();
     let touches = [
@@ -197,6 +200,22 @@ fn dragging_an_arrow_moves_the_object_and_not_the_camera() {
     let moved = world.resource::<Objects>().place(CROWN).unwrap();
     let by = moved.translation - first.translation;
     assert!(by.x > 5.0 && by.y.abs() < 1e-3 && by.z.abs() < 1e-3, "{by}");
+
+    // Another button far from all handles ends the drag, or voxels would wait forever.
+    let handles = world.resource::<Handles>();
+    let start = places_of(handles).next().expect("there is no arrow");
+    let press = |place| Touch::Press { place, picks: true };
+    for (touch, is_held) in [
+        (press(start), false),
+        (Touch::Move(start + vec2(20.0, 0.0)), true),
+        (press(Vec2::ZERO), false),
+        (Touch::Release(Selection::Replace), false),
+    ] {
+        stage.world().write_message(touch);
+        draw(&mut stage, 1);
+        assert_eq!(stage.world().resource::<Objects>().is_held(), is_held);
+    }
+    let world = stage.world();
 
     world.resource_mut::<Objects>().reset(CROWN);
     world.resource_mut::<Inspector>().is_open = false;

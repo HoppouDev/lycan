@@ -83,6 +83,11 @@ They are drawn as they are in the last frame, so nothing else has to know the ca
 Objects of which the map shows nothing are only there to bump into, or notice people, so nobody can click on them, and the list says so.
 There are thousands of objects, so the list follows the camera only every few seconds.
 
+In the live view, `objects/remote.rs` keeps the running game like `Objects`, through the socket of `edits.rs` in [lycan](../lycan/AGENTS.md).
+It compares everything that differs from the map with what the game was told last, so nothing else has to report a change.
+`workshop/follow.rs` tells it which game runs, but not whether the server belongs to someone else.
+The game only answers one window at a time, so `Reach` only promises a change after that answer.
+
 ### Layers
 
 Each layer of the view has a switch in `Settings`, such as `has_voxels` and `has_people`.
@@ -110,7 +115,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
 | `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
-| `objects/` | Knows which object of the map is picked, marks it, and changes it |
+| `objects/` | Knows which object of the map is picked, marks it, and changes it, also in the running game |
 | `map.rs` | Reads the map of the game, and what characters wear |
 | `clock.rs` | Lets water and wind move |
 | `weather.rs` | Decides which weather the map shows |

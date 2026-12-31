@@ -93,6 +93,13 @@ export component ObjectCard inherits Card {
                 color: Theme.text;
             }
 
+            MaterialText {
+                text: Show.object.reach;
+                style: MaterialTypography.body_small;
+                color: Theme.quiet;
+                wrap: TextWrap.word-wrap;
+            }
+
             Numbers {
                 title: "Position";
 
@@ -200,7 +207,7 @@ export component ObjectCard inherits Card {
                 }
             }
 
-            // Both stay there for every object, because one that vanishes would take the keyboard with it.
+            // All stay there for every object, because one that vanishes would take the keyboard with it.
             SwitchRow {
                 text: "Shown";
                 hint: Show.object.is-drawn ? "" : "There is nothing to see.";
@@ -213,12 +220,23 @@ export component ObjectCard inherits Card {
             }
 
             SwitchRow {
-                text: Show.object.collider != "" ? Show.object.collider : "No collider";
+                text: Show.object.collider != "" ? "Show " + Show.object.collider.to-lowercase() : "No collider";
                 enabled: Show.object.collider != "";
                 checked <=> Show.shows-collider;
 
                 toggled => {
                     Do.act(Action.show-collider, 0);
+                }
+            }
+
+            SwitchRow {
+                text: "Collision in the game";
+                hint: Show.object.can-pass ? "" : "Can't be switched for this.";
+                enabled: Show.object.can-pass;
+                checked <=> Show.has-collision;
+
+                toggled => {
+                    Do.act(Action.switch-collision, 0);
                 }
             }
         }

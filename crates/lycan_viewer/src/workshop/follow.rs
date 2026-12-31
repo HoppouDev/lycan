@@ -2,13 +2,14 @@
 
 use std::ops::ControlFlow;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lycan::players::Sample;
 use lycan::session::{INTERVAL, SEARCH_INTERVAL, Session, State};
 
 use super::News;
-use super::film::Film;
+use super::film::{Film, RARELY};
+use crate::objects::remote::Game;
 
 /// Is how long to wait after an error, which rarely goes away at once.
 const RETRY: Duration = Duration::from_secs(5);
@@ -19,6 +20,8 @@ pub(crate) fn follow(tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 'st
         tell,
         film: None,
         said: String::new(),
+        game: None,
+        asked: None,
     };
     while follower.watch().is_continue() {
         sleep(SEARCH_INTERVAL);
@@ -30,6 +33,9 @@ struct Follower<T> {
     film: Option<Film>,
     /// Is what was said last, which spares saying it again.
     said: String,
+    /// Is the game that was told last, and when it was looked at.
+    game: Option<Game>,
+    asked: Option<Instant>,
 }
 
 impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
@@ -80,7 +86,17 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
         if let Some(film) = &mut self.film {
             film.miss()?;
         }
+        self.meet(None)?;
         self.say(text)
+    }
+
+    /// Tells which game is running, unless that is known already.
+    fn meet(&mut self, game: Option<Game>) -> ControlFlow<()> {
+        if self.game != game {
+            (self.tell)(News::Game(game.clone()))?;
+            self.game = game;
+        }
+        ControlFlow::Continue(())
     }
 
     fn say(&mut self, text: String) -> ControlFlow<()> {
@@ -101,6 +117,14 @@ impl<T: Fn(News) -> ControlFlow<()> + Clone + Send + 'static> Follower<T> {
             return ControlFlow::Continue(());
         };
         self.said.clear();
-        film.add(session, samples)
+        film.add(session, samples)?;
+        if self.game.is_none() || self.asked.is_none_or(|asked| asked.elapsed() >= RARELY) {
+            self.asked = Some(Instant::now());
+            self.meet(Some(Game {
+                process: session.game(),
+                scene: map.clone(),
+            }))?;
+        }
+        ControlFlow::Continue(())
     }
 }

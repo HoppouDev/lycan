@@ -161,6 +161,10 @@ pub(crate) fn drag(
     for touch in touches.read() {
         match *touch {
             Touch::Press { place, .. } => {
+                // Another button ends what the first one does.
+                if handles.held.take().is_some() {
+                    objects.hold(false);
+                }
                 let held = handles.at(place).and_then(|handle| {
                     let object = inspector.picked()?;
                     let known = objects.place(object)?;

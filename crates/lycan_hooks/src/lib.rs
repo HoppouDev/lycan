@@ -1,12 +1,15 @@
 //! Runs inside the game and notices what is over before anybody could read it from outside.
 //!
 //! `clrhook` loads this library, and [`lycan::ring`] describes how the events get out again.
-//! No hook may change anything, so none of them takes a `&mut`, a `Cell` or a `Slot`, or returns anything.
+//! No hook may change what a method does, so none of them takes a `&mut`, a `Cell` or a `Slot`.
+//! Only those that make the [edits](lycan::edits) of the user return anything, which are calls of the engine's own methods.
 
 use std::cell::Cell;
 use std::iter::once;
+use std::sync::{LazyLock, Mutex};
 
-use clrhook::{Object, Str, class, hooks, value};
+use clrhook::{Object, Str, call, class, hooks, value};
+use lycan::edits::{Inbox, Place};
 use lycan::ring::{ACTION, DIRECTION, Kind, NO_ACTION, Ring, SIGNALS};
 
 /// Has the events for `lycan`, which finds it by this name.
@@ -16,6 +19,9 @@ pub static LYCAN_RING_1: Ring = Ring::new();
 
 /// Is a part of the name of the code whose calls and animations get recorded.
 const GAMEMODE: &str = "mouse_fishing";
+
+/// Has the edits for the next frames, or nothing if the user has no folder for the socket.
+static INBOX: LazyLock<Mutex<Option<Inbox>>> = LazyLock::new(|| Mutex::new(Inbox::open().ok()));
 
 thread_local! {
     /// Has who made the incoming call that did not run yet.
@@ -35,6 +41,84 @@ value! {
         i = "_i": u8,
         j = "_j": u8,
         k = "_k": u8,
+    }
+}
+
+value! {
+    struct Vector = "Vector3" {
+        inner = "_vec": Numbers,
+    }
+}
+
+value! {
+    struct Numbers = "System.Numerics.Vector3" {
+        x = "X": f32,
+        y = "Y": f32,
+        z = "Z": f32,
+    }
+}
+
+value! {
+    struct Rotation = "Rotation" {
+        inner = "_quat": Quaternion,
+    }
+}
+
+value! {
+    struct Quaternion = "System.Numerics.Quaternion" {
+        x = "X": f32,
+        y = "Y": f32,
+        z = "Z": f32,
+        w = "W": f32,
+    }
+}
+
+value! {
+    struct Transform = "Transform" {
+        position = "Position": Vector,
+        scale = "Scale": Vector,
+        rotation = "Rotation": Rotation,
+    }
+}
+
+class! {
+    struct Scene = "Sandbox.Scene" {
+        name = "_name": Option<Str>,
+        directory = "Directory": Option<Object>,
+    }
+}
+
+class! {
+    struct Network = "Sandbox.Network.NetworkSystem" {
+        is_host = "IsHost": bool,
+    }
+}
+
+call! {
+    struct FindObject<'call> = "Sandbox.GameObjectDirectory:FindByGuid" -> "Sandbox.GameObject" {
+        directory: Option<Object<'call>>,
+        id: Guid,
+    }
+}
+
+call! {
+    struct FindComponent<'call> = "Sandbox.GameObjectDirectory:FindComponentByGuid" -> "Sandbox.Component" {
+        directory: Option<Object<'call>>,
+        id: Guid,
+    }
+}
+
+call! {
+    struct Put<'call> = "Sandbox.GameObject:set_LocalTransform" {
+        object: FindObject<'call>,
+        place: Transform,
+    }
+}
+
+call! {
+    struct Switch<'call> = "Sandbox.Component:set_Enabled" {
+        component: FindComponent<'call>,
+        is_enabled: bool,
     }
 }
 
@@ -126,6 +210,47 @@ hooks! {
             LYCAN_RING_1.complete();
         }
     }
+
+    // One edit of each kind per frame is enough, because only the last value of everything waits.
+    "Sandbox.Scene:GameTick" => fn on_frame(scene: Scene, _seconds: f64) -> Option<Put> {
+        if let Ok(mut inbox) = INBOX.lock() && let Some(inbox) = inbox.as_mut() {
+            inbox.look();
+        }
+        let (id, place) = next(scene, Inbox::next_place)?;
+        let object = FindObject { directory: scene.directory(), id: guid(id) };
+        Some(Put { object, place: transform(&place) })
+    }
+
+    "Sandbox.Scene:GameTick" => fn on_frame_with_switch(
+        scene: Scene, _seconds: f64,
+    ) -> Option<Switch> {
+        let (id, is_enabled) = next(scene, Inbox::next_switch)?;
+        let component = FindComponent { directory: scene.directory(), id: guid(id) };
+        Some(Switch { component, is_enabled })
+    }
+}
+
+/// Returns the next edit for a scene, because panels and the sky have scenes of their own.
+fn next<T>(scene: Scene, take: fn(&mut Inbox) -> Option<T>) -> Option<T> {
+    let mut inbox = INBOX.lock().ok()?;
+    let inbox = inbox.as_mut()?;
+    let is_right = inbox.is_for(scene.name()?.as_utf16().iter().copied());
+    is_right.then(|| take(inbox))?
+}
+
+/// Returns a place as the engine has it.
+fn transform(place: &Place) -> Transform {
+    let vector = |[x, y, z]: [f32; 3]| Vector {
+        inner: Numbers { x, y, z },
+    };
+    let [x, y, z, w] = place.turn;
+    Transform {
+        position: vector(place.position),
+        scale: vector(place.scale),
+        rotation: Rotation {
+            inner: Quaternion { x, y, z, w },
+        },
+    }
 }
 
 /// Passes on that a model got a signal, unless it was removed.
@@ -149,4 +274,22 @@ fn bytes(id: Guid) -> [u8; 16] {
     [
         a0, a1, a2, a3, b0, b1, c0, c1, id.d, id.e, id.f, id.g, id.h, id.i, id.j, id.k,
     ]
+}
+
+/// Returns an id from how it lies in memory.
+fn guid(id: [u8; 16]) -> Guid {
+    let [a0, a1, a2, a3, b0, b1, c0, c1, d, e, f, g, h, i, j, k] = id;
+    Guid {
+        a: i32::from_ne_bytes([a0, a1, a2, a3]),
+        b: i16::from_ne_bytes([b0, b1]),
+        c: i16::from_ne_bytes([c0, c1]),
+        d,
+        e,
+        f,
+        g,
+        h,
+        i,
+        j,
+        k,
+    }
 }

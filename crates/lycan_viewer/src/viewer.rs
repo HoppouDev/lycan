@@ -17,6 +17,7 @@ use crate::figures::dew::Dew;
 use crate::interface::parts::marks::Mouse;
 use crate::map::ReadingPlugin;
 use crate::objects::handles::{self, Handles};
+use crate::objects::remote::{self, Remote};
 use crate::objects::{self, Edit, Inspector};
 use crate::opening::{self, NOTHING, Open};
 use crate::people::{self, Chosen, Crowd, Now};
@@ -68,6 +69,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Dew>()
         .init_resource::<Middle>()
         .init_resource::<Saved>()
+        .init_resource::<Remote>()
         .add_message::<Open>()
         .add_message::<TakePicture>()
         .add_message::<Cancel>()
@@ -137,6 +139,7 @@ impl Plugin for ViewerPlugin {
                         objects::forget,
                         objects::mark.run_if(not(any_with_component::<Painter>)),
                         handles::show,
+                        remote::follow,
                     )
                         .chain(),
                 )

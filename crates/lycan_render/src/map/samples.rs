@@ -209,6 +209,7 @@ impl Land {
                 form: Form::Shown,
                 is_trigger: false,
             }],
+            ids: None,
         });
         let ready = Ready {
             images: Vec::new(),

@@ -273,12 +273,12 @@ impl Wake {
                 name,
                 value: Setting::Text(kind),
             } if &**name == "fish_input_type" => self.has_missed = &**kind == MISSED,
-            Motion::Signal { name, ago, .. } if &**name == "fish_input_pressed" => {
+            // The time of a signal is already the one at which it came.
+            Motion::Signal { name, .. } if &**name == "fish_input_pressed" => {
                 let place = kit.and_then(|kit| kit.bobber.between(at));
                 if let Some(place) = place.filter(|_| !self.has_missed) {
                     let kind = EffectKind::Leap { is_large: false };
-                    self.stirred
-                        .push_back((at.saturating_sub(*ago), kind, place));
+                    self.stirred.push_back((at, kind, place));
                 }
             }
             _ => {}
@@ -368,7 +368,7 @@ mod tests {
             }
         }
         let times = wake.stirred.iter().map(|(at, ..)| at.as_millis());
-        assert_eq!(times.collect::<Vec<_>>(), [980, 2980]);
+        assert_eq!(times.collect::<Vec<_>>(), [1000, 3000]);
         // The last one has not happened yet at that time.
         assert_eq!(wake.effects(at(1500).since_epoch()).count(), 1);
     }

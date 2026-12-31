@@ -34,6 +34,8 @@ pub struct Object {
     is_hidden: bool,
     /// Says whether what others bump into is shown as lines.
     is_outlined: bool,
+    /// Says whether nobody bumps into it any more in the running game.
+    is_passable: bool,
     /// Says whether the map shows it, and it is not only there to bump into.
     is_drawn: bool,
 }
@@ -108,12 +110,17 @@ fn largest(scale: Vec3) -> f32 {
 
 impl Object {
     /// Returns where the map has it, in inches with z up.
-    pub(super) fn original(&self) -> Transform {
+    pub fn original(&self) -> Transform {
         Transform {
             translation: self.known.place,
             rotation: self.known.turn,
             scale: self.known.scale,
         }
+    }
+
+    /// Returns whether the map shows anything of it, and it is not only there to bump into.
+    pub fn is_drawn(&self) -> bool {
+        self.is_drawn
     }
 }
 
@@ -130,13 +137,15 @@ impl Object {
 }
 
 impl Objects {
-    pub(super) fn new(known: Vec<lycan_map::Object>) -> Self {
+    /// Creates objects that are as the map has them.
+    pub fn new(known: Vec<lycan_map::Object>) -> Self {
         let all = known.into_iter().map(|known| Object {
             known,
             space: None,
             change: None,
             is_hidden: false,
             is_outlined: false,
+            is_passable: false,
             is_drawn: false,
         });
         Objects {
@@ -188,6 +197,12 @@ impl Objects {
         changes.reduce(|inner, outer| outer.after(&inner))
     }
 
+    /// Returns where an object itself was put, without what moved those that it is in.
+    pub fn moved(&self, object: usize) -> Option<Transform> {
+        let object = self.get(object)?;
+        Some(object.change?.apply(&object.original()))
+    }
+
     /// Returns where an object is now, in inches with z up.
     pub fn place(&self, object: usize) -> Option<Transform> {
         let original = self.get(object)?.original();
@@ -229,13 +244,15 @@ impl Objects {
 
     /// Returns whether an object itself differs from the map.
     pub fn differs(&self, object: usize) -> bool {
-        self.get(object)
-            .is_some_and(|object| object.is_hidden || object.is_outlined || object.change.is_some())
+        self.get(object).is_some_and(|object| {
+            let is_other = object.is_hidden || object.is_outlined || object.is_passable;
+            is_other || object.change.is_some()
+        })
     }
 
     /// Returns whether the map shows anything of an object, and it is not only there to bump into.
     pub fn is_drawn(&self, object: usize) -> bool {
-        self.get(object).is_some_and(|object| object.is_drawn)
+        self.get(object).is_some_and(Object::is_drawn)
     }
 
     /// Returns whether what others bump into of an object is shown as lines.
@@ -254,6 +271,18 @@ impl Objects {
         if let Some(object) = self.all.get_mut(object) {
             object.is_outlined = is_outlined && !object.known.obstacles.is_empty();
             self.is_due = true;
+        }
+    }
+
+    /// Returns whether nobody bumps into an object any more in the running game.
+    pub fn is_passable(&self, object: usize) -> bool {
+        self.get(object).is_some_and(|object| object.is_passable)
+    }
+
+    /// Says whether everyone gets through an object in the running game, which looks the same here.
+    pub fn let_pass(&mut self, object: usize, is_passable: bool) {
+        if let Some(object) = self.all.get_mut(object) {
+            object.is_passable = is_passable;
         }
     }
 
@@ -283,7 +312,7 @@ impl Objects {
     pub fn reset(&mut self, object: usize) {
         if let Some(object) = self.all.get_mut(object) {
             (object.change, object.is_hidden) = (None, false);
-            object.is_outlined = false;
+            (object.is_outlined, object.is_passable) = (false, false);
             self.is_due = true;
         }
     }
@@ -291,6 +320,11 @@ impl Objects {
     /// Says whether someone is still moving an object, so that voxels wait until it stays.
     pub fn hold(&mut self, is_held: bool) {
         self.is_held = is_held;
+    }
+
+    /// Returns whether someone is still moving an object.
+    pub fn is_held(&self) -> bool {
+        self.is_held
     }
 }
 
@@ -365,6 +399,7 @@ mod tests {
             turn: Quat::from_rotation_z(turn),
             scale: vec3(2.0, 1.0, 1.0),
             obstacles: Vec::new(),
+            ids: None,
         };
         Objects::new(vec![
             object("billboard", None, vec3(100.0, 50.0, 0.0), 0.5),

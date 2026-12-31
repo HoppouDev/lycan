@@ -8,6 +8,7 @@ use lycan_recording::Moment;
 use lycan_render::Textures;
 
 use crate::camera::{Move, Pilot, Stir};
+use crate::objects::remote::Remote;
 use crate::people::Chosen;
 use crate::picture::Painter;
 use crate::playback::Playback;
@@ -32,6 +33,7 @@ pub(crate) fn close(world: &mut World) {
     world.remove_resource::<Places>();
     world.remove_resource::<Opened>();
     voxels::clear(world);
+    world.insert_resource(Remote::default());
     world.insert_resource(Status::Problem(NOTHING.to_owned()));
 }
 
@@ -68,6 +70,8 @@ pub(crate) fn open(
         _ => "Opening the recording",
     };
     *status = Status::Working(text.to_owned());
+    // The game goes back to how it was when something else is shown.
+    commands.insert_resource(Remote::default());
     commands.insert_resource(Workshop::open(
         source.clone(),
         device.clone(),
@@ -94,6 +98,7 @@ pub(crate) fn receive(
     painters: Query<Entity, With<Painter>>,
     mut moves: MessageWriter<Move>,
     mut is_framed: Local<bool>,
+    mut remote: ResMut<Remote>,
 ) {
     let Some(mut workshop) = workshop else {
         return;
@@ -124,6 +129,7 @@ pub(crate) fn receive(
                 commands.insert_resource(opened);
                 drop(ticket);
             }
+            News::Game(game) => remote.meet(game),
             News::Waiting(text) => *status = Status::Working(text),
             News::Failed(why) => *status = Status::Problem(why),
             News::Found(found) => {

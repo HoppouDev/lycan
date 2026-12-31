@@ -89,6 +89,11 @@ impl Calls {
         });
     }
 
+    /// Forgets the events that no capture has yet.
+    pub(super) fn forget(&mut self) {
+        self.events.clear();
+    }
+
     /// Adds the events since the last time.
     pub(super) fn read(&mut self, look: &Look, facts: &mut Facts) -> Result<()> {
         if !self.events.is_empty() {
@@ -251,6 +256,8 @@ mod tests {
             (Channel::Call, None),
         ];
         assert_eq!(found, expected);
+        calls.forget();
+        assert!(calls.events.is_empty());
     }
 
     #[test]

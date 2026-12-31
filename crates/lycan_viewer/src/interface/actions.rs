@@ -192,6 +192,12 @@ impl Controls<'_, '_> {
                     self.objects.outline(object, !is_outlined);
                 }
             }
+            Action::SwitchCollision => {
+                if let Some(object) = picked {
+                    let is_passable = self.objects.is_passable(object);
+                    self.objects.let_pass(object, !is_passable);
+                }
+            }
             Action::ResetObject => {
                 if let Some(object) = picked {
                     self.objects.reset(object);

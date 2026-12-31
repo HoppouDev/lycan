@@ -147,6 +147,11 @@ impl Session {
         server::read(&self.sbox, &self.objects.map, samples)
     }
 
+    /// Returns the number of the game's process.
+    pub fn game(&self) -> u32 {
+        self.sbox.pid().as_raw().cast_unsigned()
+    }
+
     /// Reads what the players that were read last wear, each with their place in the samples.
     ///
     /// The texts are those of [`Channel::Outfit`](lycan_recording::change::Channel::Outfit).

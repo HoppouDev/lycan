@@ -24,6 +24,21 @@ pub struct Object {
     pub scale: Vec3,
     /// Are what others bump into, and what notices them.
     pub obstacles: Vec<Obstacle>,
+    /// Is what the running game knows it by, which pieces of merged models don't have.
+    pub ids: Option<Ids>,
+}
+
+/// Has the ids of an object and its components, as they lie in the memory of the game.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ids {
+    /// Belongs to the object itself.
+    pub object: [u8; 16],
+    /// Is where it is in the one that it belongs to there, which can be one without a model.
+    pub local: Affine3A,
+    /// Belong to the components that show its models.
+    pub models: Vec<[u8; 16]>,
+    /// Belong to its colliders.
+    pub colliders: Vec<[u8; 16]>,
 }
 
 impl Object {
@@ -38,6 +53,7 @@ impl Object {
             turn,
             scale,
             obstacles: Vec::new(),
+            ids: None,
         }
     }
 }

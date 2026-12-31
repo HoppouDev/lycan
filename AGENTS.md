@@ -10,7 +10,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 | Module | Job |
 | --- | --- |
 | [lycan](crates/lycan/AGENTS.md) | Reads the running game and records it |
-| [lycan_hooks](crates/lycan_hooks/AGENTS.md) | Runs inside the game and notices what is over too soon to be read from outside |
+| [lycan_hooks](crates/lycan_hooks/AGENTS.md) | Runs inside the game, notices what is over too soon to be read from outside, and makes the edits of the user |
 | [lycan_map](crates/lycan_map/AGENTS.md) | Reads the maps and characters of the game from the files that Steam keeps |
 | [lycan_recording](crates/lycan_recording/AGENTS.md) | Describes and loads recordings |
 | [lycan_render](crates/lycan_render/AGENTS.md) | Draws voxels and the map with its own shaders |
@@ -20,7 +20,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 
 `lycan_viewer` uses all others, and `lycan`, `lycan_volume` and `lycan_render` use `lycan_recording`.
 `lycan_render` also uses `lycan_map` and `lycan_volume`, and the tests of `lycan` use `lycan_map`.
-`lycan_hooks` uses `lycan` for the memory that both share, and its test uses `lycan_map`.
+`lycan_hooks` uses `lycan` for the memory and the socket that both share, and its test uses `lycan_map`.
 No crate uses `lycan_hooks`, because `lycan` loads the built library into the game.
 No crate may depend on `lycan_viewer`.
 
@@ -72,7 +72,8 @@ Messages follow [Conventional Commits](https://www.conventionalcommits.org), suc
 - Try out recording in another folder, because recordings go to `positions` in the current one.
 - Never stop a recorder that you did not start.
 - Only read the memory of the game, and never write to it.
-  The hooks of `lycan_hooks` are the one exception, and they may only watch.
+  The hooks of `lycan_hooks` are the one exception, and they only watch, except for the edits that the user makes to objects.
+- Edits may only change the running game while the user plays alone or hosts the server, and the hooks have to check that themselves.
 - Only the user starts lycan while the game runs, because it loads the hooks.
 - Versions of dependencies are only in the main `Cargo.toml`.
 - Update the `AGENTS.md` of a module in the same change that makes it wrong, and add a new module to the table above.

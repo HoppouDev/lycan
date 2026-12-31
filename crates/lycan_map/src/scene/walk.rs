@@ -9,9 +9,9 @@ use super::prefab::patch;
 use super::{Collider, Collides, Scene, Standing};
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::{list, path, transform};
+use crate::json::{id, list, path, transform};
 use crate::model::physics::Solid;
-use crate::object::{Object, join};
+use crate::object::{Ids, Object, join};
 use crate::probe::Probe;
 
 /// Are the components that show a model which never moves.
@@ -46,6 +46,8 @@ struct Parent<'a> {
 pub(super) struct Walk<'a> {
     folders: &'a Folders,
     prefabs: HashMap<String, Option<Value>>,
+    /// Has the new ids for those in a prefab, for each instance that the walk is in.
+    renamed: Vec<Value>,
     scene: &'a mut Scene,
     problems: &'a mut Vec<String>,
 }
@@ -60,6 +62,7 @@ impl<'a> Walk<'a> {
         Walk {
             folders,
             prefabs: HashMap::new(),
+            renamed: Vec::new(),
             scene,
             problems,
         }
@@ -84,6 +87,8 @@ impl<'a> Walk<'a> {
         };
         // An instance has an id of its own, and not the one that its prefab names.
         let id = object["__guid"].as_str().unwrap_or_default();
+        let own = self.id(object).unwrap_or_default();
+        let renamed = object["__PrefabIdToInstanceId"].clone();
         let instance;
         let object = match path(&object["__Prefab"]) {
             None => object,
@@ -100,12 +105,30 @@ impl<'a> Walk<'a> {
         if object["Enabled"] == false || flags & EDITOR_ONLY != 0 {
             return;
         }
-        let place = parent.place * transform(object);
+        // Plain objects have none, which changes nothing.
+        self.renamed.push(renamed);
+        let local = transform(object);
+        let place = parent.place * local;
+        let mut ids = Ids {
+            object: own,
+            local,
+            models: Vec::new(),
+            colliders: Vec::new(),
+        };
         let number = self.scene.objects.len();
         let mut is_known = false;
         for component in list(&object["Components"]) {
-            is_known |= self.add(component, place, number);
-            is_known |= self.add_collider(component, number);
+            if self.add(component, place, number) {
+                is_known = true;
+                // This one makes others, which have ids of their own.
+                if component["__type"] != "Sandbox.Prop" {
+                    ids.models.extend(self.id(component));
+                }
+            }
+            if self.add_collider(component, number) {
+                is_known = true;
+                ids.colliders.extend(self.id(component));
+            }
             if component["__enabled"] != false {
                 self.scene.weather.add(component, place, id, parent.id);
             }
@@ -114,6 +137,7 @@ impl<'a> Walk<'a> {
         if is_known {
             self.scene.objects.push(Object {
                 parent: parent.object,
+                ids: Some(ids),
                 ..Object::new(name.to_owned(), parent.names.to_owned(), place)
             });
         }
@@ -129,6 +153,15 @@ impl<'a> Walk<'a> {
             let depth = depth + usize::from(child["__Prefab"].is_null());
             self.visit(child, this, depth);
         }
+        self.renamed.pop();
+    }
+
+    /// Returns the id that an object or component has in the running game.
+    fn id(&self, value: &Value) -> Option<[u8; 16]> {
+        let own = value["__guid"].as_str()?;
+        // Whatever a prefab in a prefab renames gets renamed again by the outer one.
+        let renamed = self.renamed.iter().rev();
+        id(renamed.fold(own, |id, names| names[id].as_str().unwrap_or(id)))
     }
 
     /// Returns the object that a prefab describes.

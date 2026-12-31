@@ -11,6 +11,7 @@ use slint::{ComponentHandle, SharedString};
 use super::people::{CALM, Search, TITLE};
 use super::{Front, fill};
 use crate::map::Reading;
+use crate::objects::remote::{Reach, Remote};
 use crate::objects::{Inspector, angles, size};
 use crate::view::View;
 
@@ -296,14 +297,34 @@ fn collider(object: &lycan_render::Object) -> &'static str {
     }
 }
 
+/// Says what a change of an object does in the running game.
+fn describe(reach: Reach) -> &'static str {
+    match reach {
+        Reach::Game => "The running game changes too, until you close lycan.",
+        Reach::Visible => "The running game changes too, but it can't hide this.",
+        Reach::Taken => {
+            "Only this view changes, because the game takes changes from another window of lycan."
+        }
+        Reach::NoGame => "Only this view changes.",
+        Reach::NoHooks => {
+            "Only this view changes. For the game too, restart it while lycan is open."
+        }
+        Reach::Part => {
+            "Only this view changes, because the game has this in one piece with others."
+        }
+    }
+}
+
 /// Tells about the picked object.
 pub(super) fn show_picked(
     front: NonSend<Front>,
     inspector: Res<Inspector>,
     objects: Res<Objects>,
+    remote: Res<Remote>,
     camera: Single<Ref<GlobalTransform>, With<View>>,
 ) {
-    let is_new = inspector.is_changed() || objects.is_changed() || camera.is_changed();
+    let is_other = inspector.is_changed() || remote.is_changed();
+    let is_new = is_other || objects.is_changed() || camera.is_changed();
     let Some(window) = front.window().filter(|_| is_new) else {
         return;
     };
@@ -317,6 +338,9 @@ pub(super) fn show_picked(
     if let Some((number, object, space, place)) = picked {
         let away = space.translation.distance(camera.translation());
         let angles = angles(place.rotation);
+        let reach = remote.reach(object);
+        let has_collider = (object.known.ids.as_ref()).is_some_and(|ids| !ids.colliders.is_empty());
+        let can_pass = has_collider && matches!(reach, Reach::Game | Reach::Visible);
         show.set_object(Object {
             name: object.known.name.as_str().into(),
             within: object.known.within.replace('/', " / ").into(),
@@ -332,7 +356,11 @@ pub(super) fn show_picked(
             is_changed: objects.differs(number),
             is_drawn: objects.is_drawn(number),
             collider: collider(object).into(),
+            can_pass,
+            reach: describe(reach).into(),
         });
+        // Without the game it says what the game has, and not what it would get.
+        show.set_has_collision(has_collider && !(can_pass && objects.is_passable(number)));
         show.set_shows_collider(objects.is_outlined(number));
         show.set_shows_object(objects.is_visible(number));
     }

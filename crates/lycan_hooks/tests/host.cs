@@ -28,6 +28,14 @@ var rpc = Find("Rpc");
 var wrapped = rpc.GetMethod("Resume", Any)!.GetParameters()[0].ParameterType;
 var resume = MakeResume();
 var within = MakeWithin();
+var thing = New("GameObject", ("_id", new Guid("00000000-0000-0000-0000-000000000003")));
+var place = New("GameTransform", ("GameObject", thing));
+Put(thing, "_gameTransform", place);
+Put(thing, "Children", Activator.CreateInstance(typeof(List<>).MakeGenericType(Find("GameObject"))));
+var collider = New("ModelCollider", ("_id", new Guid("00000000-0000-0000-0000-000000000004")), ("_enabled", true));
+// The panel has the same things, which must stay as they are.
+var (pond, panel) = (Scene("pond", thing, collider), Scene("panel"));
+var network = New("Network.NetworkSystem");
 
 Console.WriteLine("ready");
 Console.ReadLine();
@@ -53,22 +61,59 @@ Console.ReadLine();
 
 Load("package.pom.mouse_fishing");
 Console.WriteLine("loaded");
-Console.ReadLine();
+
+// Each line can say who hosts the server from now on, and before that there is none.
+while (Console.ReadLine() is { } role)
+{
+    if (role != "")
+    {
+        Put(network, "IsHost", role == "host");
+        Find("Networking").GetField("_system", Any)!.SetValue(null, network);
+    }
+    Try(() => panel.GetType().GetMethod("GameTick")!.Invoke(panel, [0.0]));
+    // Each frame makes one edit of each kind.
+    for (var frame = 0; frame < 3; frame++)
+    {
+        Try(() => pond.GetType().GetMethod("GameTick")!.Invoke(pond, [0.0]));
+    }
+    var local = Get(place, "_targetLocal")!;
+    Console.WriteLine($"{Get(Get(Get(local, "Position")!, "_vec")!, "X")} {Get(collider, "_enabled")}");
+}
+
+object Scene(string name, params object[] parts)
+{
+    var scene = New("Scene", ("_name", name));
+    var directory = Activator.CreateInstance(Find("GameObjectDirectory"), Any, null, [scene], null)!;
+    Put(scene, "<Directory>k__BackingField", directory);
+    foreach (var part in parts)
+    {
+        var all = part == thing ? "objectsById" : "componentsById";
+        ((System.Collections.IDictionary)Get(directory, all)!)[Get(part, "_id")!] = part;
+    }
+    return scene;
+}
 
 object New(string name, params (string, object)[] fields)
 {
     var made = RuntimeHelpers.GetUninitializedObject(Find(name));
     foreach (var (field, value) in fields)
     {
-        FieldInfo? found = null;
-        for (var type = made.GetType(); type != null && found == null; type = type.BaseType)
-        {
-            found = type.GetField(field, Any);
-        }
-        found!.SetValue(made, value);
+        Put(made, field, value);
     }
     return made;
 }
+
+FieldInfo Field(object of, string name)
+{
+    for (var type = of.GetType(); type != null; type = type.BaseType)
+    {
+        if ((type.GetField(name, Any) ?? type.GetField($"<{name}>k__BackingField", Any)) is { } found) return found;
+    }
+    throw new MissingFieldException($"{of.GetType()}.{name}");
+}
+
+void Put(object to, string field, object? value) => Field(to, field).SetValue(to, value);
+object? Get(object of, string field) => Field(of, field).GetValue(of);
 
 void Try(Action action)
 {

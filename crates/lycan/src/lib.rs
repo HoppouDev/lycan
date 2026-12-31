@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod edits;
 pub mod ids;
 pub mod players;
 pub mod recorder;

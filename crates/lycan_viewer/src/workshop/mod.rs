@@ -21,6 +21,7 @@ use lycan_volume::Choice;
 pub(crate) use self::build::{Built, Places};
 use self::build::{Job, build};
 use self::summary::Ticket;
+use crate::objects::remote::Game;
 use crate::recording::{MapChoice, Opened};
 use crate::settings::Detail;
 
@@ -53,6 +54,8 @@ pub(crate) enum News {
     Opened(Opened),
     /// Has more of the running game than before. Dropping the ticket asks for the next one.
     Grown(Opened, Ticket),
+    /// Says which game is running, or that nobody plays any more.
+    Game(Option<Game>),
     /// Says what has to happen before the running game can be shown.
     Waiting(String),
     /// Says why a recording can't be shown.

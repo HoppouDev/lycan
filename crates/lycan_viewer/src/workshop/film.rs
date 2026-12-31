@@ -24,7 +24,7 @@ use crate::recording::{Guest, Motions, Place};
 /// Is for how long all captures are kept, until a summary has them.
 const RECENT: Duration = Duration::from_secs(10);
 /// Is the time between two looks at what rarely changes, which are the server and what people wear.
-const RARELY: Duration = Duration::from_secs(1);
+pub(super) const RARELY: Duration = Duration::from_secs(1);
 
 /// Tells the thread that sums up what happened.
 pub(super) enum Report {

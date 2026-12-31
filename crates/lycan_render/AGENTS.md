@@ -131,6 +131,7 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 `Objects` has the things on the map that someone can move, turn, resize and hide.
 Each `Part` keeps the place that the map gave it, and its new place is always worked out from that, so nothing drifts and a reset is exact.
 Objects take everything along that is in them.
+`Objects::let_pass` changes nothing here, and only says what the running game should do.
 While someone still moves an object, voxels wait, and they start over once `Objects::hold` lets go of it.
 The rain, water, dew, prints and reflections stay where the map had them.
 `outlines::draw` shows what others bump into of an object as lines, which `lycan_map` has as `Obstacle`.

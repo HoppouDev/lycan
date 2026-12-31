@@ -367,6 +367,8 @@ impl Watch {
         if look.is_mouse() {
             // Whatever is missing now most likely comes with the next look.
             let _ = self.hear(look, &mut facts);
+            // Whoever only wants motions never asks for calls, which would pile up.
+            self.calls.forget();
             let _ = self.motions.read(look, &mut facts, self.hooked.source());
         }
         facts.motions

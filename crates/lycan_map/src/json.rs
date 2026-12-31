@@ -41,6 +41,17 @@ pub(crate) fn numbers<const N: usize>(value: &Value) -> Option<[f32; N]> {
     numbers?.try_into().ok()
 }
 
+/// Reads an id into the order in which .NET keeps its bytes.
+pub(crate) fn id(text: &str) -> Option<[u8; 16]> {
+    let id = u128::from_str_radix(&text.replace('-', ""), 16).ok()?;
+    let mut bytes = id.to_be_bytes();
+    // The first three parts are numbers, and the others are bytes.
+    bytes[..4].reverse();
+    bytes[4..6].reverse();
+    bytes[6..8].reverse();
+    Some(bytes)
+}
+
 /// Returns a rotation, which is none for numbers that can't be one.
 pub(crate) fn turn(numbers: [f32; 4]) -> Quat {
     let turn = Quat::from_array(numbers).normalize();

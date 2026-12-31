@@ -6,11 +6,14 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+use lycan::edits::{Edit, Place, Sender, Value};
 use lycan::ring::{Kind, Reader};
 use mat::{Expr, Memory, Pid, Process};
 
 const MODEL: u8 = 1;
 const CONNECTION: u8 = 2;
+const OBJECT: u8 = 3;
+const COLLIDER: u8 = 4;
 
 /// Is the program, which ends with the test.
 struct Host {
@@ -22,7 +25,12 @@ struct Host {
 impl Host {
     /// Lets the program go on, and waits until it says that it is done.
     fn go_on(&mut self, expected: &str) {
-        writeln!(self.input).unwrap();
+        self.go_on_as("", expected);
+    }
+
+    /// Lets the program go on after telling it something.
+    fn go_on_as(&mut self, role: &str, expected: &str) {
+        writeln!(self.input, "{role}").unwrap();
         self.wait_for(expected);
     }
 
@@ -38,6 +46,42 @@ impl Drop for Host {
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
+}
+
+/// Returns the id that the program gives something.
+fn id(last: u8) -> [u8; 16] {
+    u128::from(last).to_be_bytes()
+}
+
+/// Returns edits that move the object and change its collider.
+fn edits(x: f32, is_enabled: bool) -> [Edit; 2] {
+    let place = |x: f32| Place {
+        position: [x, 2.0, 3.0],
+        scale: [1.0; 3],
+        turn: [0.0, 0.0, 0.0, 1.0],
+    };
+    [
+        Edit {
+            id: id(OBJECT),
+            now: Value::At(place(x)),
+            before: Value::At(place(1.0)),
+        },
+        Edit {
+            id: id(COLLIDER),
+            now: Value::Enabled(is_enabled),
+            before: Value::Enabled(true),
+        },
+    ]
+}
+
+/// Sends edits for a scene, and returns what keeps them.
+fn send(host: &Host, scene: &str, edits: &[Edit]) -> Sender {
+    let mut sender = Sender::open(host.process.id(), scene).unwrap();
+    for edit in edits {
+        sender.push(edit);
+    }
+    sender.flush().unwrap();
+    sender
 }
 
 fn run(command: &mut Command) {
@@ -111,4 +155,30 @@ fn hooks_tell_what_the_engine_does() {
 
     host.go_on("loaded");
     assert!(reader.is_complete(&program).unwrap());
+
+    // Nobody is connected to anything, so the scene can change.
+    host.go_on("0 True");
+    let mut sender = send(&host, "pond", &edits(5.0, false));
+    host.go_on("5 False");
+    // It stays without any new edits, and while others can join.
+    host.go_on_as("host", "5 False");
+    edits(6.0, true).iter().for_each(|edit| sender.push(edit));
+    sender.flush().unwrap();
+    host.go_on("6 True");
+    edits(7.0, false).iter().for_each(|edit| sender.push(edit));
+    sender.flush().unwrap();
+    // A guest gets the map back, and can't change it again.
+    host.go_on_as("guest", "1 True");
+    assert!(sender.flush().is_err());
+    let _refused = send(&host, "pond", &edits(8.0, false));
+    host.go_on("1 True");
+    // It also comes back when lycan closes.
+    host.go_on_as("host", "1 True");
+    let sender = send(&host, "pond", &edits(9.0, false));
+    host.go_on("9 False");
+    drop(sender);
+    host.go_on("1 True");
+    // Nothing happens in another scene.
+    let _other = send(&host, "ocean", &edits(4.0, false));
+    host.go_on("1 True");
 }

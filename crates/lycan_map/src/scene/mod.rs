@@ -193,7 +193,6 @@ mod tests {
                     },
                 }]},
                 { "Enabled": false, "Components": [model("d", "d.vmdl")] },
-                { "Flags": 34816, "Components": [model("f", "f.vmdl")] },
                 { "Name": "zone", "Components": [
                     { "__type": "Sandbox.SphereCollider", "Center": "1,2,3", "Radius": 4, "IsTrigger": true },
                     { "__type": "Sandbox.ModelCollider", "Model": { "Path": "b.vmdl" }, "IsTrigger": false },
@@ -265,5 +264,59 @@ mod tests {
             scene.bounds,
             Some([Vec3::new(-1.0, -2.0, -3.0), Vec3::new(1.0, 2.0, 3.0)])
         );
+    }
+
+    #[test]
+    fn objects_have_the_ids_of_the_running_game() {
+        let folder = env::temp_dir().join(format!("lycan_map-ids-{}", process::id()));
+        fs::create_dir_all(folder.join("scenes")).unwrap();
+        let write = |name: &str, json: Value| {
+            let bytes = file(&[("DATA", json.to_string().as_bytes())], b"");
+            fs::write(folder.join(name), bytes).unwrap();
+        };
+        let collider = |id: &str| json!({ "__type": "Sandbox.BoxCollider", "__guid": id, "Center": "0,0,0", "Scale": "1,1,1" });
+        write(
+            "bud.prefab_c",
+            json!({ "RootObject": { "__guid": "1", "Name": "bud", "Components": [collider("3")] } }),
+        );
+        let bud = json!({
+            "__guid": "2", "__Prefab": "bud.prefab", "__PrefabIdToInstanceId": { "1": "2", "3": "4" },
+        });
+        let mut maker = model("7", "a.vmdl");
+        maker["__type"] = "Sandbox.Prop".into();
+        write(
+            "moss.prefab_c",
+            json!({ "RootObject": {
+                "__guid": "5", "Name": "moss", "Position": "1,0,0",
+                "Components": [model("6", "a.vmdl"), maker], "Children": [bud],
+            }}),
+        );
+        let id = "00112233-4455-6677-8899-aabbccddeeff";
+        write(
+            "scenes/pond.scene_c",
+            json!({ "GameObjects": [{ "Position": "9,0,0", "Children": [{
+                "__guid": id, "__Prefab": "moss.prefab",
+                "__PrefabIdToInstanceId": { "5": id, "6": "a", "2": "b", "4": "c" },
+            }]}, { "Flags": 34816, "Components": [collider("8")] }]}),
+        );
+
+        let mut problems = Vec::new();
+        let scene = Scene::open(&Folders::only(folder.clone()), "pond", &mut problems).unwrap();
+        fs::remove_dir_all(folder).unwrap();
+        // The game removes the last one, because only the editor has it.
+        let [moss, bud] = scene.objects.as_slice() else {
+            panic!("{:?}, {problems:?}", scene.objects);
+        };
+        let [moss, bud] = [moss, bud].map(|object| object.ids.as_ref().unwrap());
+        // The first parts are numbers, whose bytes .NET keeps the other way around.
+        let id = 0x3322_1100_5544_7766_8899_aabb_ccdd_eeff_u128;
+        assert_eq!(moss.object, id.to_be_bytes());
+        // A prop makes another component that shows it, which the scene has as well.
+        assert_eq!(moss.models, [10_u128.to_be_bytes()]);
+        assert!(moss.colliders.is_empty() && bud.models.is_empty());
+        assert_eq!(moss.local.translation, Vec3::X.into());
+        // Its ids were renamed by both prefabs.
+        assert_eq!(bud.object, 11_u128.to_be_bytes());
+        assert_eq!(bud.colliders, [12_u128.to_be_bytes()]);
     }
 }

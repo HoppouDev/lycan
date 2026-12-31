@@ -11,7 +11,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `map.rs` | Reads a whole map, and says what is missing in it |
 | `names.rs` | Gives materials and textures the numbers by which everything else names them |
 | `shape.rs` | Describes a mesh that stands in many places |
-| `object.rs` | Describes a thing on the map that has a name |
+| `object.rs` | Describes a thing on the map that has a name, and what the running game knows it by |
 | `obstacle.rs` | Has what others bump into and what notices them, as lines |
 | `folders.rs` | Finds the game, and the workshop item with a map, in Steam's folders |
 | `resource/`, `kv3.rs`, `json.rs` | Read the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
