@@ -4215,8 +4215,6 @@ version = "0.1.0"
 dependencies = [
  "clrhook",
  "lycan",
- "lycan_map",
- "mat",
 ]
 
 [[package]]

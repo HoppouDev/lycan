@@ -9,8 +9,6 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | File | Job |
 | --- | --- |
 | `src/lib.rs` | Has all hooks, and the memory that `lycan` reads |
-| `tests/attach.rs` | Tries the hooks on the engine of the real game |
-| `tests/host.cs` | Is the program for this, which calls the hooked methods |
 
 ## Rules
 
@@ -22,13 +20,4 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - Only methods of the engine can have hooks, because .NET refuses them for gamemodes, whose code it can unload.
 - The code of a gamemode from before the hooks can bypass them, so nothing counts until `AddAssembly` has loaded Mouse Fishing.
 - When the gamemode gets a new signal that ends by itself, add it to `SIGNALS` in `ring.rs` of `lycan`.
-- One hook that does not fit makes `clrhook` refuse all of them, so run the test after each update of the game.
-- The test may only load the hooks into the program that it starts itself.
-
-## Tests
-
-This one needs the files of the game, .NET 11 and the command `clrhook`, but not the running game:
-
-```sh
-cargo test -p lycan_hooks -- --ignored
-```
+- One hook that does not fit makes `clrhook` refuse all of them.

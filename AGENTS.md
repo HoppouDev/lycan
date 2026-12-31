@@ -20,7 +20,7 @@ Read the `AGENTS.md` of a module before you change anything in it.
 
 `lycan_viewer` uses all others, and `lycan`, `lycan_volume` and `lycan_render` use `lycan_recording`.
 `lycan_render` also uses `lycan_map` and `lycan_volume`, and the tests of `lycan` use `lycan_map`.
-`lycan_hooks` uses `lycan` for the memory and the socket that both share, and its test uses `lycan_map`.
+`lycan_hooks` uses `lycan` for the memory and the socket that both share.
 No crate uses `lycan_hooks`, because `lycan` loads the built library into the game.
 No crate may depend on `lycan_viewer`.
 

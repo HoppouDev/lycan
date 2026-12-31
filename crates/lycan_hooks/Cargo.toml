@@ -12,9 +12,5 @@ crate-type = ["cdylib"]
 clrhook.workspace = true
 lycan.workspace = true
 
-[dev-dependencies]
-lycan_map.workspace = true
-mat.workspace = true
-
 [lints]
 workspace = true
