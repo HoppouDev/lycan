@@ -11,6 +11,7 @@ pub(crate) mod glass;
 pub(crate) mod ground;
 pub(crate) mod surface;
 pub(crate) mod water;
+pub(crate) mod wings;
 
 /// Is the alpha of a pixel that keeps more of its own color, like in `grade.wesl`.
 const MARK: f32 = 16384.0;

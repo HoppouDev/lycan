@@ -35,9 +35,7 @@ fn stage_on(land: Land, kind: EffectKind, place: Vec3) -> Stage {
     world.resource_mut::<Playback>().pause();
     let begin = world.resource::<Opened>().begin.since_epoch() + Duration::from_secs(3);
     world.spawn(Wake::of(begin, kind, place));
-    world
-        .resource_mut::<Cast>()
-        .show(Box::new(Costumes::sample()));
+    world.resource_mut::<Cast>().show(Costumes::sample());
     let eye = Transform::from_xyz(0.0, 0.5, 5.0);
     put_camera(world, eye.looking_at(Vec3::Y * 0.5, Vec3::Y));
     // All shaders are there after a picture that already has the effect.

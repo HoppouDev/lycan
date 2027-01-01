@@ -23,19 +23,31 @@ pub(crate) struct Part {
     pub(crate) material: String,
 }
 
+/// Is a mesh in the most detailed form of a model.
+struct Shown {
+    /// Is what the file says about it.
+    data: Value,
+    parts: Vec<Part>,
+    /// Is the part of the body that it belongs to, with the name of this form, if there are others.
+    choice: Option<Choice>,
+}
+
+/// Is the name of a part of a body that has several forms, and that of one of them.
+pub(crate) type Choice = (String, String);
+
 /// Reads the most detailed form of a model without its bones, because nothing on a map moves.
 pub(crate) fn read(file: &Resource) -> Result<Vec<Part>, Error> {
     let data = kv3::read(file.block("DATA")?)?;
     let meshes = meshes(file, &data, |buffer| buffer.vertices())?;
-    Ok(meshes.into_iter().flat_map(|(_, parts)| parts).collect())
+    Ok(meshes.into_iter().flat_map(|mesh| mesh.parts).collect())
 }
 
-/// Returns the parts of each mesh in the most detailed form, with what the file says about it.
+/// Returns each mesh in the most detailed form.
 fn meshes(
     file: &Resource,
     data: &Value,
     corners: impl Fn(&Buffer) -> Result<Corners, Error>,
-) -> Result<Vec<(Value, Vec<Part>)>, Error> {
+) -> Result<Vec<Shown>, Error> {
     // Models with a single form have no masks.
     let masks = list(data, "m_refLODGroupMasks");
     let is_shown = |i: usize| {
@@ -44,19 +56,36 @@ fn meshes(
     };
     let meshes = file.blocks("MDAT").zip(file.blocks("MBUF")).enumerate();
     let meshes = meshes.filter(|(i, _)| is_shown(*i));
-    let meshes = meshes.map(|(_, (data, buffers))| {
-        let data = kv3::read(data)?;
+    let meshes = meshes.map(|(i, (named, buffers))| {
+        let shown = kv3::read(named)?;
         let [vertices, indices] = Buffer::read_all(buffers)?;
         let vertices: Vec<Corners> = vertices.iter().map(&corners).collect::<Result<_, _>>()?;
         let indices: Vec<Vec<u32>> = indices
             .iter()
             .map(Buffer::indices)
             .collect::<Result<_, _>>()?;
-        let parts = calls(&data).map(|call| part(call, &vertices, &indices));
+        let parts = calls(&shown).map(|call| part(call, &vertices, &indices));
         let parts = parts.collect::<Result<_, _>>()?;
-        Ok((data, parts))
+        Ok(Shown {
+            data: shown,
+            parts,
+            choice: choice(data, i),
+        })
     });
     meshes.collect()
+}
+
+/// Returns which form of which part of the body a mesh is, or nothing if it is always shown.
+fn choice(data: &Value, mesh: usize) -> Option<Choice> {
+    let mask = list(data, "m_refMeshGroupMasks").get(mesh)?.as_i64()?;
+    let groups = list(data, "m_meshGroups").iter().enumerate();
+    let mut groups = groups.filter(|(i, _)| *i < 64 && mask >> i & 1 == 1);
+    let (name, form) = groups.next()?.1.as_str()?.split_once("_@")?;
+    // Whatever is part of several forms belongs to the rest of the body.
+    groups
+        .next()
+        .is_none()
+        .then(|| (name.to_owned(), form.to_owned()))
 }
 
 /// Returns the commands with which the game draws a mesh.
@@ -146,6 +175,19 @@ mod tests {
                 assert!(corners.tangents[corner].abs_diff_eq(Vec4::new(1.0, 0.0, 0.0, 1.0), 0.01));
             }
         }
+    }
+
+    #[test]
+    fn a_part_of_a_body_can_have_several_forms() {
+        let groups = ["wings_@0", "wings_@1", "autodefault"];
+        let data = json!({ "m_meshGroups": groups, "m_refMeshGroupMasks": [4, 2, 1, 3, -1] });
+        let file = Resource::new(file(&[("DATA", &write(&data, Packing::Packed))], b"")).unwrap();
+        let data = kv3::read(file.block("DATA").unwrap()).unwrap();
+        let forms = (0..6).map(|mesh| choice(&data, mesh).map(|(_, form)| form));
+        let forms: Vec<Option<String>> = forms.collect();
+        let forms: Vec<_> = forms.iter().map(Option::as_deref).collect();
+        let expected = [None, Some("1"), Some("0"), None, None, None];
+        assert_eq!(forms, expected);
     }
 
     #[test]

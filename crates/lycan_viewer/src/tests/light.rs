@@ -101,7 +101,7 @@ fn shadows_of_plants_only_sway_near_the_camera() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     world.insert_resource(Land::crown().lit(light(), [0.5; 3]));
-    let costumes = Box::new(Costumes::sample());
+    let costumes = Costumes::sample();
     world.resource_mut::<Cast>().show(costumes);
     let place = Transform::from_xyz(-10.0, 0.0, 0.0);
     let someone = world.spawn((Character::default(), place)).id();

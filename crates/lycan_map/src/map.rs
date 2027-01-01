@@ -19,7 +19,7 @@ use crate::object::{Ids, Object, join, stem};
 use crate::obstacle::{Form, Obstacle, Wire};
 use crate::pieces::{Group, arrange, thinner};
 use crate::probe::Probe;
-use crate::scene::{Collider, Collides, Scene, Standing};
+use crate::scene::{Collider, Collides, Keeper, Scene, Standing};
 use crate::shape::{Placement, Shape};
 use crate::texture::{self, Content, Layout, Texture};
 use crate::weather::{DEW_GROUPS, Dewdrop, Weather};
@@ -61,6 +61,8 @@ pub struct Map {
     pub probes: Vec<Probe>,
     /// Are the places of dandelions, whose tops people can take along.
     pub dandelions: Vec<Affine3A>,
+    /// Are all shopkeepers.
+    pub keepers: Vec<Keeper>,
     /// Is the weather, if the map has any.
     pub weather: Option<Weather>,
     /// Says what is left out because it is broken or missing.
@@ -97,6 +99,7 @@ impl Map {
         }
         map.light = scene.light;
         map.dandelions = scene.dandelions;
+        map.keepers = scene.keepers.all().collect();
         if let Some(name) = &scene.sky {
             let sky = map.check(name, material::sky(folders, name));
             map.sky = sky.map(|sky| names.texture(&sky, Content::Colors));

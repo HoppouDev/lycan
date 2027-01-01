@@ -13,6 +13,7 @@ mod skin;
 mod standard;
 mod varied;
 mod water;
+mod wings;
 
 pub use self::bank::{Bank, BankLayer};
 pub use self::face::{Face, Pictures, Tile};
@@ -25,6 +26,7 @@ pub use self::plant::{Plant, Wind};
 pub use self::skin::Skin;
 pub use self::varied::Varied;
 pub use self::water::{Flow, Water};
+pub use self::wings::Wings;
 use crate::texture::Content;
 
 /// Is the color of earth, for materials that are missing in the files of the map.
@@ -116,6 +118,8 @@ pub enum Kind<T = usize> {
     Unlit,
     /// Is water, for which the color of the material is only a simpler form.
     Water(Box<Water<T>>),
+    /// Are the wings of an insect that flies.
+    Wings(Wings),
 }
 
 impl<T> Default for Material<T> {
@@ -203,6 +207,7 @@ impl<T> Kind<T> {
             Kind::Fish(fish) => Kind::Fish(fish.with(find)),
             Kind::Unlit => Kind::Unlit,
             Kind::Water(water) => Kind::Water(Box::new(water.with(find)?)),
+            Kind::Wings(wings) => Kind::Wings(*wings),
         })
     }
 }

@@ -18,7 +18,7 @@ use lycan_recording::Recording;
 pub use lycan_render::Look;
 
 use crate::camera::{BEAT, EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE};
-use crate::map::{Fitting, Reading};
+use crate::map::{Fitting, Reading, Taming};
 use crate::opening::Open;
 use crate::people::Crowd;
 use crate::playback::Playback;
@@ -127,8 +127,10 @@ impl Scene {
             costs: Costs::default(),
         };
         scene.draw(WARM_UP);
-        // People need their wardrobe, which is only read once someone is there.
-        while scene.stage.world().resource::<Fitting>().is_going_on() {
+        // People need their wardrobe, which is only read once someone is there, and animals have others.
+        while scene.stage.world().resource::<Fitting>().is_going_on()
+            || scene.stage.world().resource::<Taming>().is_going_on()
+        {
             scene.draw(1);
         }
         scene.draw(WARM_UP);

@@ -273,6 +273,11 @@ impl<'a> Buffer<'a> {
         })
     }
 
+    /// Returns whether bones move the corners.
+    pub(super) fn has_bones(&self) -> bool {
+        self.attribute(b"BLENDINDICES").is_some()
+    }
+
     /// Adds which bones move each corner, and how much.
     pub(super) fn add_bones(&self, corners: &mut Corners) -> Result<(), Error> {
         let data = &*self.unpacked()?;

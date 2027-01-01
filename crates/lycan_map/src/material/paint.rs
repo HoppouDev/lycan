@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3, Vec4Swizzles};
 use super::settings::Settings;
 use super::{
     Bank, CUTOUT, Face, Fish, Fuzz, Kind, Material, Pictures, Shine, Skin, Varied, Water, fur,
-    glass, plant, standard,
+    glass, plant, standard, wings,
 };
 use crate::error::Error;
 use crate::folders::Folders;
@@ -57,8 +57,7 @@ impl Paint {
         };
         let mut repeat = Vec2::ONE;
         let material = match settings.shader() {
-            // These are only on animals.
-            "insect_wings" => return Ok(None),
+            "insect_wings" => wings::read(&settings, base),
             "foliage_grass" => plant::read(&settings, base),
             "foliage_shell_textured" => match Fuzz::read(&settings) {
                 Some(fuzz) => Material {
@@ -222,7 +221,7 @@ mod tests {
 
     use super::*;
     use crate::kv3::tests::write;
-    use crate::material::{Fur, Tile};
+    use crate::material::{Fur, Tile, Wings};
     use crate::mesh::Corners;
     use crate::resource::tests::{Packing, file};
     use crate::texture::Content;
@@ -445,6 +444,39 @@ mod tests {
         assert_eq!((glass.refraction, material.roughness), (1.0, 0.25));
     }
 
+    /// Returns a single corner that has everything.
+    fn corners() -> Corners {
+        Corners {
+            positions: vec![Vec3::ZERO],
+            normals: vec![Vec3::Z],
+            tangents: vec![Vec4::X],
+            uvs: vec![Vec2::ONE],
+            colors: vec![Vec4::ONE],
+            ..Corners::default()
+        }
+    }
+
+    #[test]
+    fn wings_keep_the_colors_that_tell_their_copies_apart() {
+        let settings = json!({
+            "m_shaderName": "shaders/insect_wings.shader",
+            "m_textureParams": [{ "m_name": "g_tBaseColor", "m_pValue": "wing.vtex" }],
+            "m_floatParams": [{ "m_name": "g_flTrailLength", "m_flValue": 0.75 }],
+        });
+        let paint = read("wings", &settings).unwrap();
+        let wings = Wings {
+            speed: 20.0,
+            trail: 0.75,
+            strength: 1.0,
+        };
+        assert_eq!(paint.material.kind, Kind::Wings(wings));
+        assert_eq!(paint.material.texture.as_deref(), Some("wing.vtex"));
+        assert!(!paint.material.casts_shadow);
+        let mut mesh = Mesh::new(corners(), Vec::new());
+        paint.dress(&mut mesh);
+        assert!(!mesh.corners().colors.is_empty());
+    }
+
     #[test]
     fn what_lacks_a_texture_gets_simpler() {
         let fuzz = json!({ "m_shaderName": "a/foliage_shell_textured.shader" });
@@ -515,15 +547,7 @@ mod tests {
 
     #[test]
     fn only_some_materials_need_the_colors_of_corners() {
-        let corners = Corners {
-            positions: vec![Vec3::ZERO],
-            normals: vec![Vec3::Z],
-            tangents: vec![Vec4::X],
-            uvs: vec![Vec2::ONE],
-            colors: vec![Vec4::ONE],
-            ..Corners::default()
-        };
-        let mut mesh = Mesh::new(corners, Vec::new());
+        let mut mesh = Mesh::new(corners(), Vec::new());
         let mut paint = Paint {
             repeat: Vec2::new(2.0, 3.0),
             ..Paint::default()

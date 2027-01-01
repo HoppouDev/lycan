@@ -1,5 +1,6 @@
 //! Finds everything that stands on a map, in its scene and the prefabs that the scene uses.
 
+mod keepers;
 mod plants;
 mod prefab;
 mod walk;
@@ -9,6 +10,8 @@ use std::collections::HashMap;
 use glam::{Affine3A, Vec3};
 use serde_json::Value;
 
+pub(crate) use self::keepers::Keepers;
+pub use self::keepers::{Keeper, Reach};
 use self::walk::Walk;
 use crate::error::Error;
 use crate::folders::Folders;
@@ -71,6 +74,7 @@ pub(crate) struct Scene {
     pub(crate) dew: Vec<Standing>,
     /// Are the places where the game lets dandelions grow.
     pub(crate) dandelions: Vec<Affine3A>,
+    pub(crate) keepers: Keepers,
     /// Is the file of the ground, and where its corner is.
     pub(crate) ground: Option<(String, Affine3A)>,
     /// Are the corners of the area where one can walk.

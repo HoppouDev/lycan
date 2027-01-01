@@ -21,6 +21,7 @@ use super::materials::glass::Glass;
 use super::materials::ground::Painted;
 use super::materials::surface::Surface;
 use super::materials::water::Water;
+use super::materials::wings::Wings;
 use super::objects::{Objects, Part};
 use super::particles::rain;
 use super::probes;
@@ -200,6 +201,7 @@ pub(super) struct Stock<'w> {
     waters: ResMut<'w, Assets<Water>>,
     glasses: ResMut<'w, Assets<Glass>>,
     faces: ResMut<'w, Assets<Face>>,
+    wings: ResMut<'w, Assets<Wings>>,
     grounds: ResMut<'w, Assets<Painted>>,
     covers: ResMut<'w, Assets<Cover>>,
     effects: ResMut<'w, Assets<EffectAsset>>,
@@ -218,6 +220,7 @@ pub(super) enum Coat {
     Water(MeshMaterial3d<Water>),
     Glass(MeshMaterial3d<Glass>),
     Face(MeshMaterial3d<Face>),
+    Wings(MeshMaterial3d<Wings>),
 }
 
 /// Is a shape whose meshes Bevy has already.
@@ -332,6 +335,7 @@ impl Stock<'_> {
         self.waters.iter_mut().for_each(|_| ());
         self.glasses.iter_mut().for_each(|_| ());
         self.faces.iter_mut().for_each(|_| ());
+        self.wings.iter_mut().for_each(|_| ());
         self.grounds.iter_mut().for_each(|_| ());
         self.covers.iter_mut().for_each(|_| ());
     }
@@ -349,6 +353,10 @@ impl Stock<'_> {
         if let Kind::Face(face) = &material.kind {
             let face = self.faces.add(Face::new(material, face, images));
             return Coat::Face(MeshMaterial3d(face));
+        }
+        if let Kind::Wings(wings) = material.kind {
+            let wings = self.wings.add(Wings::new(material, wings, images));
+            return Coat::Wings(MeshMaterial3d(wings));
         }
         let surface = Surface::new(material, images);
         Coat::Surface {
@@ -422,6 +430,8 @@ fn spawn_copies(
                 Coat::Water(water) => wet.push((part, water.clone(), NotShadowCaster)),
                 Coat::Glass(glass) => clear.push((part, glass.clone(), NotShadowCaster)),
                 Coat::Face(face) => faces.push((part, face.clone(), NotShadowCaster)),
+                // Only animals have some, which are no part of a map.
+                Coat::Wings(_) => {}
                 Coat::Surface {
                     material,
                     casts_shadow: true,

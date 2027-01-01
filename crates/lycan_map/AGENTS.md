@@ -16,7 +16,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `landscape.rs` | Builds a model and objects for each piece of a landscape, so that the running game can have them too |
 | `folders.rs` | Finds the game, and the workshop item with a map, in Steam's folders |
 | `resource/`, `kv3.rs`, `json.rs` | Read and write the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
-| `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants |
+| `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants, and the shopkeepers with the areas where they notice people |
 | `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them, their textures, and the bones, bodies and joints that move them |
 | `model/raw.rs` | Writes models with some triangles of another one |
 | `material/` | Reads how surfaces look, with a file for each shader of the game that needs values |
@@ -27,6 +27,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
+| `character/species.rs` | Reads animals and shopkeepers from the same parts |
 | `character/gear.rs` | Reads what they can hold, such as fishing rods, bobbers and dandelions |
 | `character/fish.rs` | Reads all fish, their size and how people hold them |
 | `character/sprites.rs` | Finds the pictures of small effects |
@@ -37,7 +38,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-  Only six need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape, for what throws no shadow and for dandelions, and take its landscapes apart: `cargo test -p lycan_map -- --ignored`.
+  Only nine need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape, for what throws no shadow and for dandelions, take its landscapes apart, and look for all animals, for the wings of bees and for shopkeepers: `cargo test -p lycan_map -- --ignored`.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.
@@ -54,11 +55,12 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   The game merges most of a landscape into a few models, so `map.rs` makes an object of each of their pieces and names it after its material.
   `pieces::take_apart` numbers those pieces before large ones are split, so all parts of a piece have the same number.
   `Ids::of_piece` makes up ids for them from those of the landscape, so they are the same each time.
-- Whatever moves is no part of a map, such as animals.
+- Whatever moves is no part of a map, such as animals, and `Map::keepers` only says where shopkeepers stand.
   So `model::read` leaves out bones, and only `character/` reads them, with `model::bones`, `model::physics` and `animation`.
   `Weather` only says how much of everything there is, and [lycan_render](../lycan_render/AGENTS.md) moves it.
-- Everyone shares one `Wardrobe`, and an `Outfit` only has the numbers of its pieces and their colored materials.
+- All of a `Species` share one `Wardrobe`, and an `Outfit` only has the numbers of its pieces and their colored materials.
   Pieces keep their own places of bones, because some were made for a slightly different body.
+  Forms of a part of the body are pieces too, such as `wings_landed=1` for a bee that sits.
 - Which animations play is up to the graph of the game, which changes with updates, so never write such rules in code.
   An unknown kind of node passes on the pose below it, and is named in `Wardrobe::problems`.
 - `animation/actor.rs` follows the engine of the game exactly, so a change needs a comparison with the bones in the running game.

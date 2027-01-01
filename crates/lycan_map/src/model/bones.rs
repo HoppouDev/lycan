@@ -3,7 +3,7 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use heatel::kv3::Value;
 
-use super::{Part, meshes};
+use super::{Choice, Part, Shown, meshes};
 use crate::error::Error;
 use crate::json;
 use crate::kv3::{self, list, numbers};
@@ -40,6 +40,35 @@ pub(crate) struct Rigged {
     pub(crate) attachments: Vec<Bone>,
     /// Has the parts of each mesh, and its bones in the order in which its corners count them.
     pub(crate) meshes: Vec<(Vec<Bind>, Vec<Part>)>,
+    /// Says for each mesh which form of which part of the body it is, if there are others.
+    choices: Vec<Option<Choice>>,
+}
+
+impl Rigged {
+    /// Takes all meshes out that are only one of several forms, and returns a model for each of these.
+    pub(crate) fn take_choices(&mut self) -> Vec<(Choice, Rigged)> {
+        let mut taken: Vec<(Choice, Rigged)> = Vec::new();
+        let meshes = std::mem::take(&mut self.meshes).into_iter();
+        for (mesh, choice) in meshes.zip(std::mem::take(&mut self.choices)) {
+            let Some(choice) = choice else {
+                self.meshes.push(mesh);
+                continue;
+            };
+            match taken.iter_mut().find(|(known, _)| *known == choice) {
+                Some((_, model)) => model.meshes.push(mesh),
+                None => {
+                    let model = Rigged {
+                        bones: self.bones.clone(),
+                        attachments: Vec::new(),
+                        meshes: vec![mesh],
+                        choices: Vec::new(),
+                    };
+                    taken.push((choice, model));
+                }
+            }
+        }
+        taken
+    }
 }
 
 /// Reads only the bones of a model.
@@ -54,24 +83,37 @@ pub(crate) fn read(file: &Resource) -> Result<Rigged, Error> {
     let bones = all(&data).ok_or(Error::Unknown("skeleton"))?;
     let corners = |buffer: &super::Buffer| {
         let mut corners = buffer.vertices()?;
-        buffer.add_bones(&mut corners)?;
+        if buffer.has_bones() {
+            buffer.add_bones(&mut corners)?;
+        }
         Ok(corners)
     };
-    let mut attachments = Vec::new();
+    let (mut attachments, mut choices) = (Vec::new(), Vec::new());
     let mut all = Vec::new();
-    for (mesh, parts) in meshes(file, &data, corners)? {
+    for Shown {
+        data: mesh,
+        parts,
+        choice,
+    } in meshes(file, &data, corners)?
+    {
         let binds = binds(&mesh, &bones).ok_or(Error::Unknown("skeleton"))?;
+        let has_bones = |part: &Part| !part.mesh.corners().bones.is_empty();
+        if !binds.is_empty() && !parts.iter().all(has_bones) {
+            return Err(Error::Missing("bones"));
+        }
         let mut used = parts.iter().flat_map(|part| &part.mesh.corners().bones);
         if used.any(|bones| bones.iter().any(|bone| usize::from(*bone) >= binds.len())) {
             return Err(Error::Missing("bone"));
         }
         attachments.extend(places(&mesh, &bones).ok_or(Error::Unknown("attachment"))?);
         all.push((binds, parts));
+        choices.push(choice);
     }
     Ok(Rigged {
         bones,
         attachments,
         meshes: all,
+        choices,
     })
 }
 
@@ -104,9 +146,11 @@ fn all(data: &Value) -> Option<Vec<Bone>> {
     bones.collect()
 }
 
-/// Returns how a mesh follows its bones.
+/// Returns how a mesh follows its bones, of which a stiff one has none.
 fn binds(mesh: &Value, bones: &[Bone]) -> Option<Vec<Bind>> {
-    let binds = list(mesh.get("m_skeleton")?, "m_bones").iter().map(|bone| {
+    let skeleton = mesh.get("m_skeleton");
+    let skeleton = skeleton.map_or(&[][..], |skeleton| list(skeleton, "m_bones"));
+    let binds = skeleton.iter().map(|bone| {
         let [x, y, z]: [[f32; 4]; 3] = bytemuck::cast(numbers::<12>(bone.get("m_invBindPose")?)?);
         let rows = Mat4::from_cols_array_2d(&[x, y, z, [0.0, 0.0, 0.0, 1.0]]);
         Some(Bind {

@@ -33,8 +33,8 @@ mod weather;
 
 pub use crate::animation::{Actor, Animations, Event, Placed, Pose, Value};
 pub use crate::character::{
-    Catch, Grip, Hold, Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Sprite, Swim, Swing,
-    Thing, Trigger, Walk, Wardrobe, Weight, Worn,
+    Catch, Grip, Hold, Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Species, Sprite, Swim,
+    Swing, Thing, Trigger, Walk, Wardrobe, Weight, Worn,
 };
 pub use crate::cut::Area;
 pub use crate::error::Error;
@@ -45,7 +45,7 @@ pub use crate::light::Light;
 pub use crate::map::Map;
 pub use crate::material::{
     Bank, BankLayer, Bend, Breeze, Bumps, Face, Fish, Flow, Fur, Fuzz, Glass, Kind, Material,
-    Pictures, Plant, Shimmer, Shine, Skin, Tile, Varied, Water, Wind,
+    Pictures, Plant, Shimmer, Shine, Skin, Tile, Varied, Water, Wind, Wings,
 };
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::model::bones::{Bind, Bone};
@@ -53,6 +53,7 @@ pub use crate::model::physics::{Body, Collider, Drive, Joint, Limb, Ragdoll, Sol
 pub use crate::object::{Ids, Object};
 pub use crate::obstacle::{Form, Obstacle, Wire};
 pub use crate::probe::Probe;
+pub use crate::scene::{Keeper, Reach};
 pub use crate::shape::{Far, Placement, Shape};
 pub use crate::texture::{Content, Format, Layout, Pixels, Texture};
 pub use crate::weather::{Air, Change, Clouds, DEW_GROUPS, Dewdrop, Distance, Mist, Rain, Weather};

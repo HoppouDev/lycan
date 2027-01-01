@@ -5,9 +5,11 @@ mod gear;
 mod outfit;
 mod physique;
 mod prefab;
+mod species;
 mod sprites;
 mod swing;
 
+use glam::Affine3A;
 use rayon::prelude::*;
 use serde_json::Value;
 
@@ -17,6 +19,7 @@ use self::outfit::{Dye, Element, pictures};
 pub use self::outfit::{Outfit, Worn};
 pub use self::physique::{Pace, Physique, Swim, Trigger, Walk};
 use self::prefab::Prefab;
+pub use self::species::Species;
 pub use self::sprites::Sprite;
 pub use self::swing::{Lean, STEPS, Swing, Weight};
 use crate::animation::Animations;
@@ -39,7 +42,7 @@ pub(crate) const GRAPH: &str = "models/player/mouse_base.ag";
 const SURFACE: &str = "surfaces/default.surface";
 
 /// Is the component that shows a model with bones.
-const SHOWN: &str = "Sandbox.SkinnedModelRenderer";
+pub(crate) const SHOWN: &str = "Sandbox.SkinnedModelRenderer";
 /// Is the component that shows a model without bones.
 const PLAIN: &str = "Sandbox.ModelRenderer";
 /// Is the component that knows the body, and the face of everyone who has none.
@@ -60,6 +63,10 @@ const CLIMBING: &str = "Sandbox.Movement.MoveModeFreeClimb";
 /// It is not on any map, but comes with the map on which players are.
 #[derive(Clone, Debug)]
 pub struct Wardrobe {
+    /// Says for whom it is.
+    pub species: Species,
+    /// Is where the body is, seen from the place at which recordings have them.
+    pub place: Affine3A,
     /// Are the body, which is the first, and everything that it can wear.
     pub pieces: Vec<Piece>,
     /// Are the named places on the body, such as where a hand holds things.
@@ -155,6 +162,8 @@ impl Wardrobe {
             piece
         });
         Wardrobe {
+            species: Species::Mouse,
+            place: Affine3A::IDENTITY,
             pieces: pieces.collect(),
             attachments: Vec::new(),
             ragdoll: Ragdoll::default(),
@@ -304,6 +313,7 @@ impl Wardrobe {
             elements,
             defaults,
             dyes,
+            ..Wardrobe::new(Vec::new())
         })
     }
 }

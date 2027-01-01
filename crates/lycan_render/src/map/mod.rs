@@ -42,6 +42,7 @@ use self::materials::glass::Glass;
 use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
+use self::materials::wings::Wings;
 use self::objects::Objects;
 use self::particles::rain;
 use self::shadows::Casters;
@@ -93,6 +94,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Water>::default(),
             MaterialPlugin::<Glass>::default(),
             MaterialPlugin::<Face>::default(),
+            MaterialPlugin::<Wings>::default(),
             MaterialPlugin::<Surface>::default(),
             MaterialPlugin::<Cover>::default(),
             HanabiPlugin,

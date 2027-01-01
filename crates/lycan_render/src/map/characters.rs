@@ -13,8 +13,8 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use lycan_map::{
-    Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Sprite, Swing, Wardrobe,
-    Weight,
+    Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Species, Sprite, Swing,
+    Wardrobe, Weight,
 };
 use lycan_recording::METERS;
 
@@ -29,10 +29,12 @@ use super::things::{self, Things};
 /// Is someone who looks as in the game, and stands on the place of this entity.
 ///
 /// They look to the east when it is not turned, like in the game.
-/// They are only there while [`Cast`] has a wardrobe, and then also have a [`Rig`].
+/// They are only there while [`Cast`] has a wardrobe for their species, and then also have a [`Rig`].
 #[derive(Clone, Component, Debug, Default, Eq, PartialEq)]
 #[require(Transform, Visibility)]
 pub struct Character {
+    /// Says from which wardrobe they are.
+    pub species: Species,
     /// Is what they wear, as recordings describe it.
     pub outfit: String,
     /// Is the name of the face that they make for a while, and empty for their own.
@@ -153,17 +155,17 @@ fn part(from: lycan_map::Mesh) -> (Mesh, Aabb) {
     (mesh, space)
 }
 
-/// Has everything that characters share.
+/// Has everything that characters of each species share.
 #[derive(Debug, Default, Resource)]
 pub struct Cast {
-    /// Is a wardrobe that nobody uses yet.
-    next: Option<Box<Costumes>>,
-    shared: Option<Shared>,
-    /// Has pictures that replace those of the wardrobe.
+    /// Are wardrobes that nobody uses yet.
+    next: Vec<Costumes>,
+    shared: HashMap<Species, Shared>,
+    /// Has pictures that replace those of the wardrobe of players.
     repaint: Option<Repaint>,
     /// Is for how many more frames something may be missing, because not everything arrives at once.
     fresh: u32,
-    /// Counts up with each new wardrobe.
+    /// Counts up with each new wardrobe of players.
     version: u32,
 }
 
@@ -177,65 +179,72 @@ struct Shared {
 }
 
 impl Cast {
-    /// Dresses all characters from this wardrobe with the next update.
-    pub fn show(&mut self, costumes: Box<Costumes>) {
-        self.next = Some(costumes);
+    /// Dresses all characters of its species from this wardrobe with the next update.
+    pub fn show(&mut self, costumes: Costumes) {
+        self.next.push(costumes);
     }
 
-    /// Replaces the textures of the wardrobe with the next update.
+    /// Returns what players share.
+    fn players(&self) -> Option<&Shared> {
+        self.shared.get(&Species::Mouse)
+    }
+
+    /// Replaces the textures of the wardrobe of players with the next update.
     pub fn repaint(&mut self, repaint: Repaint) {
         self.repaint = Some(repaint);
     }
 
     /// Returns new pictures once, with those that they replace.
     pub(super) fn repainted(&mut self) -> Option<(Repaint, &[Handle<Image>])> {
-        let shared = self.shared.as_ref()?;
+        let shared = self.shared.get(&Species::Mouse)?;
         Some((self.repaint.take()?, &shared.images))
     }
 
-    /// Forgets the wardrobe, so that nobody has a body until there is another one.
+    /// Forgets all wardrobes, so that nobody has a body until there are others.
     pub fn clear(&mut self) {
-        (self.next, self.shared, self.repaint) = (None, None, None);
+        self.next.clear();
+        self.shared.clear();
+        self.repaint = None;
         self.version += 1;
     }
 
-    /// Returns a number that changes with the wardrobe.
+    /// Returns a number that changes with the wardrobe of players.
     pub(super) fn version(&self) -> u32 {
         self.version
     }
 
     /// Returns everything that characters can hold.
     pub(super) fn things(&self) -> Option<&Things> {
-        Some(&self.shared.as_ref()?.things)
+        Some(&self.players()?.things)
     }
 
     /// Returns how people hold a fish, by its name in recordings.
     pub fn catch(&self, name: &str) -> Option<&Catch> {
-        let things = &self.shared.as_ref()?.wardrobe.things;
+        let things = &self.players()?.wardrobe.things;
         let thing = things.iter().find(|thing| thing.name == name);
         thing?.catch.as_ref()
     }
 
     /// Returns the picture of a small effect.
     pub(super) fn sprite(&self, sprite: Sprite) -> Option<Handle<Image>> {
-        let shared = self.shared.as_ref()?;
+        let shared = self.players()?;
         let number = *shared.wardrobe.sprites.get(sprite as usize)?;
         Some(shared.images[number?].clone())
     }
 
     /// Returns where characters have their rods and fish.
     pub fn grip(&self) -> Option<Grip> {
-        self.shared.as_ref()?.wardrobe.grip
+        self.players()?.wardrobe.grip
     }
 
-    /// Returns how the bones of all characters move, whose poses have the order of [`Rig::bones`].
-    pub fn animations(&self) -> Option<&Animations> {
-        self.shared.as_ref()?.wardrobe.animations.as_ref()
+    /// Returns how the bones of all characters of a species move, whose poses have the order of [`Rig::bones`].
+    pub fn animations(&self, species: Species) -> Option<&Animations> {
+        self.shared.get(&species)?.wardrobe.animations.as_ref()
     }
 
-    /// Returns whether characters have bodies.
+    /// Returns whether players have bodies.
     pub fn is_ready(&self) -> bool {
-        let pieces = self.shared.as_ref().map(|shared| &shared.wardrobe.pieces);
+        let pieces = self.players().map(|shared| &shared.wardrobe.pieces);
         pieces.is_some_and(|pieces| !pieces.is_empty())
     }
 }
@@ -269,7 +278,8 @@ impl Shared {
     /// Spawns the bones of a body, with everything that belongs to them.
     fn rig(&self, commands: &mut Commands, character: Entity, body: &Piece) -> Rig {
         let turn = Quat::from_rotation_x(-FRAC_PI_2);
-        let place = Transform::from_rotation(turn).with_scale(Vec3::splat(METERS));
+        let place = Transform::from_rotation(turn).with_scale(Vec3::splat(METERS))
+            * Transform::from_matrix(self.wardrobe.place.into());
         let root = (place, Visibility::default(), ChildOf(character));
         let root = commands.spawn(root).id();
         let bones = hang(commands, &body.bones, root, |_| None);
@@ -338,14 +348,19 @@ impl Shared {
                     let mut part = commands.spawn((
                         Mesh3d(mesh.clone()),
                         *space,
-                        SkinnedMesh {
-                            inverse_bindposes: skin.binds.clone(),
-                            joints: joints.clone(),
-                        },
-                        DynamicSkinnedMeshBounds,
                         RenderLayers::layer(MAP_LAYER),
                         ChildOf(rig.root),
                     ));
+                    // A stiff mesh stays where the whole body is.
+                    if !joints.is_empty() {
+                        part.insert((
+                            SkinnedMesh {
+                                inverse_bindposes: skin.binds.clone(),
+                                joints: joints.clone(),
+                            },
+                            DynamicSkinnedMeshBounds,
+                        ));
+                    }
                     if !(piece.casts_shadow && material.casts_shadow) {
                         part.insert(NotShadowCaster);
                     }
@@ -390,6 +405,7 @@ pub(super) fn cover(part: &mut EntityCommands, coat: Coat) {
     match coat {
         Coat::Surface { material, .. } => part.insert(material),
         Coat::Face(face) => part.insert(face),
+        Coat::Wings(wings) => part.insert(wings),
         Coat::Glass(glass) => part.insert(glass),
         Coat::Water(water) => part.insert(water),
     };
@@ -448,28 +464,29 @@ pub(super) fn dress(
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     mut characters: Query<(Entity, Ref<Character>, Option<&mut Rig>)>,
 ) {
-    let next = cast.bypass_change_detection().next.take();
-    let is_new = next.is_some();
-    if let Some(costumes) = next {
-        cast.shared = Some(Shared::new(*costumes, &mut stock, &mut binds));
-        cast.version += 1;
+    let next = mem::take(&mut cast.bypass_change_detection().next);
+    let mut new = Vec::new();
+    for costumes in next {
+        let species = costumes.wardrobe.species;
+        let shared = Shared::new(costumes, &mut stock, &mut binds);
+        cast.shared.insert(species, shared);
+        cast.version += u32::from(species == Species::Mouse);
+        new.push(species);
     }
-    let shared = cast.shared.as_ref();
-    let Some((shared, body)) =
-        shared.and_then(|shared| Some((shared, shared.wardrobe.pieces.first()?)))
-    else {
-        for (entity, _, rig) in &characters {
+    let mut is_dressed = false;
+    for (entity, character, rig) in &mut characters {
+        let shared = cast.shared.get(&character.species);
+        let Some((shared, body)) =
+            shared.and_then(|shared| Some((shared, shared.wardrobe.pieces.first()?)))
+        else {
             if let Some(rig) = rig {
                 commands.entity(rig.root).despawn();
                 commands.entity(entity).remove::<(Rig, Moves)>();
             }
-        }
-        return;
-    };
-    let mut is_dressed = false;
-    for (entity, character, rig) in &mut characters {
+            continue;
+        };
         match rig {
-            Some(mut rig) if !is_new => {
+            Some(mut rig) if !new.contains(&character.species) => {
                 if !character.is_changed() {
                     continue;
                 }
@@ -522,9 +539,11 @@ pub(super) fn notice(
 mod tests {
     use bevy_hanabi::EffectAsset;
 
+    use bevy::math::Affine3A;
+
     use super::*;
     use crate::map::materials::{face::Face, glass::Glass, ground::Painted};
-    use crate::map::materials::{surface::Surface, water::Water};
+    use crate::map::materials::{surface::Surface, water::Water, wings::Wings};
     use crate::map::sprites::clouds::Cover;
     use crate::map::things::Thing;
 
@@ -539,6 +558,7 @@ mod tests {
             .init_resource::<Assets<Water>>()
             .init_resource::<Assets<Glass>>()
             .init_resource::<Assets<Face>>()
+            .init_resource::<Assets<Wings>>()
             .init_resource::<Assets<Painted>>()
             .init_resource::<Assets<Cover>>()
             .init_resource::<Assets<EffectAsset>>()
@@ -566,7 +586,7 @@ mod tests {
         assert_eq!(named(&mut app, "arm"), None, "there is no wardrobe yet");
         app.world_mut()
             .resource_mut::<Cast>()
-            .show(Box::new(Costumes::sample()));
+            .show(Costumes::sample());
         app.update();
 
         let mut find = |name| named(&mut app, name).unwrap();
@@ -604,7 +624,7 @@ mod tests {
             let is_known = usize::from(&*name.0 != "unknown");
             app.world_mut().entity_mut(thing).insert(name);
             let mut cast = app.world_mut().resource_mut::<Cast>();
-            cast.show(Box::new(Costumes::sample()));
+            cast.show(Costumes::sample());
             app.update();
             assert_eq!(count(&app), is_known);
             app.world_mut().resource_mut::<Cast>().clear();
@@ -619,7 +639,7 @@ mod tests {
         let character = app.world_mut().spawn(Character::default()).id();
         for _ in 0..2 {
             let mut cast = app.world_mut().resource_mut::<Cast>();
-            cast.show(Box::new(Costumes::sample()));
+            cast.show(Costumes::sample());
             app.update();
             assert!(app.world().resource::<Cast>().is_ready());
             assert!(named(&mut app, "arm").is_some());
@@ -633,12 +653,43 @@ mod tests {
     }
 
     #[test]
+    fn a_new_wardrobe_leaves_other_species_alone() {
+        let mut app = program();
+        let player = app.world_mut().spawn(Character::default()).id();
+        let duck = Character {
+            species: Species::Duck,
+            ..default()
+        };
+        let duck = app.world_mut().spawn(duck).id();
+        let root = |app: &App, who| app.world().get::<Rig>(who).map(|rig| rig.root);
+        let show = |app: &mut App, species| {
+            let mut costumes = Costumes::sample();
+            costumes.wardrobe.species = species;
+            costumes.wardrobe.place = Affine3A::from_scale(Vec3::splat(2.0));
+            app.world_mut().resource_mut::<Cast>().show(costumes);
+            app.update();
+        };
+        show(&mut app, Species::Mouse);
+        assert_eq!(root(&app, duck), None);
+        let (own, version) = (root(&app, player), app.world().resource::<Cast>().version());
+        assert!(own.is_some());
+        show(&mut app, Species::Duck);
+        assert_eq!(root(&app, player), own);
+        let cast = app.world().resource::<Cast>();
+        assert_eq!(cast.version(), version);
+        assert!(cast.animations(Species::Duck).is_some());
+        assert!(cast.animations(Species::Bee).is_none());
+        let place = app.world().get::<Transform>(root(&app, duck).unwrap());
+        assert!((place.unwrap().scale.x - 2.0 * METERS).abs() < 1e-6);
+    }
+
+    #[test]
     fn a_face_changes_without_new_clothes() {
         let mut app = program();
         let mut costumes = Costumes::faced();
         costumes.images.push(Image::default());
         let mut cast = app.world_mut().resource_mut::<Cast>();
-        cast.show(Box::new(costumes));
+        cast.show(costumes);
         let outfit = "top=sleeve".to_owned();
         let character = Character {
             outfit,
@@ -667,7 +718,7 @@ mod tests {
     fn a_new_outfit_keeps_the_pose() {
         let mut app = program();
         let mut cast = app.world_mut().resource_mut::<Cast>();
-        cast.show(Box::new(Costumes::sample()));
+        cast.show(Costumes::sample());
         let character = app.world_mut().spawn(Character::default()).id();
         app.update();
         assert_eq!(named(&mut app, "cuff"), None);

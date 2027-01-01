@@ -41,9 +41,7 @@ fn open(gear: Vec<Gear>, is_held: bool) -> Stage {
     // They are only there for the first 10 seconds.
     show(&mut stage, Duration::from_secs(5));
     let world = stage.world();
-    world
-        .resource_mut::<Cast>()
-        .show(Box::new(Costumes::sample()));
+    world.resource_mut::<Cast>().show(Costumes::sample());
     stage
 }
 

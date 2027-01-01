@@ -162,6 +162,24 @@ pub(super) fn pictures<T: Clone>(elements: &[&Element<T>]) -> Option<Pictures<T>
     })
 }
 
+/// Returns the pictures of a face that has only one, which is where the eyes of others are.
+pub(super) fn alone<T: Clone>(element: &Element<T>) -> Pictures<T> {
+    // Nothing is in the corner of any sheet.
+    let nothing = Tile {
+        corner: [0.0; 2],
+        size: [0.0; 2],
+        ..element.picture.clone()
+    };
+    Pictures {
+        eyes: element.picture.clone(),
+        eye_mask: nothing.clone(),
+        irises: nothing.clone(),
+        extra: nothing.clone(),
+        mouth: nothing.clone(),
+        eyebrows: nothing,
+    }
+}
+
 impl Dye {
     /// Reads a color from a component of the player.
     pub(super) fn read(prefab: &Prefab, component: &Value) -> Result<Self, Error> {

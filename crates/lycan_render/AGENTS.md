@@ -106,6 +106,7 @@ Footprints are hollows that `prints.wesl` presses into the ground before any lig
 `map/prints.rs` packs all of them into one buffer with a grid, so that each pixel only looks at those near it.
 That buffer always has the same size, because the material would be prepared again otherwise.
 Skin is one of these variants, and `face.wesl` has the port for faces, whose pictures lie above each other.
+`wings.wesl` has the port for insects that fly, which shows copies of a wing that fade out behind it.
 Bones move corners in the vertex shader that all passes of `surface.wesl` share.
 Faces are drawn after lenses because of `AFTER_LENSES`, so lenses only tint the skin as in the game.
 Both add the haze before them themselves.
@@ -125,7 +126,8 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 
 ## Characters
 
-A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters with the next update.
+A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters of its species with the next update.
+Players, shopkeepers and animals are all characters, but only players have things to hold, a grip and pictures for effects.
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
 Its `Rig` then has an entity for each bone, and turning those is all that a pose needs, for which `Cast::animations` has the animations.
 Bones stay in inches with z up, like all their values from the game, because an entity between them and the character turns and scales everything.

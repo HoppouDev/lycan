@@ -195,7 +195,7 @@ impl Surface {
     ) -> Option<&'static str> {
         let look = &mut self.look;
         match kind {
-            Kind::Plain | Kind::Glass(_) | Kind::Water(_) | Kind::Face(_) => None,
+            Kind::Plain | Kind::Glass(_) | Kind::Water(_) | Kind::Face(_) | Kind::Wings(_) => None,
             Kind::Skin(skin) => {
                 let [darkest, lightest] = skin.skin;
                 let [ear, lightest_ear] = skin.ears;

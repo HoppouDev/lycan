@@ -134,6 +134,7 @@ impl<'a> Walk<'a> {
             }
             if component["__enabled"] != false {
                 self.scene.weather.add(component, place, id, parent.id);
+                self.scene.keepers.add(component, object, place, parent.id);
             }
         }
         let name = object["Name"].as_str().unwrap_or("Object");

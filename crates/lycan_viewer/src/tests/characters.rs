@@ -8,9 +8,9 @@ use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
-use lycan_map::Light;
+use lycan_map::{Corners, Kind, Light, Mesh, Piece, Skinned, Species, Wardrobe, Wings};
 use lycan_recording::motion::Motion;
-use lycan_recording::{MapId, PlayerId, UnixTime};
+use lycan_recording::{METERS, MapId, PlayerId, UnixTime};
 use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
 
 use super::{
@@ -150,12 +150,71 @@ fn clothes_only_shine_where_their_mask_is_white() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn only_the_copies_of_wings_near_them_can_be_seen() {
+    // The wing always is where its first copy is, to the west, and the other copy is to the east.
+    let corners = |side: f32, copy| {
+        let places = [[0.0, -1.0], [side, -1.0], [side, 1.0], [0.0, 1.0]];
+        places.map(|[x, y]| (vec3(x, y, 0.0), vec4(copy, 0.0, 0.0, 1.0)))
+    };
+    let corners = [corners(-1.0, 0.0), corners(1.0, 0.5)].concat();
+    let mesh = Mesh::new(
+        Corners {
+            positions: corners.iter().map(|(place, _)| *place / METERS).collect(),
+            normals: vec![Vec3::Z; 8],
+            uvs: vec![Vec2::ZERO; 8],
+            colors: corners.iter().map(|(_, color)| *color).collect(),
+            ..default()
+        },
+        vec![0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7],
+    );
+    // No bone moves them, because they only follow the whole body.
+    let skin = Skinned {
+        binds: Vec::new(),
+        parts: vec![mesh],
+    };
+    let material = lycan_map::Material {
+        kind: Kind::Wings(Wings {
+            speed: 0.0,
+            trail: 0.4,
+            strength: 1.0,
+        }),
+        ..default()
+    };
+    let body = Piece::new("", "", Vec::new(), vec![skin]);
+    let mut wardrobe = Wardrobe::new(vec![(body, vec![material])]);
+    wardrobe.species = Species::Bee;
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    let ground = (Vec3::NEG_Y, vec3(20.0, 0.1, 20.0), false);
+    world.insert_resource(Land::of(&[ground]).lit(super::light(), [0.5; 3]));
+    let costumes = Costumes::new(wardrobe);
+    world.resource_mut::<Cast>().show(costumes);
+    world.spawn(Character {
+        species: Species::Bee,
+        ..default()
+    });
+    let above = Transform::from_xyz(0.0, 8.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, above);
+    let picture = take_last_picture(&mut stage);
+    let world = stage.world();
+    let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+    let (camera, transform) = view.single(world).unwrap();
+    let [near, far, ground] = [-0.5, 0.5, 1.5].map(|east| {
+        let pixel = camera.world_to_viewport(transform, Vec3::X * east);
+        color_at(&picture, pixel.unwrap().as_uvec2())
+    });
+    assert!(difference(near, ground) > 0.1, "no wing is at {near:?}");
+    assert!(difference(far, ground) < 0.02, "a copy shows as {far:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
     let ground = (Vec3::ZERO, vec3(20.0, 0.1, 20.0), false);
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     world.insert_resource(Land::of(&[ground]).lit(super::light(), [0.5; 3]));
-    let costumes = Box::new(Costumes::sample());
+    let costumes = Costumes::sample();
     world.resource_mut::<Cast>().show(costumes);
     let outfit = "top=sleeve".to_owned();
     let someone = world
@@ -235,7 +294,7 @@ fn walls_hide_characters_who_are_in_saved_pictures() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     world.insert_resource(Land::of(&[wall]).lit(super::light(), [0.5; 3]));
-    let costumes = Box::new(Costumes::sample());
+    let costumes = Costumes::sample();
     world.resource_mut::<Cast>().show(costumes);
     let someone = world.spawn(Character::default()).id();
     put_camera(world, Transform::from_xyz(1.5, 2.0, 8.0));
@@ -295,7 +354,7 @@ fn fog_follows_people_who_walk_while_the_view_rests() {
     let world = stage.world();
     world.insert_resource(Land::of(&[wall]).lit(super::light(), [0.5; 3]));
     world.resource_mut::<Settings>().has_people = false;
-    let costumes = Box::new(Costumes::sample());
+    let costumes = Costumes::sample();
     world.resource_mut::<Cast>().show(costumes);
     let someone = world.spawn(Character::default()).id();
     let mut shoot = |from: f32, to: f32| {
@@ -334,7 +393,7 @@ fn shadows_follow_people_who_walk_but_voxels_stay() {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     world.insert_resource(Land::of(&[ground]).lit(super::light(), [0.5; 3]));
-    let costumes = Box::new(Costumes::sample());
+    let costumes = Costumes::sample();
     world.resource_mut::<Cast>().show(costumes);
     let someone = world.spawn(Character::default()).id();
     let eye = Transform::from_xyz(0.0, 8.0, 0.0);
@@ -405,7 +464,7 @@ fn people_are_characters_once_there_is_a_wardrobe() {
     };
     stage.world().resource_mut::<Playback>().moment = Duration::from_secs(5);
     assert_eq!(you(&mut stage), (String::new(), true, false));
-    let costumes = Box::new(Costumes::sample());
+    let costumes = Costumes::sample();
     stage.world().resource_mut::<Cast>().show(costumes);
     let ground = (Vec3::ZERO, Vec3::ONE, false);
     stage.world().insert_resource(Land::of(&[ground]));

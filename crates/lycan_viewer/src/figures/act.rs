@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_map::{Actor, Animations, Event, Pose, STEPS, Value};
+use lycan_map::{Actor, Animations, Event, Pose, STEPS, Species, Value};
 use lycan_recording::motion::{FACE, Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
 use lycan_render::{Cast, Character, Land, Rig};
@@ -286,7 +286,7 @@ pub(crate) fn act(
     mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character)>,
     mut bones: Query<&mut Transform>,
 ) {
-    let (Some(opened), Some(animations)) = (opened, cast.animations()) else {
+    let (Some(opened), Some(animations)) = (opened, cast.animations(Species::Mouse)) else {
         return;
     };
     let motions = opened.motions();

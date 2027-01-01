@@ -50,7 +50,8 @@ While another window has the focus, `Settings::is_calm` keeps every view at 15 f
 ### Map
 
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
-Once there is a `Character`, it does the same with the wardrobe for `Cast::show`.
+Once there is a player, it does the same with their wardrobe for `Cast::show`.
+Animals have one wardrobe each, which another thread reads one after the other once the map is there.
 `Settings::textures` limits the size of the textures of both, and another choice reads the files again but only replaces the textures, so changed objects stay as they are.
 Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, and `act.rs` moves it by playing the animations of the game up to the shown moment.
 After a jump in time it starts 8 seconds earlier, so the same moment always looks the same.
