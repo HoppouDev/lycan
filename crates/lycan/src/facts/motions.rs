@@ -460,7 +460,7 @@ fn signals(look: &Look) -> Result<Ptr64<Dictionary>> {
 #[cfg(test)]
 mod tests {
     use glam::{EulerRot, Quat, Vec3};
-    use lycan_map::{Actor, Animations, Species, Value, Wardrobe};
+    use lycan_map::{Actor, Animations, Bone, Species, Value, Wardrobe};
 
     use super::super::{Fact, Word};
     use super::*;
@@ -554,6 +554,62 @@ mod tests {
         name: String,
         actor: Actor,
         seconds: f32,
+        /// Is for how many seconds they have looked at somebody far to the side.
+        looks: f32,
+        weight: f32,
+        /// Is how many degrees their head has to turn.
+        aside: f32,
+    }
+
+    impl Double {
+        /// Goes on with what the game said since the last time.
+        fn go_on<'a>(
+            &mut self,
+            animations: &Animations,
+            motions: impl Iterator<Item = &'a Motion>,
+            seconds: f32,
+        ) {
+            for motion in motions {
+                match motion {
+                    Motion::Value {
+                        name,
+                        value: Setting::Number(weight),
+                    } if **name == *"look_at_weight" => self.weight = *weight,
+                    Motion::Value {
+                        name,
+                        value: Setting::Way { pitch, yaw },
+                    } if **name == *LOOK => {
+                        let [pitch, yaw] = [pitch, yaw].map(|angle| f32::from(*angle).to_radians());
+                        self.aside = (pitch.cos() * yaw.cos()).acos().to_degrees();
+                    }
+                    _ => {}
+                }
+                apply(&mut self.actor, animations, motion.clone());
+            }
+            self.actor.step(animations, seconds);
+            self.seconds += seconds;
+            self.looks = match self.weight > 0.9 && self.aside > 20.0 {
+                true => self.looks + seconds,
+                false => 0.0,
+            };
+        }
+    }
+
+    /// Returns how a bone is turned against the whole body, if all bones above it are known.
+    fn whole(body: &[Bone], bone: usize, turn: impl Fn(usize) -> Option<Quat>) -> Option<Quat> {
+        let mut whole = turn(bone)?;
+        let mut above = body[bone].parent;
+        while let Some(bone) = above {
+            whole = turn(bone)? * whole;
+            above = body[bone].parent;
+        }
+        Some(whole)
+    }
+
+    /// Returns below which numbers half and most of a list are.
+    fn shares(numbers: &mut [f32], most: f32) -> [f32; 2] {
+        numbers.sort_unstable_by(f32::total_cmp);
+        [0.5, most].map(|share| numbers[(numbers.len() as f32 * share) as usize])
     }
 
     fn apply(actor: &mut Actor, animations: &Animations, motion: Motion) {
@@ -620,11 +676,13 @@ mod tests {
         let wardrobe = Wardrobe::open("puddle_pond", 1024).unwrap().unwrap();
         let animations = wardrobe.animations.as_ref().unwrap();
         let body = &wardrobe.pieces[0].bones;
+        let head = body.iter().position(|bone| bone.name == "head").unwrap();
         let mut session = Session::find().unwrap();
         let mut doubles: Vec<Double> = Vec::new();
         let start = Instant::now();
         let mut before = start;
         let mut all = Vec::new();
+        let (mut heads, mut asides) = (Vec::new(), Vec::new());
         while start.elapsed().as_secs_f32() < TIME {
             let State::Playing(samples) = session.players().unwrap() else {
                 std::thread::sleep(INTERVAL);
@@ -641,15 +699,15 @@ mod tests {
                         name: sample.name.clone(),
                         actor: Actor::new(animations),
                         seconds: 0.0,
+                        looks: 0.0,
+                        weight: 0.0,
+                        aside: 0.0,
                     });
                     doubles.len() - 1
                 });
                 let double = &mut doubles[known];
-                for (_, motion) in motions.iter().filter(|(who, _)| *who == player) {
-                    apply(&mut double.actor, animations, motion.clone());
-                }
-                double.actor.step(animations, seconds);
-                double.seconds += seconds;
+                let own = motions.iter().filter(|(who, _)| *who == player);
+                double.go_on(animations, own.map(|(_, motion)| motion), seconds);
                 if double.seconds < WARM_UP {
                     continue;
                 }
@@ -670,17 +728,30 @@ mod tests {
                     count += 1.0;
                 }
                 all.push(sum / f32::max(count, 1.0));
+                if double.looks > 1.0 {
+                    let game = whole(body, head, |bone| turns.get(&body[bone].name).copied());
+                    let own = whole(body, head, |bone| Some(pose[bone].turn)).unwrap();
+                    let game = game.expect("the game should have every bone above the head");
+                    heads.push(game.normalize().angle_between(own).to_degrees());
+                    asides.push(double.aside);
+                }
             }
             session.wait(&samples, INTERVAL.saturating_sub(now.elapsed()));
         }
-        all.sort_unstable_by(f32::total_cmp);
-        let [middle, most] = [0.5, 0.95].map(|share| all[(all.len() as f32 * share) as usize]);
+        let [middle, most] = shares(&mut all, 0.95);
         println!(
             "{} looks, half below {middle}, 95 % below {most} degrees",
             all.len()
         );
         // Nobody knows how far someone was with an animation at the first look, so a few are off for long.
         assert!(middle < 1.0 && most < 10.0);
+        assert!(heads.len() > 50, "hardly anybody looks at somebody else");
+        let ([middle, most], [aside, _]) = (shares(&mut heads, 0.9), shares(&mut asides, 0.9));
+        println!(
+            "{} heads that turn by {aside} degrees, half below {middle}, 90 % below {most} degrees",
+            heads.len()
+        );
+        assert!(middle < 3.0 && most < 10.0, "heads look somewhere else");
     }
 
     #[test]
@@ -757,8 +828,7 @@ mod tests {
             session.wait(&samples, INTERVAL.saturating_sub(now.elapsed()));
         }
         for ((name, _), all) in SPECIES.iter().zip(&mut all) {
-            all.sort_unstable_by(f32::total_cmp);
-            let [middle, most] = [0.5, 0.95].map(|share| all[(all.len() as f32 * share) as usize]);
+            let [middle, most] = shares(all, 0.95);
             println!(
                 "{name}: {} looks, half below {middle}, 95 % below {most} degrees",
                 all.len()
