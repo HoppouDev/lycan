@@ -5,15 +5,15 @@ mod layout;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::window::RequestRedraw;
-use lycan_recording::PlayerId;
+use lycan_recording::{METERS, PlayerId};
 use lycan_render::Terrain;
-use lycan_window::{MainWindow, Mark as Shown, Show, Symbol};
+use lycan_window::{MainWindow, Mark as Shown, Show, Spot};
 use slint::{ComponentHandle, Model};
 
-use self::layout::{Mark, SIZE, Seen, arrange, name_loners};
+use self::layout::{Mark, Seen, arrange, name_loners};
 use super::{Front, fill};
 use crate::camera::{Click, Followed, Move};
-use crate::figures::{HEIGHT, RADIUS};
+use crate::figures::{HEIGHT, Heads, RADIUS};
 use crate::objects::Inspector;
 use crate::people::{Chosen, Crowd};
 use crate::playback::Someone;
@@ -23,6 +23,8 @@ use crate::view::View;
 
 /// Is how near a click has to be to someone far away, in pixels.
 const REACH: f32 = 8.0;
+/// Is how high above the bone of a head its name ends, in meters, as in the game.
+const ABOVE: f32 = 29.0 * METERS;
 
 /// Is where the mouse is on the view, unless it drags something.
 #[derive(Debug, Default, Resource)]
@@ -34,9 +36,12 @@ pub(crate) struct Marks(Vec<Mark>);
 
 /// Returns the index of the mark that a window shows at a place, which spares asking the world.
 pub(crate) fn find(window: &MainWindow, place: Vec2) -> Option<usize> {
-    let marks = window.global::<Show>().get_marks();
-    marks.iter().position(|mark| {
-        let area = Rect::new(mark.x, mark.y, mark.x + mark.width, mark.y + SIZE);
+    let show = window.global::<Show>();
+    let (marks, spots) = (show.get_marks(), show.get_mark_spots());
+    let marks: Vec<_> = marks.iter().zip(spots.iter()).collect();
+    marks.iter().rposition(|(mark, spot)| {
+        let corner = vec2(spot.x, spot.y);
+        let area = Rect::from_corners(corner, corner + vec2(mark.width, mark.height));
         mark.is_visible && area.contains(place)
     })
 }
@@ -54,6 +59,7 @@ pub(super) fn place(
     followed: Followed,
     settings: Res<Settings>,
     camera: Single<(&Camera, &GlobalTransform), With<View>>,
+    heads: Heads,
     (mouse, inspector): (Res<Mouse>, Res<Inspector>),
     mut marks: ResMut<Marks>,
     mut widths: Local<HashMap<String, f32>>,
@@ -78,7 +84,13 @@ pub(super) fn place(
     let people = crowd.people().iter().filter(|_| has_names);
     let eyes = followed.eyes();
     let seen = people.filter(|someone| Some(someone.player) != eyes);
-    let seen = seen.filter_map(|someone| see(someone, camera, eye, size));
+    let seen = seen.filter_map(|someone| {
+        let head = heads
+            .find(someone.player)
+            .map(|head| head + Vec3::Y * ABOVE);
+        let head = head.unwrap_or(someone.place + Vec3::Y * HEIGHT);
+        see(someone, head, camera, eye, size)
+    });
     let seen: Vec<Seen> = seen.collect();
     let name = |player: PlayerId| match player {
         PlayerId::YOU => "You",
@@ -95,13 +107,15 @@ pub(super) fn place(
     };
     let mut list = arrange(size, &seen, &named(&chosen), &marks.0, name, &mut wide);
     name_loners(&mut list, size, &marks.0, name, &mut wide);
+    // Names lie above dots, and whoever keeps their place in the list needs no new picture.
+    list.sort_by_key(|mark| (!mark.text.is_empty(), mark.player));
     // Clicks pick objects while those are listed.
     let mouse = mouse.0.filter(|_| !inspector.is_open);
     let below = mouse.and_then(|mouse| {
-        let at = list.iter().position(|mark| mark.area.contains(mouse))?;
+        let at = list.iter().rposition(|mark| mark.area.contains(mouse))?;
         let mut mark = list.remove(at);
-        if mark.symbol == Symbol::Group || mark.text.is_empty() {
-            mark.name(name(mark.people[0]), size, &mut wide);
+        if mark.text.is_empty() {
+            mark.name(name(mark.player), size, &mut wide);
         }
         // Whatever the mouse points at is above everything else.
         list.push(mark);
@@ -111,15 +125,26 @@ pub(super) fn place(
     marks.0 = list;
 }
 
-/// Returns where someone is on a view of some size, if they are on it.
-fn see(someone: &Someone, camera: &Camera, eye: &GlobalTransform, size: Vec2) -> Option<Seen> {
+/// Returns where someone is on a view of some size, if the place above their head is on it.
+fn see(
+    someone: &Someone,
+    head: Vec3,
+    camera: &Camera,
+    eye: &GlobalTransform,
+    size: Vec2,
+) -> Option<Seen> {
     let on_view = |place: Vec3| camera.world_to_viewport(eye, place).ok();
-    let head = on_view(someone.place + Vec3::Y * HEIGHT)?;
+    let head = on_view(head)?;
     let is_inside = Rect::from_corners(Vec2::ZERO, size).contains(head);
+    // Whoever sits or lies is as large as others, so their name stays.
+    let ends = [someone.place, someone.place + Vec3::Y * HEIGHT].map(on_view);
     is_inside.then(|| Seen {
         player: someone.player,
         head,
-        height: on_view(someone.place).map_or(0.0, |feet| feet.distance(head)),
+        height: match ends {
+            [Some(feet), Some(top)] => feet.distance(top),
+            _ => 0.0,
+        },
     })
 }
 
@@ -142,21 +167,30 @@ fn show(
     redraw: &mut MessageWriter<RequestRedraw>,
 ) {
     let shown = marks.iter().enumerate().map(|(index, mark)| Shown {
-        x: mark.area.min.x.round(),
-        y: mark.area.min.y.round(),
-        width: mark.area.width().ceil(),
+        width: mark.area.width(),
+        height: mark.area.height(),
+        tip: (mark.head - mark.area.min.x).round(),
         symbol: mark.symbol,
         text: mark.text.as_str().into(),
-        is_left: mark.is_left,
         is_hovered: below == Some(index),
         is_visible: true,
     });
     let mut shown: Vec<Shown> = shown.collect();
+    // Letters are only sharp on whole pixels of the screen.
+    let pixels = window.window().scale_factor();
+    let sharp = |place: f32| (place * pixels).round() / pixels;
+    let spots = marks.iter().map(|mark| Spot {
+        x: sharp(mark.area.min.x),
+        y: sharp(mark.area.min.y),
+    });
+    let mut spots: Vec<Spot> = spots.collect();
     let show = window.global::<Show>();
     let model = show.get_marks();
     // Marks that nobody needs stay hidden, because creating them again takes a frame.
     let count = model.row_count().max(shown.len());
     shown.resize_with(count, Shown::default);
+    spots.resize_with(count, Spot::default);
+    fill(&show.get_mark_spots(), spots, redraw);
     fill(&model, shown, redraw);
     show.set_has_mark_below(below.is_some());
 }
@@ -193,19 +227,10 @@ pub(crate) fn click(
         }
         let mut marks = marks.0.iter().rev();
         let mark = marks.find(|mark| mark.area.contains(click.place));
-        if let Some(group) = mark.filter(|mark| mark.is_group()) {
-            let places = group.people.iter().filter_map(|player| crowd.find(*player));
-            let places: Vec<Vec3> = places.map(|someone| someone.place).collect();
-            if !places.is_empty() {
-                let middle = places.iter().sum::<Vec3>() / places.len() as f32;
-                moves.write(Move::Closer(middle));
-            }
-            continue;
-        }
         let has_people = settings.has_people;
         let figure = || figure_at(click.place, crowd.people(), camera, eye);
         let figure = || has_people.then(figure).flatten();
-        let player = mark.map(|mark| mark.people[0]).or_else(figure);
+        let player = mark.map(|mark| mark.player).or_else(figure);
         match (player, click.again) {
             (Some(player), None) => chosen.click(player, click.selection, &mut settings),
             (Some(player), Some(_)) => {

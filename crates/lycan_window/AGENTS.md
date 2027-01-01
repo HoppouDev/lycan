@@ -31,6 +31,8 @@ Miri can't check it, because its tests call libraries in C.
 - A control that disappears while it has the focus takes the keyboard with it, so call `focus-view` first.
 - Every control works with the keyboard alone, has an `accessible-label`, and is at least 24 pixels high and wide.
 - Never tell something by color alone.
+- Names in the view have a soft shadow instead of a plate, and `Show.mark-spots` has their places apart from `Show.marks`.
+  A name is only drawn again when its `Mark` changes, so never put anything into `Mark` that changes while people move.
 - Export new types in `src/lib.rs`.
 
 ## Tests

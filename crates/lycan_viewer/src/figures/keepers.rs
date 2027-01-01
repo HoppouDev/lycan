@@ -16,9 +16,8 @@ use lycan_render::{Cast, Character, Land, Rig};
 use super::act::BEFORE;
 use super::gear::curve;
 use super::reel::{Reel, Span};
-use super::swing::Bones;
 use super::wake::on_map;
-use super::{Figure, HEAD, HEIGHT};
+use super::{HEAD, HEIGHT, Heads};
 use crate::camera::Followed;
 use crate::playback::{Playback, everyone_in, someone};
 use crate::recording::{Motions, Opened};
@@ -154,11 +153,7 @@ pub(crate) fn attend(
     (cast, land, followed): (Res<Cast>, Res<Land>, Followed),
     mut attentions: ResMut<Attentions>,
     mut attendants: Query<(&mut Attendant, &mut Reel, Ref<Rig>)>,
-    (figures, bones, view): (
-        Query<(&Figure, &Rig)>,
-        Bones,
-        Query<&GlobalTransform, With<View>>,
-    ),
+    (heads, view): (Heads, Query<&GlobalTransform, With<View>>),
 ) {
     let Some(opened) = opened.filter(|_| !land.keepers().is_empty()) else {
         return;
@@ -172,13 +167,6 @@ pub(crate) fn attend(
     };
     let now = opened.begin.since_epoch() + playback.moment;
     attentions.go_to(now, room);
-    let players = cast.body(Species::Mouse);
-    let head = players.and_then(|body| body.bones.iter().position(|bone| bone.name == "head"));
-    // Bones only are where they belong at the shown moment.
-    let head_now = |player: PlayerId| {
-        let (_, rig) = figures.iter().find(|(figure, _)| figure.0 == player)?;
-        Some(bones.on_map(*rig.bones.get(head?)?).place)
-    };
     let camera = view.single().ok();
     for (mut attendant, mut reel, rig) in &mut attendants {
         let species = attendant.keeper.species;
@@ -204,8 +192,8 @@ pub(crate) fn attend(
         reel.go_to(now, animations, |actor, span| {
             let who = attentions.who(*number, span.to);
             let head = who.and_then(|who| {
-                let head = (span.to == now).then(|| head_now(who)).flatten();
-                head.or_else(|| room.head(who, span.to))
+                let head = (span.to == now).then(|| heads.find(who)).flatten();
+                head.map(on_map).or_else(|| room.head(who, span.to))
             });
             gaze.follow(span, who, head);
             let eyes = eyes.map(|eyes| place_of(eyes, &body.bones, &actor.pose(animations)));

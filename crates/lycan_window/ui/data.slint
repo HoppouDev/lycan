@@ -238,21 +238,24 @@ export enum Symbol {
     you,
     picked,
     other,
-    // Stands for several people at the same place.
-    group,
 }
 
 // Marks people in the view.
 export struct Mark {
-    x: length,
-    y: length,
     width: length,
+    height: length,
+    // Is how far from the left edge the arrow or the dot is, which stay at the head when the name has to move.
+    tip: length,
     symbol: Symbol,
     text: string,
-    // Is set when the text is on the left, because there is no room on the right.
-    is-left: bool,
     is-hovered: bool,
     is-visible: bool,
+}
+
+// Is where a mark is. It is apart from the mark, which would be drawn again whenever its person moves.
+export struct Spot {
+    x: length,
+    y: length,
 }
 
 export enum Note {
@@ -406,6 +409,7 @@ export global Show {
     in property <string> scale-text;
     in property <length> scale-width;
     in property <[Mark]> marks;
+    in property <[Spot]> mark-spots;
     in property <bool> has-mark-below;
 
     in property <Note> note;

@@ -29,14 +29,20 @@ pub(crate) struct Bones<'w, 's> {
 }
 
 impl Bones<'_, '_> {
-    /// Returns where something is on the map in inches with z up, as the game counts.
-    pub(super) fn on_map(&self, entity: Entity) -> Placed {
+    /// Returns where something is in the world, which its `GlobalTransform` only knows later.
+    pub(super) fn in_world(&self, entity: Entity) -> Transform {
         let mut whole = Transform::IDENTITY;
         for entity in std::iter::once(entity).chain(self.parents.iter_ancestors(entity)) {
             if let Ok(place) = self.places.get(entity) {
                 whole = *place * whole;
             }
         }
+        whole
+    }
+
+    /// Returns where something is on the map in inches with z up, as the game counts.
+    pub(super) fn on_map(&self, entity: Entity) -> Placed {
+        let whole = self.in_world(entity);
         let turn = Quat::from_rotation_x(FRAC_PI_2);
         Placed {
             place: turn * whole.translation / METERS,

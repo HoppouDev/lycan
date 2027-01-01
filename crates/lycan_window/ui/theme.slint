@@ -1,18 +1,23 @@
 import { MaterialScheme } from "@material";
 import "fonts/IBMPlexSans-Regular.ttf";
 import "fonts/IBMPlexSans-SemiBold.ttf";
+import "fonts/Roboto-Bold.ttf";
 
 // Has the colors, sizes and times that Material doesn't, and a test checks that text is readable.
 export global Theme {
     out property <string> font: "IBM Plex Sans";
+    // Is for names in the view, which look like those of the game.
+    out property <string> name-font: "Roboto";
 
     // Is behind everything, and stays dark so that voxels stand out.
     out property <color> night: #11111b;
     // Tints the glass so much that text is readable even over the brightest voxels.
     out property <color> glass: #1c1d28d9;
     out property <color> edge: #ffffff2e;
-    // Is behind names in the view. There are too many of them to blur what is below.
-    out property <color> label: #11111bd9;
+    // Is for names in the view, which have no plate behind them.
+    out property <color> name: #ffffff;
+    // Lies softly around names, so that they are readable on bright ground.
+    out property <color> name-shade: #0d0d14;
 
     out property <color> text: #f1f3f7;
     // Is for text that explains other text.

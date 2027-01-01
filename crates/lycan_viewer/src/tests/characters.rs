@@ -4,6 +4,7 @@ use std::time::Duration;
 use std::{env, fs};
 
 use bevy::asset::RenderAssetUsages;
+use bevy::ecs::system::RunSystemOnce;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::mesh::morph::MorphWeights;
 use bevy::pbr::ViewLightEntities;
@@ -18,7 +19,7 @@ use super::{
     color_at, difference, draw, largest_difference, open_with_someone_at, put_camera, run_until,
     take_last_picture, take_picture,
 };
-use crate::figures::Figure;
+use crate::figures::{Figure, Heads};
 use crate::people::Chosen;
 use crate::picture::TakePicture;
 use crate::playback::Playback;
@@ -578,4 +579,42 @@ fn people_are_characters_once_there_is_a_wardrobe() {
     stage.world().resource_mut::<Settings>().viewpoint = Viewpoint::Free;
     stage.world().resource_mut::<Cast>().clear();
     assert_eq!(you(&mut stage), ("top=sleeve".to_owned(), true, false));
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_name_goes_where_the_head_of_someone_who_sits_is() {
+    let bone = |name: &str, parent, high: f32| Bone {
+        name: name.to_owned(),
+        parent,
+        place: Vec3::Z * high / METERS,
+        turn: Quat::IDENTITY,
+    };
+    let bones = vec![bone("root", None, 0.0), bone("head", Some(0), 1.5)];
+    let body = Piece::new("", "", bones, Vec::new());
+    let place = vec3(3.0, 1.0, -2.0);
+    let mut stage = open_with_someone_at(place);
+    let world = stage.world();
+    world.resource_mut::<Playback>().pause();
+    world.insert_resource(Land::of(&[(Vec3::ZERO, Vec3::ONE, false)]));
+    let find = |heads: Heads| heads.find(PlayerId::YOU);
+    assert_eq!(world.run_system_once(find).unwrap(), None);
+    let wardrobe = Wardrobe::new(vec![(body, Vec::new())]);
+    let costumes = Costumes::new(wardrobe);
+    world.resource_mut::<Cast>().show(costumes);
+    draw(&mut stage, 3);
+    let head = |stage: &mut Stage| stage.world().run_system_once(find).unwrap().unwrap();
+    let standing = head(&mut stage);
+    assert!(
+        standing.distance(place + Vec3::Y * 1.5) < 1e-3,
+        "{standing}"
+    );
+    let world = stage.world();
+    let mut rigs = world.query_filtered::<&Rig, With<Figure>>();
+    let heads: Vec<Entity> = rigs.iter(world).map(|rig| rig.bones[1]).collect();
+    for head in heads {
+        world.get_mut::<Transform>(head).unwrap().translation.z = 0.7 / METERS;
+    }
+    let sitting = head(&mut stage);
+    assert!(sitting.distance(place + Vec3::Y * 0.7) < 1e-3, "{sitting}");
 }

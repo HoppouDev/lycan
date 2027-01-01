@@ -19,15 +19,18 @@ pub(crate) mod watch;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::ecs::system::SystemParam;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use lycan_map::Species;
 use lycan_recording::{METERS, PlayerId};
 use lycan_render::colors::color;
-use lycan_render::{Cast, Character, Land};
+use lycan_render::{Cast, Character, Land, Rig};
 
 use self::act::Act;
 use self::keepers::Attendant;
 use self::reel::Reel;
+use self::swing::Bones;
 use self::things::Swings;
 use self::wake::Wake;
 use crate::camera::{Followed, Stir};
@@ -47,6 +50,24 @@ pub(crate) const RADIUS: f32 = 0.3;
 #[derive(Component, Debug)]
 #[require(Act, Wake)]
 pub(crate) struct Figure(pub(crate) PlayerId);
+
+/// Finds the heads of people, whose bones are where they belong at the shown moment.
+#[derive(SystemParam)]
+pub(crate) struct Heads<'w, 's> {
+    cast: Res<'w, Cast>,
+    figures: Query<'w, 's, (&'static Figure, &'static Rig)>,
+    bones: Bones<'w, 's>,
+}
+
+impl Heads<'_, '_> {
+    /// Returns where the bone of someone's head is in the world, if they have a body.
+    pub(crate) fn find(&self, player: PlayerId) -> Option<Vec3> {
+        let body = self.cast.body(Species::Mouse)?;
+        let head = body.bones.iter().position(|bone| bone.name == "head")?;
+        let (_, rig) = self.figures.iter().find(|(figure, _)| figure.0 == player)?;
+        Some(self.bones.in_world(*rig.bones.get(head)?).translation)
+    }
+}
 
 /// Has the shape and the colors of capsules.
 #[derive(Debug, Resource)]

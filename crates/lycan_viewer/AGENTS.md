@@ -57,6 +57,8 @@ Animals have one wardrobe each, which another thread reads one after the other o
 Each person in `figures/` is one, with the outfit that `Opened::outfit` knows, and `act.rs` moves it by playing the animations of the game up to the shown moment.
 After a jump in time it starts 8 seconds earlier, so the same moment always looks the same.
 `swing.rs` then lets ears, hair and skirts swing, which only depends on the last frames.
+`interface/parts/marks/` then puts one mark over the head of everybody, which is a name where there is room and a dot where there is none.
+People at the same place are never combined, and only the names of picked people may cover each other.
 People of whom only places are known move as `playback/guess.rs` guesses.
 The recorded value for sitting is also on while someone slides, so `Act` first finds out who really sits.
 `Act` keeps the events of the animations of the last seconds, such as the one at which a hand takes a rod.

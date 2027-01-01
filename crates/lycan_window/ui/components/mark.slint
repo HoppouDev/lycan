@@ -1,51 +1,106 @@
-import { MaterialText, MaterialTypography } from "@material";
-import { Mark, Symbol } from "../data.slint";
+import { Mark, Spot, Symbol } from "../data.slint";
+import { Icons } from "../icons.slint";
 import { Theme } from "../theme.slint";
+
+// Writes a name in the view.
+export component NameText inherits Text {
+    color: Theme.name;
+    font-family: Theme.name-font;
+    font-size: 16px;
+    font-weight: 700;
+    horizontal-alignment: TextHorizontalAlignment.center;
+    vertical-alignment: TextVerticalAlignment.center;
+}
+
+// Is one of the copies of a name that together are its soft shadow.
+component NameShade inherits NameText {
+    in property <float> share;
+
+    width: 100%;
+    height: 100%;
+    color: Theme.name-shade.with-alpha(root.share);
+}
+
+// Points to the head of someone who is picked.
+component Arrow inherits Image {
+    // The arrow itself is 13 pixels wide and 6 pixels high.
+    width: 30px;
+    height: 30px;
+    source: Icons.drop-down;
+}
 
 // Marks people in the view, which finds out itself who was clicked so that dragging always works.
 export component PersonMark {
     in property <Mark> mark;
+    in property <Spot> spot;
 
-    property <color> color: root.mark.symbol == Symbol.you ? Theme.you : root.mark.symbol == Symbol.picked ? Theme.accent : Theme.text;
-    property <bool> has-dot: root.mark.symbol != Symbol.none && root.mark.symbol != Symbol.group;
+    property <bool> has-arrow: root.mark.symbol == Symbol.you || root.mark.symbol == Symbol.picked;
+    property <bool> has-dot: root.mark.symbol == Symbol.other;
 
-    x: root.mark.x;
-    y: root.mark.y;
+    x: root.spot.x;
+    y: root.spot.y;
     width: root.mark.width;
-    height: 24px;
+    height: root.mark.height;
     visible: root.mark.is-visible;
 
-    // Both parts always exist, because a new one would only show up a frame later.
+    // So many texts would take too long in each frame, so they stay a picture while only their person moves.
     Rectangle {
-        visible: root.mark.text != "";
-        y: 2px;
-        height: 20px;
-        border-radius: 10px;
-        background: Theme.label;
-        border-width: root.mark.is-hovered ? 2px : 1px;
-        border-color: root.has-dot || root.mark.is-hovered ? root.color : Theme.outline;
+        cache-rendering-hint: true;
 
-        MaterialText {
-            x: root.has-dot && !root.mark.is-left ? 22px : 0;
-            width: parent.width - (root.has-dot ? 22px : 0);
-            height: 100%;
-            text: root.mark.text;
-            style: root.has-dot ? MaterialTypography.label_medium : MaterialTypography.body_small;
-            color: root.color;
-            horizontal-alignment: !root.has-dot ? TextHorizontalAlignment.center : root.mark.is-left ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-            vertical-alignment: TextVerticalAlignment.center;
-            overflow: TextOverflow.clip;
+        // All parts always exist, because a new one would only show up a frame later.
+        Rectangle {
+            visible: root.mark.text != "";
+            y: 0;
+            height: 24px;
+
+            NameShade { y: 2px; share: 0.4; text: root.mark.text; }
+            NameShade { y: -2px; share: 0.25; text: root.mark.text; }
+            NameShade { x: -2px; share: 0.35; text: root.mark.text; }
+            NameShade { x: 2px; share: 0.35; text: root.mark.text; }
+            NameShade { x: -1px; y: -1px; share: 0.5; text: root.mark.text; }
+            NameShade { x: 1px; y: -1px; share: 0.5; text: root.mark.text; }
+            NameShade { x: -1px; y: 1px; share: 0.5; text: root.mark.text; }
+            NameShade { x: 1px; y: 1px; share: 0.5; text: root.mark.text; }
+
+            NameText { width: 100%; height: 100%; text: root.mark.text; }
         }
-    }
 
-    Rectangle {
-        visible: root.has-dot;
-        x: root.mark.is-left ? parent.width - self.width - 6px : 6px;
-        width: 12px;
-        height: 12px;
-        border-radius: 6px;
-        border-width: root.mark.is-hovered ? 3px : 2px;
-        border-color: root.mark.is-hovered ? Theme.accent : Theme.night;
-        background: root.color;
+        Rectangle {
+            visible: root.mark.is-hovered && root.mark.text != "";
+            x: 7px;
+            y: 21px;
+            width: parent.width - 14px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.name-shade.with-alpha(0.5);
+
+            Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 2px; background: Theme.name; }
+        }
+
+        Rectangle {
+            visible: root.has-arrow;
+            x: root.mark.tip - 15px;
+            y: parent.height - 20px;
+            width: 30px;
+            height: 20px;
+
+            Arrow { x: -1px; y: 1px; colorize: Theme.name-shade.with-alpha(0.5); }
+            Arrow { x: 1px; y: 1px; colorize: Theme.name-shade.with-alpha(0.5); }
+            Arrow { x: 0; y: -1px; colorize: Theme.name-shade.with-alpha(0.5); }
+            Arrow { x: 0; y: 0; colorize: root.mark.symbol == Symbol.you ? Theme.you : Theme.accent; }
+        }
+
+        Rectangle {
+            visible: root.has-dot;
+            x: root.mark.tip - 6px;
+            y: parent.height - 18px;
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            background: Theme.name-shade.with-alpha(0.3);
+
+            Rectangle { x: 1px; y: 1px; width: 10px; height: 10px; border-radius: 5px; background: Theme.name-shade.with-alpha(0.5); }
+            Rectangle { x: 2px; y: 2px; width: 8px; height: 8px; border-radius: 4px; background: Theme.name; }
+        }
     }
 }

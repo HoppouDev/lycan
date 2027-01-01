@@ -3,7 +3,7 @@ import { Action, Do, Note, Show } from "data.slint";
 import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
 import { Card } from "components/card.slint";
-import { PersonMark } from "components/mark.slint";
+import { NameText, PersonMark } from "components/mark.slint";
 import { Deleting, Help, Recordings, Stopping } from "parts/dialogs.slint";
 import { Legend } from "parts/legend.slint";
 import { Message } from "parts/message.slint";
@@ -168,10 +168,9 @@ export component MainWindow inherits Window {
         MaterialPalette.schemes = { light: Theme.scheme, dark: Theme.scheme };
     }
 
-    ruler := MaterialText {
+    ruler := NameText {
         visible: false;
         text: root.measured;
-        style: MaterialTypography.label_medium;
     }
 
     // Gets every key that nothing else uses.
@@ -194,8 +193,9 @@ export component MainWindow inherits Window {
             accessible-label: "The map in 3D";
         }
 
-        for mark in Show.marks : PersonMark {
+        for mark[index] in Show.marks : PersonMark {
             mark: mark;
+            spot: Show.mark-spots[index];
             visible: Show.has-recording && mark.is-visible;
         }
 
