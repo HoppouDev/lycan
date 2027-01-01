@@ -750,10 +750,16 @@ impl Costumes {
         });
         let white = texture(1, lycan_map::Content::Colors, |_| [255; 4]);
         let red = texture(1, lycan_map::Content::Colors, |_| [255, 0, 0, 255]);
-        wardrobe.textures.extend([white, red]);
-        wardrobe.sprites = lycan_map::Sprite::ALL
-            .map(|sprite| Some(usize::from(sprite == lycan_map::Sprite::Ripple)))
-            .to_vec();
+        let noise = texture(4, lycan_map::Content::Numbers, |[x, y]| {
+            [((y * 4 + x) * 7 % 16 * 17) as u8; 4]
+        });
+        wardrobe.textures.extend([white, red, noise]);
+        let sprites = lycan_map::Sprite::ALL.map(|sprite| match sprite {
+            lycan_map::Sprite::Ripple => 1,
+            lycan_map::Sprite::Noise => 2,
+            _ => 0,
+        });
+        wardrobe.sprites = sprites.map(Some).to_vec();
         wardrobe.add(fish, vec![scales()]);
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),

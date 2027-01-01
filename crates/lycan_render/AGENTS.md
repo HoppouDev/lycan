@@ -96,6 +96,8 @@ Each sort of particles is a single effect of hanabi, whose look is a function in
 Particles move in steps of fixed length, so a moment looks the same after playing up to it and after a jump.
 After a jump, `generation` ends all older particles, and those that should be there by then are born with their age.
 Water writes its depth but hides no particles in the game, so they only end at what is in the prepass.
+The balls of dust behind someone who slides are the only solid ones, so they are spheres with the light of the map.
+They are in the prepass too, which lets them throw contact shadows, and vanish pixel by pixel with the noise of the game.
 
 ## Materials
 

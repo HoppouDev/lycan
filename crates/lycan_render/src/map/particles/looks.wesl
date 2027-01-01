@@ -1,9 +1,10 @@
 //! Says what the particles of each sort look like during their life.
 
-import bevy_pbr::render::mesh_view_bindings::{lights, view};
+import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::view_transformations::{depth_ndc_to_view_z, frag_coord_to_ndc, position_ndc_to_world};
 import lycan_render::map::haze::haze::{behind_haze, haze_until};
 import lycan_render::map::materials::behind::depth_behind;
+import lycan_render::map::materials::light::{light_on, rough, shown};
 import lycan_render::map::materials::units::INCH;
 import lycan_render::map::sprites::light::light_at;
 
@@ -42,6 +43,14 @@ fn grown(share: f32) -> f32 {
 /// Returns the height between two points of a curve that is flat at both of them.
 fn between(one: vec2<f32>, other: vec2<f32>, at: f32) -> f32 {
     return mix(one.y, other.y, smoothstep(one.x, other.x, at));
+}
+
+/// Returns the height between two points of a curve that leaves the first and reaches the second with these slopes.
+fn curve(one: vec2<f32>, other: vec2<f32>, slopes: vec2<f32>, at: f32) -> f32 {
+    let wide = other.x - one.x;
+    let share = saturate((at - one.x) / wide);
+    let rest = 1.0 - share;
+    return between(one, other, at) + wide * share * rest * (slopes.x * rest - slopes.y * share);
 }
 
 /// Returns a square that looks at the camera and is turned to the left by this many radians.
@@ -100,27 +109,37 @@ fn sparkle(seen: Seen, uv: vec2<f32>) -> Drawn {
     return facing(vec2<f32>(seen.shape.x * width), 0.0, uv, seen.color * color);
 }
 
-/// Shows the balls of dust behind someone who slides.
+/// Shows the balls of dust behind someone who slides, whose alpha says how many of their pixels are left.
 fn ball(seen: Seen, uv: vec2<f32>) -> Drawn {
     let share = seen.share;
-    let large = smoothstep(0.0, 0.033, share) * (1.0 - smoothstep(0.033, 1.0, share)) * 3.0;
-    let small = smoothstep(0.0, 0.077, share) * (1.0 - smoothstep(0.077, 1.0, share)) * 1.46;
-    let size = vec2<f32>(seen.shape.x * mix(small, large, seen.shape.y));
-    let shown = 1.0 - smoothstep(0.48, 1.0, share);
-    return facing(size, 0.0, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, shown));
+    let top = vec2<f32>(0.03325, 1.0);
+    let large = 3.0 * select(
+        curve(top, vec2<f32>(1.0, 0.0), vec2<f32>(0.0561, -2.9153), share),
+        curve(vec2<f32>(0.0), top, vec2<f32>(9.3333, 0.0561), share), share < top.x);
+    let peak = vec2<f32>(0.07704, 1.46089);
+    let small = select(
+        curve(peak, vec2<f32>(1.0, 0.0), vec2<f32>(0.0, -4.3001), share),
+        curve(vec2<f32>(0.0), peak, vec2<f32>(16.8749, 0.0), share), share < peak.x);
+    let size = vec2<f32>(seen.shape.x * mix(large, small, seen.shape.y));
+    let left = select(1.0, curve(
+        vec2<f32>(0.4803, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.5366, -1.3123), share), share > 0.4803);
+    let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left);
+    return Drawn(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), size, uv, color);
 }
 
-/// Returns a white ball that is darker where it is turned away from the sun.
-fn round_picture(uv: vec2<f32>) -> vec4<f32> {
-    let side = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-    let outside = length(side);
-    let ahead = sqrt(max(1.0 - outside * outside, 0.0));
-    let normal = (view.world_from_view * vec4<f32>(side, ahead, 0.0)).xyz;
-    var shade = 1.0;
-    if lights.n_directional_lights > 0u {
-        shade = 0.75 + 0.25 * dot(normal, lights.directional_lights[0].direction_to_light);
-    }
-    return vec4<f32>(vec3<f32>(shade), 1.0 - smoothstep(1.0 - fwidth(outside), 1.0, outside));
+/// Returns whether a pixel of something that vanishes is still there (`SurfaceFadeDither`).
+fn is_solid(pixel: vec4<f32>, alpha: f32, noise: texture_2d<f32>) -> bool {
+    let at = vec2<u32>(pixel.xy) % textureDimensions(noise);
+    return textureLoad(noise, at, 0).g + alpha >= 1.0 - 1.0 / 255.0;
+}
+
+/// Returns the color of a solid ball in the light of the map.
+fn solid(color: vec3<f32>, pixel: vec4<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let place = vec4<f32>(position_ndc_to_world(frag_coord_to_ndc(pixel)), 1.0);
+    var surface = rough(place, pixel.xy, normalize(normal), color);
+    surface.roughness = 0.5;
+    surface.is_solid = true;
+    return shown(surface, light_on(surface));
 }
 
 /// Returns a color in the light of the map.

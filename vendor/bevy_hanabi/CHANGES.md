@@ -14,6 +14,7 @@ Whoever updates it has to make them again.
 | `src/render/mod.rs`, `vfx_render.wesl`, `src/plugin.rs` | Masked effects are also drawn in the prepass, and have to bring a function `is_kept` |
 | `src/render/mod.rs` | Blended effects have no depth test, so their own code looks into the prepass |
 | `src/render/property.rs`, `src/render/mod.rs` | Effects with the same layout but other images no longer share the images of the first one, and replaced images are used |
+| `src/render/mod.rs` | Masked and opaque effects are taken out of the lists of Bevy again after each frame, because those that vanished made it crash |
 | `src/render/mod.rs` | Effects that no camera sees still move, as long as they are not hidden |
 
 `docs`, `examples`, `gpu_tests`, `assets` and `CHANGELOG.md` of the original are left out.

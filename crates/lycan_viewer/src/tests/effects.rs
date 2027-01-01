@@ -1,5 +1,6 @@
 //! Checks that small effects show where and when they should.
 
+use std::f32::consts::PI;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -179,4 +180,70 @@ fn bubbles_show_through_water() {
     let [[before, in_water], [_, in_bed]] = counts;
     assert!(in_water > before + 20, "{before} and then {in_water}");
     assert_eq!(in_bed, before, "the bed hides none");
+}
+
+/// Returns how many pixels a ball of dust has on a black wall, and how many of a round one of its size that is.
+fn dust_after(millis: u64) -> (usize, f32) {
+    let mut stage = stage_with(EffectKind::Dust { ahead: Vec3::X }, 0.0);
+    // It flies back and up with about 4 m/s.
+    let middle = vec3(-0.77, 0.64, 0.0) * 0.0038 * millis as f32;
+    let eye = Transform::from_translation(middle + Vec3::Z * 1.8);
+    put_camera(stage.world(), eye.looking_at(middle, Vec3::Y));
+    go_to(&mut stage, 3000 + millis);
+    draw(&mut stage, 2);
+    let picture = take_picture(&mut stage);
+    let size = picture.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let all: Vec<_> = pixels
+        .filter(|pixel| color_at(&picture, *pixel).green > 0.05)
+        .collect();
+    let low = all.iter().copied().reduce(UVec2::min).unwrap_or_default();
+    let high = all.iter().copied().reduce(UVec2::max).unwrap_or_default();
+    let round = (high - low + 1).as_vec2().element_product() * PI / 4.0;
+    (all.len(), all.len() as f32 / round)
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn slide_balls_fade_with_a_dither() {
+    let (count, share) = dust_after(100);
+    assert!(
+        count > 100 && share > 0.9,
+        "{share} of {count} pixels are there at first"
+    );
+    let (count, share) = dust_after(700);
+    assert!(
+        count > 20 && share < 0.85,
+        "{share} of {count} pixels are left"
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn slide_balls_shade_what_they_touch() {
+    let sun = lycan_map::Light {
+        sun: Some([-0.7, 0.0, 0.7].into()),
+        ..light()
+    };
+    let ground = (Vec3::ZERO, vec3(20.0, 0.1, 20.0), false);
+    let land = Land::of(&[ground]).lit(sun, [0.5; 3]);
+    // Right after it began, the ball still touches the ground.
+    let dust = EffectKind::Dust { ahead: Vec3::X };
+    let mut stage = stage_on(land, dust, Vec3::Z * 0.05 / 0.0254);
+    let eye = Transform::from_xyz(0.0, 1.2, 0.0);
+    put_camera(stage.world(), eye.looking_at(Vec3::ZERO, Vec3::NEG_Z));
+    let mut look = |millis| {
+        go_to(&mut stage, millis);
+        draw(&mut stage, 2);
+        take_picture(&mut stage)
+    };
+    let (before, during) = (look(2900), look(3030));
+    let size = before.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let darker = pixels.filter(|pixel| {
+        let [before, during] = [&before, &during].map(|picture| color_at(picture, *pixel).green);
+        during < before - 0.1
+    });
+    let count = darker.count();
+    assert!(count > 100, "only {count} pixels are in the shadow");
 }

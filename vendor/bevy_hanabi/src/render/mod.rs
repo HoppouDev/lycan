@@ -5923,9 +5923,27 @@ pub(crate) fn queue_effects(
         ResMut<ViewBinnedRenderPhases<AlphaMask3dPrepass>>,
     ),
     mut change_tick: Local<Tick>,
+    #[cfg(feature = "3d")] mut queued: Local<Vec<MainEntity>>,
 ) {
     #[cfg(feature = "trace")]
     let _span = bevy::log::info_span!("hanabi:queue_effects").entered();
+
+    // Bevy keeps binned items until someone removes them, but each of ours only lives for a frame.
+    #[cfg(feature = "3d")]
+    {
+        for entity in queued.drain(..) {
+            for phase in opaque_3d_render_phases.values_mut() {
+                phase.remove(entity);
+            }
+            for phase in alpha_mask_3d_render_phases.values_mut() {
+                phase.remove(entity);
+            }
+            for phase in alpha_mask_3d_prepass_phases.values_mut() {
+                phase.remove(entity);
+            }
+        }
+        queued.extend(effect_draw_batches.iter().map(|(_, batch)| batch.main_entity));
+    }
 
     trace!("queue_effects");
 

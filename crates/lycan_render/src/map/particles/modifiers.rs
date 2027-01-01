@@ -27,7 +27,24 @@ const FLIGHT: &str =
     "import lycan_render::map::particles::flight::{Flight, Forces, STEP, flown, steps_until};\n";
 
 const LOOKS: &str =
-    "import lycan_render::map::particles::looks::{Seen, SORT, in_air, lit, round_picture};\n";
+    "import lycan_render::map::particles::looks::{Seen, SORT, in_air, is_solid, lit, solid};\n";
+
+/// Lets balls vanish pixel by pixel, both in the prepass and in the picture.
+const KEPT: &str = "
+fn is_kept(in: VertexOutput) -> bool {
+    return is_solid(in.position, in.color.a, material_texture_1);
+}
+";
+/// Shows a solid ball, over which the haze falls like over the map.
+const BALL: &str = "
+    if !is_kept(in) {
+        discard;
+    }
+    color = vec4<f32>(solid(color.rgb, in.position, normal), 1.0);
+";
+/// Shows a square with a picture.
+const PICTURE: &str = "    color *= textureSample(material_texture_1, material_sampler_1, uv);\n";
+
 /// Shows a particle where it is between two steps, so that nothing stands still meanwhile.
 const VERTEX: &str = "
     let moving = f32x4_2.y * age - f32(u32_1) * STEP;
@@ -37,7 +54,7 @@ const VERTEX: &str = "
     axis_x = drawn.right;
     axis_y = drawn.up;
     axis_z = cross(axis_x, axis_y);
-    size = vec3<f32>(drawn.size, 1.0);
+    size = drawn.size.xyx;
     color = drawn.color;
     out.uv = drawn.uv;
 ";
@@ -190,10 +207,13 @@ impl RenderModifier for Look {
         context.imports += FLIGHT;
         context.imports += &LOOKS.replace("SORT", function);
         context.vertex_code += &VERTEX.replace("SORT", function);
-        context.fragment_code += match self.0.sprite() {
-            Some(_) => "    color *= textureSample(material_texture_1, material_sampler_1, uv);\n",
-            None => "    color *= round_picture(uv);\n",
-        };
+        if self.0 == Sort::Ball {
+            context.set_needs_normal();
+            context.render_extra += KEPT;
+            context.fragment_code += BALL;
+            return Ok(());
+        }
+        context.fragment_code += PICTURE;
         if self.0.is_lit() {
             context.fragment_code += "    color = lit(color, in.position);\n";
         }

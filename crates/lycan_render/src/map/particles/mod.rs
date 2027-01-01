@@ -6,6 +6,7 @@ mod points;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
+use bevy_hanabi::AlphaMode;
 use bevy_hanabi::prelude::*;
 use lycan_map::Sprite;
 
@@ -16,6 +17,9 @@ use super::haze::HAZE;
 
 /// Is the name of the property that says which particles are still valid.
 const GENERATION: &str = "generation";
+
+/// Is how often each side of a ball is divided, which makes 320 triangles.
+const BALL_DETAIL: u32 = 3;
 
 /// Is a sort of particles, which all look alike and share one effect.
 #[derive(Clone, Component, Copy, Debug, Eq, PartialEq)]
@@ -56,16 +60,16 @@ impl Sort {
         }
     }
 
-    /// Returns its picture, which a ball has none of.
-    fn sprite(self) -> Option<Sprite> {
-        Some(match self {
+    /// Returns its picture, which for a ball only says how it vanishes.
+    fn sprite(self) -> Sprite {
+        match self {
             Sort::Spray => Sprite::Splash,
             Sort::Ring => Sprite::Ripple,
             Sort::Bubble => Sprite::Bubble,
             Sort::Drop => Sprite::Drop,
             Sort::Sparkle => Sprite::Sparkle,
-            Sort::Ball => return None,
-        })
+            Sort::Ball => Sprite::Noise,
+        }
     }
 
     /// Returns whether the light of the map falls on it, which the game leaves out for some.
@@ -90,11 +94,14 @@ impl Sort {
         let mut module = Module::default();
         module.add_property(GENERATION, 0_u32.into());
         module.add_texture_slot("haze", SlotDimension::D3);
-        if self.sprite().is_some() {
-            module.add_texture_slot("picture", SlotDimension::D2);
-        }
+        module.add_texture_slot("picture", SlotDimension::D2);
+        let alpha = match self {
+            Sort::Ball => AlphaMode::Mask(module.lit(0.5)),
+            _ => AlphaMode::Blend,
+        };
         EffectAsset::new(self.most(), SpawnerSettings::default(), module)
             .with_name(self.function())
+            .with_alpha_mode(alpha)
             .with_motion_integration(MotionIntegration::None)
             .init(FromPoint)
             .update(Fly)
@@ -109,6 +116,7 @@ pub(in crate::map) fn create(
     cast: Res<Cast>,
     mut seen: Local<u32>,
     mut effects: ResMut<Assets<EffectAsset>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<Sort>>,
 ) {
     if std::mem::replace(&mut *seen, cast.version()) == cast.version() {
@@ -121,17 +129,18 @@ pub(in crate::map) fn create(
         return;
     }
     for sort in Sort::ALL {
-        let picture = sort.sprite().map(|sprite| cast.sprite(sprite));
-        // Those without their picture would be white.
-        if picture == Some(None) {
-            continue;
-        }
-        let pictures = [Some(HAZE), picture.flatten()];
-        commands.spawn((
+        let picture = match cast.sprite(sort.sprite()) {
+            Some(picture) => picture,
+            // The white picture of Bevy lets balls stay solid until their end.
+            None if sort == Sort::Ball => Handle::default(),
+            // All others would be white squares.
+            None => continue,
+        };
+        let mut particles = commands.spawn((
             sort,
             ParticleEffect::new(effects.add(sort.effect())),
             EffectMaterial {
-                images: pictures.into_iter().flatten().collect(),
+                images: vec![HAZE, picture],
             },
             EffectProperties::default(),
             SpawnPoints::default(),
@@ -139,5 +148,10 @@ pub(in crate::map) fn create(
             NoFrustumCulling,
             RenderLayers::layer(MAP_LAYER),
         ));
+        if sort == Sort::Ball {
+            let ball = Sphere::new(0.5).mesh().ico(BALL_DETAIL);
+            let ball = ball.expect("so few triangles should fit into a mesh");
+            particles.insert(EffectMesh(meshes.add(ball)));
+        }
     }
 }

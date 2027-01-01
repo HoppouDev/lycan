@@ -10,6 +10,9 @@ use crate::texture::Content;
 /// Is the component that shows a picture on particles.
 const SHOWN: &str = "Sandbox.ParticleSpriteRenderer";
 
+/// Is the picture with which the engine lets things vanish pixel by pixel.
+const NOISE: &str = "textures/dev/blue_noise_256.vtex";
+
 /// Is the picture of a small effect.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Sprite {
@@ -23,21 +26,33 @@ pub enum Sprite {
     Bubble,
     /// Is a drop of water.
     Drop,
+    /// Has random numbers, which say which pixels of a ball of dust vanish first.
+    Noise,
 }
 
 impl Sprite {
     /// Are all pictures, in the order of their numbers.
-    pub const ALL: [Sprite; 5] = [
+    pub const ALL: [Sprite; 6] = [
         Sprite::Sparkle,
         Sprite::Ripple,
         Sprite::Splash,
         Sprite::Bubble,
         Sprite::Drop,
+        Sprite::Noise,
     ];
+
+    /// Returns what its texture has.
+    fn content(self) -> Content {
+        match self {
+            Sprite::Noise => Content::Numbers,
+            _ => Content::Colors,
+        }
+    }
 
     /// Returns the file that shows it, and the name of the object in there.
     fn source(self) -> (&'static str, &'static str) {
         match self {
+            Sprite::Noise => (NOISE, "texture"),
             Sprite::Sparkle => ("fx/shiny_sparks.prefab", "shiny_sparks"),
             Sprite::Ripple => ("fx/splash_mouse.prefab", "Ripple"),
             Sprite::Splash => ("fx/splash_mouse.prefab", "Splash"),
@@ -47,6 +62,9 @@ impl Sprite {
     }
 
     fn read(self, folders: &Folders) -> Result<String, Error> {
+        if self == Sprite::Noise {
+            return Ok(NOISE.to_owned());
+        }
         let (file, name) = self.source();
         let prefab = folders.open(file, "prefab")?.json()?;
         let prefab = Prefab::new(&prefab["RootObject"]);
@@ -64,7 +82,7 @@ pub(super) fn read_all(
     problems: &mut Vec<String>,
 ) -> Vec<Option<usize>> {
     let pictures = Sprite::ALL.map(|sprite| match sprite.read(folders) {
-        Ok(picture) => Some(names.texture(&picture, Content::Colors)),
+        Ok(picture) => Some(names.texture(&picture, sprite.content())),
         Err(e) => {
             let (file, name) = sprite.source();
             problems.push(format!("{file}, {name}: {e}"));
