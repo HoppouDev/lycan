@@ -157,5 +157,5 @@ fn in_air(color: vec4<f32>, pixel: vec4<f32>, haze: texture_3d<f32>, haze_sample
     let on_view = (pixel.xy - view.viewport.xy) / view.viewport.zw;
     let ahead = -depth_ndc_to_view_z(pixel.z) / INCH;
     let there = haze_until(haze, haze_sampler, on_view, ahead);
-    return vec4<f32>(behind_haze(min(color.rgb, vec3<f32>(BRIGHTEST)), there), color.a);
+    return vec4<f32>(behind_haze(color.rgb, there), color.a);
 }

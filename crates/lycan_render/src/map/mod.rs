@@ -30,7 +30,7 @@ use bevy::camera::CameraUpdateSystems;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
-use bevy_hanabi::HanabiPlugin;
+use bevy_hanabi::{EffectSystems, HanabiPlugin};
 use lycan_map::Change;
 
 use self::cascades::Shadows;
@@ -43,10 +43,10 @@ use self::materials::ground::Painted;
 use self::materials::surface::Surface;
 use self::materials::water::Water;
 use self::objects::Objects;
+use self::particles::rain;
 use self::shadows::Casters;
 use self::sprites::clouds::{self, Cover};
 use self::sprites::effects::Effects;
-use self::sprites::rain::{self, Fall};
 
 /// Keeps the map apart from everything that the other cameras draw.
 const MAP_LAYER: usize = 2;
@@ -95,7 +95,6 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Face>::default(),
             MaterialPlugin::<Surface>::default(),
             MaterialPlugin::<Cover>::default(),
-            MaterialPlugin::<Fall>::default(),
             HanabiPlugin,
         ))
         .init_resource::<Land>()
@@ -156,6 +155,7 @@ impl Plugin for MapPlugin {
                 (camera::aim, haze::follow, clouds::follow, rain::follow)
                     .chain()
                     .in_set(MapSystems::Aim),
+                rain::fill.after(EffectSystems::TickSpawners),
                 camera::rest.in_set(MapSystems::Rest),
                 characters::notice.after(TransformSystems::Propagate),
                 (light::shine, dew::follow)

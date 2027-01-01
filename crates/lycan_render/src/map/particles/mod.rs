@@ -3,6 +3,7 @@
 pub(in crate::map) mod follow;
 mod modifiers;
 mod points;
+pub(in crate::map) mod rain;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -10,7 +11,7 @@ use bevy_hanabi::AlphaMode;
 use bevy_hanabi::prelude::*;
 use lycan_map::Sprite;
 
-use self::modifiers::{Fly, Forget, FromPoint, Look};
+use self::modifiers::{begin, fly, look};
 use super::MAP_LAYER;
 use super::characters::Cast;
 use super::haze::HAZE;
@@ -103,10 +104,9 @@ impl Sort {
             .with_name(self.function())
             .with_alpha_mode(alpha)
             .with_motion_integration(MotionIntegration::None)
-            .init(FromPoint)
-            .update(Fly)
-            .update(Forget)
-            .render(Look(self))
+            .init(begin())
+            .update(fly())
+            .render(look(self))
     }
 }
 

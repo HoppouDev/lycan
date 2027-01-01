@@ -81,16 +81,15 @@ That haze has the color of the sky, or its own color with a glow around the sun,
 Whatever is drawn later, such as water, glass and sprites, has to read the picture itself with `haze.wesl`.
 The view from above has no haze, because nothing is farther away there.
 
-Sprites are what the game shows as particles, and a map has a single mesh of squares for each sort.
-Their shaders find out where each square is, so the mesh and its place never change.
 All clouds share one square on the whole view, whose shader goes through them from the front until nothing shines through.
 With a square for each cloud, most of the time went into clouds behind others.
-Only the material of the clouds changes, whenever one of them ends, and that of the rain while it gets heavier.
-Rain ends at the heights of `heights.rs`, which leaves don't raise.
-Sprites leave the alpha of the picture alone, which says where there is a map and what keeps its own color.
+Only the material of the clouds changes, whenever one of them ends.
+Clouds and particles leave the alpha of the picture alone, which says where there is a map and what keeps its own color.
 
-Small effects such as splashes are particles that `bevy_hanabi` moves on the graphics card.
-Everything about them goes through `Effect::births` in `map/particles/points.rs`, which says how each of their particles begins.
+Rain and small effects such as splashes are particles that `bevy_hanabi` moves on the graphics card.
+All drops of the rain are created once in `map/particles/rain.rs`, and each falls again and again to another place.
+They end at the heights of `heights.rs`, which leaves don't raise.
+Everything about small effects goes through `Effect::births` in `map/particles/points.rs`, which says how each of their particles begins.
 Each sort of particles is a single effect of hanabi, whose look is a function in `looks.wesl`.
 `follow.rs` hands over what is born in a frame, and moves the clock of hanabi on by what passed in the recording.
 Particles move in steps of fixed length, so a moment looks the same after playing up to it and after a jump.
@@ -120,8 +119,8 @@ Bevy draws water and glass after everything else on the map and gives them the p
 `map/blur/` replaces that picture, because Bevy's has no faces and no blurred copies for rough glass.
 Each copy is half as large as the last, with the filter of the game, and glass picks one by its roughness and by how far away things are behind it.
 What is in front of the nearest glass or water gets the blurred colors of the last frame instead, or it would smear into the glass around it.
-Only faces and lenses are drawn again for it, so glass hides rain and clouds behind it.
-Small effects show through it, because they only look into the prepass.
+Only faces and lenses are drawn again for it, so glass hides clouds behind it.
+Rain and small effects show through it, because they only look into the prepass.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 
 ## Characters
@@ -168,8 +167,8 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/blur/` | Makes the picture that glass and water show of what is behind them |
-| `map/sprites/` | Shows clouds and rain, and lists small effects such as splashes |
-| `map/particles/` | Lets hanabi move and show the particles of small effects |
+| `map/sprites/` | Shows clouds, and lists small effects such as splashes |
+| `map/particles/` | Lets hanabi move and show rain and the particles of small effects |
 | `map/prints.rs` | Tells the ground where feet left prints |
 | `map/heights.rs` | Finds how high the map is for the rain |
 | `map/materials/` | Has the materials of the map and their shaders |

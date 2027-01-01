@@ -517,10 +517,12 @@ pub(super) fn notice(
 
 #[cfg(test)]
 mod tests {
+    use bevy_hanabi::EffectAsset;
+
     use super::*;
     use crate::map::materials::{face::Face, glass::Glass, ground::Painted};
     use crate::map::materials::{surface::Surface, water::Water};
-    use crate::map::sprites::{clouds::Cover, rain::Fall};
+    use crate::map::sprites::clouds::Cover;
     use crate::map::things::Thing;
 
     /// Returns a program without a window that only dresses characters.
@@ -536,7 +538,7 @@ mod tests {
             .init_resource::<Assets<Face>>()
             .init_resource::<Assets<Painted>>()
             .init_resource::<Assets<Cover>>()
-            .init_resource::<Assets<Fall>>()
+            .init_resource::<Assets<EffectAsset>>()
             .add_systems(Update, dress);
         app
     }

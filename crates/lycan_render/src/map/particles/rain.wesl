@@ -1,47 +1,42 @@
-//! Shows rain, for which each drop falls again and again to another place.
+//! Works out rain, for which each drop falls again and again to another place.
 //!
 //! The values are those of `ParticleRain`, `ParticleSplashing`, `ParticleRipples` and `trickle.prefab`.
 
-import bevy_pbr::render::mesh_view_bindings::{globals, view};
-import bevy_pbr::render::view_transformations::{depth_ndc_to_view_z, position_world_to_clip};
+import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_render::maths::PI_2;
-import lycan_render::map::haze::haze::{behind_haze, haze_until};
 import lycan_render::map::materials::units::INCH;
-import lycan_render::map::sprites::light::light_at;
+import lycan_render::map::particles::looks::{PICTURES, SHEET, grown, lit};
 
+/// Is the map on which it rains, in inches with z up.
 struct Look {
+    /// Is the square that has heights.
     middle: vec2<f32>,
     side: f32,
+    /// Is the side of the square where it rains when the camera is outside of the map.
     wide: f32,
+    /// Is where one can walk.
     low: vec3<f32>,
-    amount: f32,
     high: vec3<f32>,
-    has_splash: u32,
-    has_ripple: u32,
-    drips: array<vec4<f32>, 32>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var drop_picture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(2) var picture_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(3) var splash_picture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(4) var ripple_picture: texture_2d<f32>;
-/// Has the height of the map, and 1 where that is water.
-@group(constants::MATERIAL_BIND_GROUP) @binding(5) var heights: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(6) var haze: texture_3d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(7) var haze_sampler: sampler;
+/// Is the weather of this frame, with the camera in inches with z up.
+struct Weather {
+    eye: vec3<f32>,
+    time: f32,
+    /// Is how many drops fall in a second around a camera on the map.
+    amount: f32,
+}
 
 /// Are the same as in `rain.rs`.
 const DROPS: u32 = 24000u;
 const DROPS_OF_DRIP: u32 = 40u;
-const PARTS: u32 = 3u;
 const LOOP: f32 = 2.0;
 const NEAR: f32 = 5317.0;
 const HEAVIEST: f32 = 600.0;
 
 const DROP: u32 = 0u;
 const SPLASH: u32 = 1u;
-const RIPPLE: u32 = 2u;
+const RING: u32 = 2u;
 
 /// Is after how many seconds each drop ends, which leaves the rest for its splash and its ring.
 const HIT: f32 = 1.2;
@@ -57,19 +52,8 @@ const ABOVE: f32 = 9.0;
 const SPLASH_FORCE: f32 = 200.0;
 /// Is when a splash is brightest, as a part of its time.
 const PEAK: f32 = 0.41;
-/// Are how many pictures a splash has, and how many cells are on each side of its texture.
-const PICTURES: f32 = 36.0;
-const SHEET: f32 = 8.0;
 const RIPPLE_TIME: f32 = 0.75;
 const RIPPLE_SIZE: f32 = 103.0;
-
-struct Corner {
-    @builtin(position) position: vec4<f32>,
-    @location(0) place: vec3<f32>,
-    @location(1) uv: vec2<f32>,
-    @location(2) @interpolate(flat) alpha: f32,
-    @location(3) @interpolate(flat) part: u32,
-}
 
 /// Is a flat picture in inches with z up.
 struct Sprite {
@@ -86,11 +70,21 @@ struct Drop {
     end: vec3<f32>,
     /// Is for how many seconds it has been falling.
     time: f32,
-    /// Is when it ends.
+    /// Is when it ends, or below 0 if there is none.
     hit: f32,
     is_on_water: bool,
     is_drip: bool,
     seed: u32,
+}
+
+/// Is a square that shows a part of a drop.
+struct Drawn {
+    place: vec3<f32>,
+    /// Are the directions to its right and to its top, which are as long as its sides.
+    right: vec3<f32>,
+    up: vec3<f32>,
+    uv: vec2<f32>,
+    alpha: f32,
 }
 
 /// Returns a number that looks random, but is always the same for the same input.
@@ -106,7 +100,7 @@ fn between(low: f32, high: f32, seed: u32, number: u32) -> f32 {
 }
 
 /// Returns how high the map is somewhere, and whether that is water.
-fn ground(place: vec2<f32>) -> vec2<f32> {
+fn ground(place: vec2<f32>, look: Look, heights: texture_2d<f32>) -> vec2<f32> {
     let on_grid = (place - look.middle) / look.side + 0.5;
     if any(on_grid < vec2<f32>(0.0)) || any(on_grid >= vec2<f32>(1.0)) {
         return vec2<f32>(-1e9, 0.0);
@@ -125,44 +119,46 @@ fn on_map(direction: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(direction.x, -direction.z, direction.y);
 }
 
+/// Returns a direction or place of the map in the view.
+fn on_view(on_map: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(on_map.x, on_map.z, -on_map.y) * INCH;
+}
+
 /// Returns whether the camera is where one can walk, around which it rains then.
-fn is_inside(eye: vec3<f32>) -> bool {
+fn is_inside(eye: vec3<f32>, look: Look) -> bool {
     return all(eye >= look.low) && all(eye <= look.high);
 }
 
-/// Returns where a drop is now, and whether there is one.
-fn find(slot: u32, eye: vec3<f32>, found: ptr<function, Drop>) -> bool {
-    let turns = globals.time / LOOP + fract(f32(slot) * 0.618034);
+/// Returns where a drop is now. Only the last ones drip, from their own place.
+fn find(slot: u32, drip: vec3<f32>, weather: Weather, look: Look, heights: texture_2d<f32>) -> Drop {
+    let eye = weather.eye;
+    let turns = weather.time / LOOP + fract(f32(slot) * 0.618034);
     let seed = mixed(slot * 4096u + u32(turns)) & 0xfffffff0u;
     let time = fract(turns) * LOOP;
     if slot >= DROPS {
-        let place = look.drips[(slot - DROPS) / DROPS_OF_DRIP].xyz + vec3<f32>(0.0, 0.0, ABOVE);
-        let below = ground(place.xy);
+        let place = drip + vec3<f32>(0.0, 0.0, ABOVE);
+        let below = ground(place.xy, look, heights);
         let height = min(below.x, place.z);
         let hit = min(sqrt(2.0 * (place.z - height) / FORCE), HIT);
-        *found = Drop(vec3<f32>(place.xy, height), time, hit, below.y > 0.5, true, seed);
-        let count = f32(DROPS_OF_DRIP) * look.amount / HEAVIEST;
-        return f32((slot - DROPS) % DROPS_OF_DRIP) < count;
+        let count = f32(DROPS_OF_DRIP) * weather.amount / HEAVIEST;
+        let is_there = f32((slot - DROPS) % DROPS_OF_DRIP) < count;
+        return Drop(vec3<f32>(place.xy, height), time, select(-1.0, hit, is_there), below.y > 0.5, true, seed);
     }
-    let is_near = is_inside(eye);
+    let is_near = is_inside(eye, look);
     let side = select(look.wide, NEAR, is_near);
     var place = vec2<f32>(between(0.0, side, seed, 0u), between(0.0, side, seed, 1u));
     // Drops stay in their place while the camera moves, and come back on its other side.
     let around = select(look.middle, eye.xy, is_near);
     place -= side * round((place - around) / side);
-    let end = ground(place);
-    *found = Drop(vec3<f32>(place, end.x), time, HIT, end.y > 0.5, false, seed);
-    let count = look.amount * LOOP * side * side / (NEAR * NEAR);
-    return f32(slot) < count && end.x > -1e8;
-}
-
-/// Returns how far a splash or a ring has grown after a share of its time, which is fast at first.
-fn grown(share: f32) -> f32 {
-    return share * (1.8867 + share * (0.3411 * share - 1.2277));
+    let end = ground(place, look, heights);
+    let count = weather.amount * LOOP * side * side / (NEAR * NEAR);
+    let is_there = f32(slot) < count && end.x > -1e8;
+    return Drop(vec3<f32>(place, end.x), time, select(-1.0, HIT, is_there), end.y > 0.5, false, seed);
 }
 
 /// Returns the drop itself.
-fn falling(drop: Drop, eye: vec3<f32>) -> Sprite {
+fn falling(drop: Drop, look: Look) -> Sprite {
+    let eye = camera();
     let seed = drop.seed;
     let left = drop.hit - drop.time;
     let right = normalize(vec3<f32>(on_map(view.world_from_view[0].xyz).xy, 0.0));
@@ -177,7 +173,7 @@ fn falling(drop: Drop, eye: vec3<f32>) -> Sprite {
     let above = left * between(4000.0, 5000.0, seed, 4u) + height * 0.5;
     let middle = drop.end + vec3<f32>(0.0, 0.0, above);
     var alpha = select(0.0, smoothstep(0.0, 0.1, drop.time), left > 0.0);
-    if is_inside(eye) {
+    if is_inside(eye, look) {
         alpha *= saturate((eye.z + TOP - middle.z) / APPEARING);
     }
     return Sprite(middle, right * size, vec3<f32>(0.0, 0.0, height), alpha);
@@ -202,7 +198,7 @@ fn splashing(drop: Drop, share: ptr<function, f32>) -> Sprite {
         middle,
         (right * cos(roll) + up * sin(roll)) * size,
         (up * cos(roll) - right * sin(roll)) * height,
-        select(0.0, alpha, time > 0.0 && *share < 1.0 && look.has_splash == 1u),
+        select(0.0, alpha, time > 0.0 && *share < 1.0),
     );
 }
 
@@ -210,77 +206,69 @@ fn splashing(drop: Drop, share: ptr<function, f32>) -> Sprite {
 fn rippling(drop: Drop) -> Sprite {
     let share = (drop.time - drop.hit) / RIPPLE_TIME;
     let size = grown(saturate(share)) * RIPPLE_SIZE;
-    let is_there = drop.is_on_water && look.has_ripple == 1u;
     let alpha = saturate(share / 0.1) * (1.0 - smoothstep(0.1, 1.0, share)) * 0.45;
     return Sprite(
         drop.end + vec3<f32>(0.0, 0.0, 1.0),
         vec3<f32>(size, 0.0, 0.0),
         vec3<f32>(0.0, size, 0.0),
-        select(0.0, alpha, is_there),
+        select(0.0, alpha, drop.is_on_water),
     );
 }
 
-@vertex
-fn vertex(@location(0) corner: vec3<f32>) -> Corner {
-    var out: Corner;
-    let number = u32(corner.z);
-    let slot = number / PARTS;
-    out.part = number % PARTS;
-    let eye = camera();
-    var drop: Drop;
+/// Returns the square for a part of a drop, whose corners are at 0.5 from its middle.
+fn drawn(drop: Drop, part: u32, uv: vec2<f32>, look: Look) -> Drawn {
+    let nothing = Drawn(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0), uv, 0.0);
     // Without perspective, one looks at a plan of the map.
-    if view.clip_from_view[3].w == 1.0 || !find(slot, eye, &drop) {
-        return out;
+    if view.clip_from_view[3].w == 1.0 || drop.hit < 0.0 {
+        return nothing;
     }
     var sprite: Sprite;
-    out.uv = vec2<f32>(corner.x + 0.5, 0.5 - corner.y);
-    switch out.part {
+    var own = uv;
+    switch part {
         case SPLASH: {
             var share: f32;
             sprite = splashing(drop, &share);
             // Its pictures go down one column after another.
             let picture = round(saturate(share) * (PICTURES - 1.0));
-            out.uv = (out.uv + vec2<f32>(floor(picture / SHEET), picture % SHEET)) / SHEET;
+            own = (uv + vec2<f32>(floor(picture / SHEET), picture % SHEET)) / SHEET;
         }
-        case RIPPLE: {
+        case RING: {
             sprite = rippling(drop);
         }
         default: {
-            sprite = falling(drop, eye);
+            sprite = falling(drop, look);
         }
     }
     if sprite.alpha <= 0.0 {
-        return out;
+        return nothing;
     }
-    let place = sprite.middle + sprite.right * corner.x + sprite.up * corner.y;
-    out.place = vec3<f32>(place.x, place.z, -place.y) * INCH;
-    out.position = position_world_to_clip(out.place);
-    out.alpha = sprite.alpha;
-    return out;
+    return Drawn(on_view(sprite.middle), on_view(sprite.right), on_view(sprite.up), own, sprite.alpha);
 }
 
-@fragment
-fn fragment(in: Corner) -> @location(0) vec4<f32> {
-    let right = dpdx(in.uv);
-    let down = dpdy(in.uv);
-    var color: vec4<f32>;
-    switch in.part {
+/// Returns the color of a part of a drop.
+fn rain_color(
+    part: u32,
+    uv: vec2<f32>,
+    alpha: f32,
+    pixel: vec4<f32>,
+    drop: texture_2d<f32>,
+    splash: texture_2d<f32>,
+    ring: texture_2d<f32>,
+    own_sampler: sampler,
+) -> vec4<f32> {
+    let right = dpdx(uv);
+    let down = dpdy(uv);
+    let share = vec4<f32>(1.0, 1.0, 1.0, alpha);
+    // The game lights splashes and rings, but no drops.
+    switch part {
         case SPLASH: {
-            color = textureSampleGrad(splash_picture, picture_sampler, in.uv, right, down);
+            return lit(textureSampleGrad(splash, own_sampler, uv, right, down) * share, pixel);
         }
-        case RIPPLE: {
-            color = textureSampleGrad(ripple_picture, picture_sampler, in.uv, right, down);
+        case RING: {
+            return lit(textureSampleGrad(ring, own_sampler, uv, right, down) * share, pixel);
         }
         default: {
-            color = textureSampleGrad(drop_picture, picture_sampler, in.uv, right, down) * DROP_COLOR;
+            return textureSampleGrad(drop, own_sampler, uv, right, down) * DROP_COLOR * share;
         }
     }
-    // The game lights splashes and rings, but no drops.
-    if in.part != DROP {
-        color = vec4<f32>(color.rgb * light_at(in.place), color.a);
-    }
-    let on_view = (in.position.xy - view.viewport.xy) / view.viewport.zw;
-    let ahead = -depth_ndc_to_view_z(in.position.z) / INCH;
-    let there = haze_until(haze, haze_sampler, on_view, ahead);
-    return vec4<f32>(behind_haze(color.rgb, there), color.a * in.alpha);
 }

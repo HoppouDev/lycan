@@ -2,7 +2,6 @@
 
 pub(crate) mod clouds;
 pub(crate) mod effects;
-pub(crate) mod rain;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::Aabb;
@@ -35,7 +34,7 @@ const COVERING: BlendState = BlendState {
 };
 
 /// Returns this many squares, whose corners know the number of theirs instead of their height.
-fn squares(count: u32) -> Mesh {
+pub(super) fn squares(count: u32) -> Mesh {
     let corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
     let places = (0..count).flat_map(|i| corners.map(|[x, y]| [x, y, i as f32]));
     let indices = (0..count).flat_map(|i| [0, 1, 2, 0, 2, 3].map(|corner| i * 4 + corner));

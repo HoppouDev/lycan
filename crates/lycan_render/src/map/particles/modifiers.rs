@@ -26,8 +26,7 @@ const ATTRIBUTES: &[Attribute] = &[
 const FLIGHT: &str =
     "import lycan_render::map::particles::flight::{Flight, Forces, STEP, flown, steps_until};\n";
 
-const LOOKS: &str =
-    "import lycan_render::map::particles::looks::{Seen, SORT, in_air, is_solid, lit, solid};\n";
+const LOOKS: &str = "import lycan_render::map::particles::looks::{BRIGHTEST, Seen, SORT, in_air, is_solid, lit, solid};\n";
 
 /// Lets balls vanish pixel by pixel, both in the prepass and in the picture.
 const KEPT: &str = "
@@ -41,6 +40,11 @@ const BALL: &str = "
         discard;
     }
     color = vec4<f32>(solid(color.rgb, in.position, normal), 1.0);
+";
+/// Puts a particle into the air, and limits its light because the game has bloom for the rest.
+const AIR: &str = "
+    color = vec4<f32>(min(color.rgb, vec3<f32>(BRIGHTEST)), color.a);
+    color = in_air(color, in.position, material_texture_0, material_sampler_0);
 ";
 /// Shows a square with a picture.
 const PICTURE: &str = "    color *= textureSample(material_texture_1, material_sampler_1, uv);\n";
@@ -59,45 +63,8 @@ const VERTEX: &str = "
     out.uv = drawn.uv;
 ";
 
-/// Lets a new particle begin at its [`SpawnPoint`].
-#[derive(Clone, Copy, Debug, Reflect)]
-pub(super) struct FromPoint;
-
-/// Moves a particle by all steps that are due.
-///
-/// Counting steps makes a moment look the same after playing up to it and after a jump.
-#[derive(Clone, Copy, Debug, Reflect)]
-pub(super) struct Fly;
-
-/// Ends a particle from before a jump.
-#[derive(Clone, Copy, Debug, Reflect)]
-pub(super) struct Forget;
-
-/// Shows a particle like its sort.
-#[derive(Clone, Copy, Debug, Reflect)]
-pub(super) struct Look(#[reflect(ignore, default = "no_sort")] pub(super) Sort);
-
-/// Returns what reflection puts in the place of a sort that it does not know.
-fn no_sort() -> Sort {
-    Sort::Drop
-}
-
-impl Modifier for FromPoint {
-    fn context(&self) -> ModifierContext {
-        ModifierContext::Init
-    }
-
-    fn attributes(&self) -> Cow<'_, [Attribute]> {
-        Cow::Borrowed(ATTRIBUTES)
-    }
-
-    fn boxed_clone(&self) -> BoxedModifier {
-        Box::new(*self)
-    }
-
-    fn apply(&self, _: &mut Module, context: &mut ShaderWriter) -> Result<(), ExprError> {
-        context.imports += FLIGHT;
-        context.main_code += "
+/// Lets a new particle begin at its [`SpawnPoint`](bevy_hanabi::SpawnPoint).
+const BEGIN: &str = "
     let point = spawn_points[(*spawner).first_point + location.update_index];
     let steps = steps_until(point.age, point.pace);
     let forces = Forces(point.drift, point.gravity, point.damping, point.ramp, point.life * point.pace / STEP);
@@ -113,26 +80,10 @@ impl Modifier for FromPoint {
     particle.u32_0 = properties[properties_array_index].generation;
     particle.u32_1 = steps;
 ";
-        Ok(())
-    }
-}
-
-impl Modifier for Fly {
-    fn context(&self) -> ModifierContext {
-        ModifierContext::Update
-    }
-
-    fn attributes(&self) -> Cow<'_, [Attribute]> {
-        Cow::Borrowed(ATTRIBUTES)
-    }
-
-    fn boxed_clone(&self) -> BoxedModifier {
-        Box::new(*self)
-    }
-
-    fn apply(&self, _: &mut Module, context: &mut ShaderWriter) -> Result<(), ExprError> {
-        context.imports += FLIGHT;
-        context.main_code += "
+/// Moves a particle by all steps that are due, and ends it if it is from before a jump.
+///
+/// Counting steps makes a moment look the same after playing up to it and after a jump.
+const FLY: &str = "
     let pace = particle.f32x4_2.y;
     let due = steps_until(particle.age, pace);
     let forces = Forces(
@@ -142,26 +93,99 @@ impl Modifier for Fly {
     particle.position = flight.place;
     particle.velocity = flight.velocity;
     particle.u32_1 = max(due, particle.u32_1);
+    is_alive = is_alive && particle.u32_0 == properties[properties_array_index].generation;
 ";
-        Ok(())
+
+/// Is code that begins or moves particles.
+#[derive(Clone, Debug, Reflect)]
+pub(super) struct Move {
+    #[reflect(ignore, default = "ModifierContext::empty")]
+    pub(super) context: ModifierContext,
+    #[reflect(ignore)]
+    pub(super) attributes: &'static [Attribute],
+    /// Are the lines at the top of the shader.
+    pub(super) imports: String,
+    /// Is code outside of any function.
+    pub(super) outside: String,
+    pub(super) code: String,
+}
+
+/// Is code that shows particles.
+#[derive(Clone, Debug, Default, Reflect)]
+pub(super) struct Look {
+    #[reflect(ignore)]
+    pub(super) attributes: &'static [Attribute],
+    /// Are the lines at the top of the shader.
+    pub(super) imports: String,
+    /// Is code outside of any function.
+    pub(super) outside: String,
+    pub(super) vertex: String,
+    pub(super) fragment: String,
+    /// Is whether the light depends on where the mesh is turned.
+    pub(super) is_round: bool,
+}
+
+/// Returns what lets particles begin where the processor says.
+pub(super) fn begin() -> Move {
+    Move {
+        context: ModifierContext::Init,
+        attributes: ATTRIBUTES,
+        imports: FLIGHT.to_owned(),
+        outside: String::new(),
+        code: BEGIN.to_owned(),
     }
 }
 
-impl Modifier for Forget {
+/// Returns what moves particles up to the shown moment.
+pub(super) fn fly() -> Move {
+    Move {
+        context: ModifierContext::Update,
+        code: FLY.to_owned(),
+        ..begin()
+    }
+}
+
+/// Returns what shows particles like their sort.
+pub(super) fn look(sort: Sort) -> Look {
+    let function = sort.function();
+    let is_round = sort == Sort::Ball;
+    let fragment = match is_round {
+        true => BALL.to_owned(),
+        false => {
+            let light = match sort.is_lit() {
+                true => "    color = lit(color, in.position);\n",
+                false => "",
+            };
+            [PICTURE, light, AIR].concat()
+        }
+    };
+    Look {
+        attributes: ATTRIBUTES,
+        imports: FLIGHT.to_owned() + &LOOKS.replace("SORT", function),
+        outside: if is_round { KEPT } else { "" }.to_owned(),
+        vertex: VERTEX.replace("SORT", function),
+        fragment,
+        is_round,
+    }
+}
+
+impl Modifier for Move {
     fn context(&self) -> ModifierContext {
-        ModifierContext::Update
+        self.context
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        Cow::Borrowed(ATTRIBUTES)
+        Cow::Borrowed(self.attributes)
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
-        Box::new(*self)
+        Box::new(self.clone())
     }
 
     fn apply(&self, _: &mut Module, context: &mut ShaderWriter) -> Result<(), ExprError> {
-        context.main_code += "    is_alive = is_alive && particle.u32_0 == properties[properties_array_index].generation;\n";
+        context.imports += &self.imports;
+        context.extra_code += &self.outside;
+        context.main_code += &self.code;
         Ok(())
     }
 }
@@ -184,11 +208,11 @@ impl Modifier for Look {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        Cow::Borrowed(ATTRIBUTES)
+        Cow::Borrowed(self.attributes)
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
-        Box::new(*self)
+        Box::new(self.clone())
     }
 
     fn apply(&self, _: &mut Module, context: &mut ShaderWriter) -> Result<(), ExprError> {
@@ -202,28 +226,19 @@ impl Modifier for Look {
 
 impl RenderModifier for Look {
     fn apply_render(&self, _: &mut Module, context: &mut RenderContext) -> Result<(), ExprError> {
-        let function = self.0.function();
         context.set_needs_uv();
-        context.imports += FLIGHT;
-        context.imports += &LOOKS.replace("SORT", function);
-        context.vertex_code += &VERTEX.replace("SORT", function);
-        if self.0 == Sort::Ball {
+        if self.is_round {
             context.set_needs_normal();
-            context.render_extra += KEPT;
-            context.fragment_code += BALL;
-            return Ok(());
         }
-        context.fragment_code += PICTURE;
-        if self.0.is_lit() {
-            context.fragment_code += "    color = lit(color, in.position);\n";
-        }
-        context.fragment_code +=
-            "    color = in_air(color, in.position, material_texture_0, material_sampler_0);\n";
+        context.imports += &self.imports;
+        context.render_extra += &self.outside;
+        context.vertex_code += &self.vertex;
+        context.fragment_code += &self.fragment;
         Ok(())
     }
 
     fn boxed_render_clone(&self) -> Box<dyn RenderModifier> {
-        Box::new(*self)
+        Box::new(self.clone())
     }
 
     fn as_modifier(&self) -> &dyn Modifier {

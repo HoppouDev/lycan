@@ -9,6 +9,7 @@ use bevy::light::NotShadowCaster;
 use bevy::math::Vec3A;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
+use bevy_hanabi::EffectAsset;
 use lycan_map::{Dewdrop, Kind, Light, Material, Soil, Weather};
 use lycan_recording::METERS;
 
@@ -21,11 +22,11 @@ use super::materials::ground::Painted;
 use super::materials::surface::Surface;
 use super::materials::water::Water;
 use super::objects::{Objects, Part};
+use super::particles::rain;
 use super::probes;
 use super::ready::{Ground, Ready, Shape, Standing};
 use super::repaint::Repaint;
 use super::sprites::clouds::{self, Cover};
-use super::sprites::rain::{self, Fall};
 use super::{MAP_LAYER, Scenery};
 
 /// Is how many frames after a map or clothes came the picture may still miss something.
@@ -195,7 +196,7 @@ pub(super) struct Stock<'w> {
     faces: ResMut<'w, Assets<Face>>,
     grounds: ResMut<'w, Assets<Painted>>,
     covers: ResMut<'w, Assets<Cover>>,
-    falls: ResMut<'w, Assets<Fall>>,
+    effects: ResMut<'w, Assets<EffectAsset>>,
 }
 
 /// Is what a shape is covered with.
@@ -326,7 +327,6 @@ impl Stock<'_> {
         self.faces.iter_mut().for_each(|_| ());
         self.grounds.iter_mut().for_each(|_| ());
         self.covers.iter_mut().for_each(|_| ());
-        self.falls.iter_mut().for_each(|_| ());
     }
 
     /// Adds the material with the textures that belong to it.
@@ -511,7 +511,7 @@ fn spawn_weather(
         images,
         meshes,
         covers,
-        falls,
+        effects,
         ..
     } = stock;
     if let Some(clouds) = &weather.clouds {
@@ -519,7 +519,7 @@ fn spawn_weather(
     }
     if let Some(rain) = &weather.rain {
         commands.spawn(rain::rain(
-            rain, heights, pictures, images, meshes, falls, root,
+            rain, heights, pictures, images, meshes, effects, root,
         ));
     }
 }

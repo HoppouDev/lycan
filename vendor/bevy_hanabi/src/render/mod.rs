@@ -25,6 +25,7 @@ use bevy::{
     prelude::*,
     render::{
         mesh::{allocator::MeshAllocator, RenderMesh, RenderMeshBufferInfo},
+        diagnostic::RecordDiagnostics,
         render_asset::RenderAssets,
         render_phase::{
             Draw, DrawError, DrawFunctions, PhaseItemExtraIndex, SortedPhaseItem,
@@ -7385,6 +7386,40 @@ fn simulate(
     batcher: Res<Batcher>,
     init_fill_dispatch_queue: Res<InitFillDispatchQueue>,
 ) {
+    let recorder = render_context.diagnostic_recorder();
+    let recorder = recorder.as_deref();
+    let span = recorder.time_span(render_context.command_encoder(), "particles");
+    simulate_all(
+        &mut render_context,
+        pipeline_cache,
+        effects_meta,
+        effect_bind_groups,
+        property_bind_groups,
+        sort_bind_groups,
+        utils_pipeline,
+        effect_cache,
+        event_cache,
+        gpu_buffer_operations,
+        batcher,
+        init_fill_dispatch_queue,
+    );
+    span.end(render_context.command_encoder());
+}
+
+fn simulate_all(
+    render_context: &mut RenderContext,
+    pipeline_cache: Res<PipelineCache>,
+    effects_meta: Res<EffectsMeta>,
+    effect_bind_groups: Res<EffectBindGroups>,
+    property_bind_groups: Res<PropertyBindGroups>,
+    sort_bind_groups: Res<SortBindGroups>,
+    utils_pipeline: Res<UtilsPipeline>,
+    effect_cache: Res<EffectCache>,
+    event_cache: Res<EventCache>,
+    gpu_buffer_operations: Res<GpuBufferOperations>,
+    batcher: Res<Batcher>,
+    init_fill_dispatch_queue: Res<InitFillDispatchQueue>,
+) {
     trace!("simulate()");
 
     // Make sure to schedule any buffer copy before accessing their content
@@ -7411,7 +7446,7 @@ fn simulate(
     if let Some(queue_index) = init_fill_dispatch_queue.submitted_queue_index.as_ref() {
         gpu_buffer_operations.dispatch(
             *queue_index,
-            &mut render_context,
+            &mut *render_context,
             &utils_pipeline,
             Some("hanabi:init_indirect_fill_dispatch"),
         );
@@ -7459,7 +7494,7 @@ fn simulate(
         trace!("init: loop over effect batches...");
 
         let mut compute_pass =
-            HanabiComputePass::new("hanabi:init", &pipeline_cache, &mut render_context);
+            HanabiComputePass::new("hanabi:init", &pipeline_cache, &mut *render_context);
 
         // Bind group simparams@0 is common to everything, only set once per
         // init pass
@@ -7620,7 +7655,7 @@ fn simulate(
         let mut compute_pass = HanabiComputePass::new(
             "hanabi:indirect_dispatch",
             &pipeline_cache,
-            &mut render_context,
+            &mut *render_context,
         );
 
         // Dispatch indirect dispatch compute job
@@ -7679,7 +7714,7 @@ fn simulate(
         let mut compute_pass = HanabiComputePass::new(
             "hanabi:update_prefix_sum",
             &pipeline_cache,
-            &mut render_context,
+            &mut *render_context,
         );
 
         trace!("record commands for update prefix sum pipeline...");
@@ -7715,7 +7750,7 @@ fn simulate(
     let mut needs_sort = false;
     {
         let mut compute_pass =
-            HanabiComputePass::new("hanabi:update", &pipeline_cache, &mut render_context);
+            HanabiComputePass::new("hanabi:update", &pipeline_cache, &mut *render_context);
 
         // Bind group simparams@0 is common to everything, only set once per
         // update pass
@@ -7823,7 +7858,7 @@ fn simulate(
         };
         gpu_buffer_operations.dispatch(
             queue_index,
-            &mut render_context,
+            &mut *render_context,
             &utils_pipeline,
             Some("hanabi:sort_fill_prefix_sum"),
         );
@@ -7835,7 +7870,7 @@ fn simulate(
             let mut compute_pass = HanabiComputePass::new(
                 "hanabi:sort_prefix_sum",
                 &pipeline_cache,
-                &mut render_context,
+                &mut *render_context,
             );
 
             trace!("record commands for sort prefix sum pass...");
@@ -7880,7 +7915,7 @@ fn simulate(
         };
         gpu_buffer_operations.dispatch(
             queue_index,
-            &mut render_context,
+            &mut *render_context,
             &utils_pipeline,
             Some("hanabi:sort_fill_dispatch"),
         );
@@ -7897,7 +7932,7 @@ fn simulate(
         };
         gpu_buffer_operations.dispatch(
             queue_index,
-            &mut render_context,
+            &mut *render_context,
             &utils_pipeline,
             Some("hanabi:sort_sort_dispatch"),
         );
@@ -7948,7 +7983,7 @@ fn simulate(
                         let mut compute_pass = HanabiComputePass::new(
                             "hanabi:sort_fill",
                             &pipeline_cache,
-                            &mut render_context,
+                            &mut *render_context,
                         );
                         compute_pass.push_debug_group("hanabi:sort_fill");
 
@@ -8006,7 +8041,7 @@ fn simulate(
                         let mut compute_pass = HanabiComputePass::new(
                             "hanabi:sort",
                             &pipeline_cache,
-                            &mut render_context,
+                            &mut *render_context,
                         );
                         compute_pass.push_debug_group("hanabi:sort");
 
@@ -8064,7 +8099,7 @@ fn simulate(
                             let mut compute_pass = HanabiComputePass::new(
                                 "hanabi:sort_merge",
                                 &pipeline_cache,
-                                &mut render_context,
+                                &mut *render_context,
                             );
                             compute_pass.push_debug_group("hanabi:sort_merge");
                             if compute_pass
@@ -8101,7 +8136,7 @@ fn simulate(
                         let mut compute_pass = HanabiComputePass::new(
                             "hanabi:sort_copy",
                             &pipeline_cache,
-                            &mut render_context,
+                            &mut *render_context,
                         );
                         compute_pass.push_debug_group("hanabi:copy_sorted_indices");
 

@@ -286,6 +286,33 @@ fn every_drop_leaves_a_ring_on_water() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn rain_comes_back_after_a_dry_time() {
+    let rainy = Air {
+        rain: 500.0,
+        sky_color: Vec3::X,
+        ..default()
+    };
+    let mut stage = below(BLACK, &[("clear", Air::default()), ("rain", rainy)]);
+    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::X, Vec3::Y);
+    put_camera(stage.world(), eye);
+    let weathers = [
+        (WeatherChoice::Rain, 0.01..0.1),
+        (WeatherChoice::Clear, 0.0..0.001),
+        (WeatherChoice::Rain, 0.01..0.1),
+    ];
+    for (weather, expected) in weathers {
+        stage.world().resource_mut::<Settings>().weather = weather;
+        draw(&mut stage, 60);
+        let rings = share_of_water(&mut stage, |color| color.red > 0.2 && color.blue < 0.1);
+        assert!(
+            expected.contains(&rings),
+            "rings cover {rings} in {weather:?}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn splashes_only_show_their_own_pictures() {
     let mut stage = in_rain(Vec3::splat(20.0));
     let splashes = share_of_water(&mut stage, |color| color.blue > color.red + 0.3);
