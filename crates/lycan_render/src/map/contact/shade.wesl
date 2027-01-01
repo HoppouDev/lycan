@@ -72,6 +72,19 @@ fn block_of(number: u32) -> u32 {
     return low;
 }
 
+/// Returns whether a ray is the one that draws a pixel, because several can meet it close to the sun.
+///
+/// This only depends on the pixel, so there is always exactly one.
+/// `place` is where its middle is on the other axis, and `left` how far the sun is on that of the block.
+fn draws(ray: i32, place: f32, left: f32, widest: f32, middle: f32, is_wide: bool) -> bool {
+    let aside = place - middle;
+    // Strips of both axes meet where these are the same.
+    if left <= 0.0 || select(abs(aside) >= left, abs(aside) > left, is_wide) {
+        return false;
+    }
+    return i32(floor(place + aside / left * (widest - left))) == ray;
+}
+
 @compute @workgroup_size(64, 1, 1)
 fn shade(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) index: u32) {
     let number = group.x + group.y * ROW;
@@ -85,7 +98,8 @@ fn shade(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     // All rays of a block begin one pixel apart where they are farthest from each other.
     let last = f32(block.start + select(0, i32(LONG) - 1, away > 0.0)) + 0.5;
     let widest = away * (last - middle.x);
-    let aside = f32(block.first + i32(number - block.before)) + 0.5;
+    let ray = block.first + i32(number - block.before);
+    let aside = f32(ray) + 0.5;
     let slope = (aside - middle.y) / widest;
     // Shadows fall away from the sun, so each pixel looks toward it.
     let way = -away * sun.side;
@@ -94,6 +108,7 @@ fn shade(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
     var own = vec2<i32>(0);
     var start = 0.0;
     var distance = 0.0;
+    var is_drawn = false;
     for (var i = 0u; i < 2u; i++) {
         let step = index + i * LONG;
         let pixel = begin + i32(way) * i32(step);
@@ -108,14 +123,19 @@ fn shade(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_inde
         let shading = depth - select(apart, 0.0, apart > depth * EDGE);
         along[step] = select(NOTHING, shading / left, left > 0.0);
         if i == 0u {
-            own = select(here.yx, here, is_wide);
-            start = depth;
+            // A ray right between two pixels may have to draw the other one.
+            let is_here = draws(ray, f32(here.y) + 0.5, left, widest, middle.y, is_wide);
+            let is_next = draws(ray, f32(next.y) + 0.5, left, widest, middle.y, is_wide);
+            let drawn = select(next, here, is_here);
+            own = select(drawn.yx, drawn, is_wide);
+            start = select(beside, depth, is_here);
             distance = left;
+            is_drawn = is_here || is_next;
         }
     }
     workgroupBarrier();
 
-    if start <= 0.0 || start >= 1.0 || distance <= 0.0 || any(own < vec2<i32>(0)) {
+    if !is_drawn || start <= 0.0 || start >= 1.0 {
         return;
     }
     let ahead = sun.near / start;

@@ -268,25 +268,38 @@ pub(crate) fn shade(
 mod tests {
     use super::*;
 
-    /// Returns the pixels of a group, as the shader finds them.
+    /// Returns the pixels that a group draws, as the shader finds them.
     fn pixels(block: &Block, ray: u32, middle: Vec2) -> impl Iterator<Item = IVec2> {
-        let is_high = block.way & 1 == 1;
-        let middle = if is_high { middle.yx() } else { middle };
+        let is_wide = block.way & 1 == 0;
+        let middle = if is_wide { middle } else { middle.yx() };
         let away = if block.way & 2 == 2 { 1.0 } else { -1.0 };
         let last = block.start + if away > 0.0 { LONG as i32 - 1 } else { 0 };
         let widest = away * (last as f32 + 0.5 - middle.x);
-        let aside = (block.first + ray as i32) as f32 + 0.5;
+        let ray = block.first + ray as i32;
+        let aside = ray as f32 + 0.5;
         let slope = (aside - middle.y) / widest;
         (block.start..block.start + LONG as i32).filter_map(move |pixel| {
             let left = away * (pixel as f32 + 0.5 - middle.x);
             let place = aside + slope * (left - widest);
-            let pixel = ivec2(pixel, place.floor() as i32);
-            (left > 0.0).then_some(if is_high { pixel.yx() } else { pixel })
+            let here = place.floor();
+            let next = here + if place - here > 0.5 { 1.0 } else { -1.0 };
+            let draws = |here: &f32| {
+                let offset = here + 0.5 - middle.y;
+                let is_aside = match is_wide {
+                    true => offset.abs() > left,
+                    false => offset.abs() >= left,
+                };
+                let own = here + 0.5 + offset / left * (widest - left);
+                left > 0.0 && !is_aside && own.floor() as i32 == ray
+            };
+            let drawn = [here, next].into_iter().find(draws)?;
+            let pixel = ivec2(pixel, drawn as i32);
+            Some(if is_wide { pixel } else { pixel.yx() })
         })
     }
 
     #[test]
-    fn every_pixel_is_on_a_ray_wherever_the_sun_is() {
+    fn exactly_one_ray_draws_each_pixel_wherever_the_sun_is() {
         let size = uvec2(300, 170);
         for middle in [
             vec2(150.3, 80.7),
@@ -294,22 +307,29 @@ mod tests {
             vec2(299.9, 40.0),
             vec2(-90.0, 85.0),
             vec2(310.0, -500.0),
+            vec2(-4000.7, 9000.3),
             vec2(100_000.0, -131_072.0),
             vec2(-131_072.0, 70.0),
             vec2(20.5, 131_072.0),
         ] {
             let (blocks, count) = blocks(middle, size);
-            let mut is_met = vec![false; (size.x * size.y) as usize];
+            let mut rays = vec![0; (size.x * size.y) as usize];
             for (index, block) in blocks.iter().enumerate() {
                 let next = blocks.get(index + 1).map_or(count, |next| next.before);
                 for pixel in (0..next - block.before).flat_map(|ray| pixels(block, ray, middle)) {
                     let pixel = pixel.as_uvec2();
                     if pixel.cmplt(size).all() {
-                        is_met[(pixel.y * size.x + pixel.x) as usize] = true;
+                        rays[(pixel.y * size.x + pixel.x) as usize] += 1;
                     }
                 }
             }
-            let missing = is_met.iter().filter(|is_met| !**is_met).count();
+            // Several would draw it differently, and another one would win in each frame.
+            let most = rays.iter().max();
+            assert!(
+                most <= Some(&1),
+                "{most:?} rays draw a pixel around {middle}"
+            );
+            let missing = rays.iter().filter(|rays| **rays == 0).count();
             // The sun itself may hide right behind the middle of a single pixel.
             assert!(missing <= 1, "{missing} pixels are missing around {middle}");
             let needed = (size.x * size.y).div_ceil(LONG);
