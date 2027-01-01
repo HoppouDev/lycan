@@ -1,28 +1,33 @@
 //! Has the light of the map, and how far its shadows reach.
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::light::cascade::{Cascade, Cascades};
+use bevy::light::{
+    CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster,
+};
 use bevy::prelude::*;
 use lycan_recording::METERS;
 
 use super::camera::MapView;
+use super::cascades::{EVERYTHING, Shadows};
 use super::land::Land;
+use super::shadows::Casters;
 use super::{CurrentWeather, MAP_LAYER};
 
 /// Points to the sun without a map that has one, high enough to light most ways.
 pub const SUN: Vec3 = Vec3::new(-0.5, 0.75, 0.45);
-/// Is how far shadows reach in meters.
+/// Is how far shadows of the whole map reach in meters.
 const SHADOWS: f32 = 1200.0;
-/// Is how far the sharpest shadows reach in meters, so that the whole ball below has them.
+/// Is how far the sharpest of them reach in meters.
 const NEAR_SHADOWS: f32 = 34.0;
-/// Are how far ahead the ball is in which the game has its sharpest shadows, and its radius.
-const BALL_AHEAD: f32 = 258.0 * METERS;
-const BALL_RADIUS: f32 = 1054.0 * METERS;
-/// Is how far from that ball toward the sun the game looks for what throws them.
-const BEHIND: f32 = 4096.0 * METERS;
 /// Is how many times shadows get less sharp on the way.
 const CASCADES: usize = 3;
+/// Is how many pixels their pictures have on each side.
+const SIDE: usize = 2048;
+
+/// Marks a plant that throws a shadow, unless the shadows have the lowest level.
+#[derive(Clone, Component, Copy, Debug)]
+pub(super) struct Leafy;
 
 /// Marks the sun that only lights the map.
 #[derive(Clone, Component, Copy, Debug)]
@@ -36,43 +41,117 @@ pub(super) fn create(mut commands: Commands) {
             shadow_maps_enabled: true,
             ..default()
         },
-        CascadeShadowConfigBuilder {
-            num_cascades: CASCADES,
-            first_cascade_far_bound: NEAR_SHADOWS,
-            maximum_distance: SHADOWS,
-            ..default()
-        }
-        .build(),
+        whole(),
         Transform::from_translation(SUN).looking_at(Vec3::ZERO, Vec3::Y),
         RenderLayers::layer(MAP_LAYER),
     ));
 }
 
-/// Lets the depth of the sharpest shadows begin where the game has nothing that throws them.
-///
-/// What is even closer to the sun still throws them, but always has a depth of 1.
-pub(super) fn begin(
-    mut suns: Query<&mut Cascades, With<MapSun>>,
-    views: Query<&GlobalTransform, With<MapView>>,
+/// Takes over a level of shadows when it changes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
+pub(super) fn choose(
+    mut commands: Commands,
+    shadows: Res<Shadows>,
+    views: Query<&MapView>,
+    mut casters: ResMut<Casters>,
+    mut size: ResMut<DirectionalLightShadowMap>,
+    mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig), With<MapSun>>,
+    plants: Query<(Entity, Ref<Leafy>)>,
+    mut last: Local<Option<Shadows>>,
 ) {
-    for mut cascades in &mut suns {
+    // From above, no distance to the camera could limit anything.
+    let is_above = views.iter().any(|view| !view.has_perspective());
+    let shadows = if is_above { Shadows::Whole } else { *shadows };
+    let is_other = *last != Some(shadows);
+    for (plant, leafy) in &plants {
+        if leafy.is_added() || is_other {
+            let mut plant = commands.entity(plant);
+            match shadows {
+                Shadows::Low => plant.insert(NotShadowCaster),
+                _ => plant.remove::<NotShadowCaster>(),
+            };
+        }
+    }
+    if !is_other {
+        return;
+    }
+    *last = Some(shadows);
+    casters.looks += 1;
+    let level = shadows.level();
+    size.size = level.map_or(SIDE, |level| level.side);
+    for (mut sun, mut config) in &mut suns {
+        *config = match level {
+            // Only how many bounds there are counts, because `begin` replaces all parts.
+            Some(level) => CascadeShadowConfig {
+                bounds: (1..=level.parts).map(|i| i as f32).collect(),
+                overlap_proportion: 0.0,
+                minimum_distance: 0.1,
+            },
+            None => whole(),
+        };
+        // The shader knows the level by these two values, because it gets no others.
+        sun.shadow_depth_bias = match level {
+            Some(level) => f32::from(level.softness),
+            None => DirectionalLight::DEFAULT_SHADOW_DEPTH_BIAS,
+        };
+    }
+}
+
+/// Returns the parts in which everything on the map throws shadows.
+fn whole() -> CascadeShadowConfig {
+    CascadeShadowConfigBuilder {
+        num_cascades: CASCADES,
+        first_cascade_far_bound: NEAR_SHADOWS,
+        maximum_distance: SHADOWS,
+        ..default()
+    }
+    .build()
+}
+
+/// Replaces the parts of Bevy by those of the game, or lets them begin higher for the whole map.
+pub(super) fn begin(
+    shadows: Res<Shadows>,
+    mut suns: Query<(&GlobalTransform, &mut Cascades), With<MapSun>>,
+    views: Query<(&GlobalTransform, &MapView)>,
+) {
+    let is_above = views.iter().any(|(_, view)| !view.has_perspective());
+    let level = shadows.level().filter(|_| !is_above);
+    for (sun, mut cascades) in &mut suns {
         for (view, parts) in &mut cascades.cascades {
-            if let (Ok(view), Some(part)) = (views.get(*view), parts.first_mut()) {
-                *part = beginning_higher(part, view);
-            }
+            let Ok((place, view)) = views.get(*view) else {
+                continue;
+            };
+            *parts = match level {
+                Some(level) => level.cascades(&view.clip, place, sun.rotation()),
+                None => (parts.iter())
+                    .map(|part| beginning_higher(part, place.translation()))
+                    .collect(),
+            };
+            mark_sharpest(parts);
         }
     }
 }
 
-/// Returns the same part of the shadows with more space toward the sun.
-fn beginning_higher(part: &Cascade, view: &GlobalTransform) -> Cascade {
-    let ball = view.translation() + view.forward() * BALL_AHEAD;
+/// Lets the shader of plants know the sharpest part, in which alone they sway.
+///
+/// Nothing is drawn with this matrix, because `clip_from_world` already has all of it.
+fn mark_sharpest(parts: &mut [Cascade]) {
+    if let Some(part) = parts.first_mut() {
+        part.clip_from_cascade.x_axis.y = 1.0;
+    }
+}
+
+/// Returns the same part of the shadows with enough space toward the sun for everything.
+fn beginning_higher(part: &Cascade, view: Vec3) -> Cascade {
     let [toward_sun, begin] = [
         part.world_from_cascade.z_axis,
         part.world_from_cascade.w_axis,
     ]
     .map(Vec4::truncate);
-    let more = ((ball - begin).dot(toward_sun) + BALL_RADIUS + BEHIND).max(0.0);
+    let more = ((view - begin).dot(toward_sun) + EVERYTHING * METERS).max(0.0);
     let depth = part.clip_from_cascade.z_axis.z.recip();
     let flatter = Mat4::from_scale(vec3(1.0, 1.0, depth / (depth + more)));
     Cascade {
@@ -118,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn depth_begins_as_far_toward_the_sun_as_in_the_game() {
+    fn shadows_of_the_whole_map_begin_beyond_all_of_it() {
         let sun = Transform::from_xyz(5.0, 40.0, -3.0).looking_to(-SUN, Vec3::Y);
         let world_from_cascade = sun.to_matrix();
         // This is how Bevy makes them, here 60 m wide and 50 m deep.
@@ -134,10 +213,10 @@ mod tests {
             clip_from_world: clip_from_cascade * world_from_cascade.inverse(),
             texel_size: 0.03,
         };
-        let view = Transform::from_xyz(1.0, 2.0, 3.0).looking_to(Vec3::X, Vec3::Y);
-        let new = beginning_higher(&part, &view.into());
+        let view = vec3(1.0, 2.0, 3.0);
+        let new = beginning_higher(&part, view);
 
-        let limit = vec3(1.0 + BALL_AHEAD, 2.0, 3.0) + SUN.normalize() * (BALL_RADIUS + BEHIND);
+        let limit = view + SUN.normalize() * EVERYTHING * METERS;
         assert!((new.clip_from_world.project_point3(limit).z - 1.0).abs() < 1e-4);
         // Everything else stays where it was.
         let end = sun.transform_point(vec3(10.0, -20.0, -50.0));

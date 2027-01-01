@@ -36,9 +36,6 @@ import lycan_render::map::materials::bumps::bent;
 import lycan_render::map::materials::light::{Light, light_on, masked, rough, shown, to_camera};
 import lycan_render::map::materials::units::INCH;
 
-/// Is how wide the sharpest shadows are at most, in meters.
-const WIDE: f32 = 200.0;
-
 /// Has the same fields as `Look` in `surface.rs`, which explains them.
 struct Look {
     color: vec4<f32>,
@@ -174,7 +171,8 @@ fn size_of(number: u32) -> vec2<f32> {
 /// It stands still for all but the sharpest shadows, because those are kept while only plants move.
 fn now() -> f32 {
     @if(SHADOW) {
-        if view.clip_from_view[0][0] < 2.0 / WIDE {
+        // Only this part has the mark of `mark_sharpest` in `light.rs`.
+        if view.clip_from_view[0][1] == 0.0 {
             return 0.0;
         }
     }

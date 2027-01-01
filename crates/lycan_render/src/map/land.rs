@@ -14,7 +14,7 @@ use lycan_recording::METERS;
 
 use super::dew::Drop;
 use super::heights::Heights;
-use super::light::SUN;
+use super::light::{Leafy, SUN};
 use super::materials::face::Face;
 use super::materials::glass::Glass;
 use super::materials::ground::Painted;
@@ -206,6 +206,7 @@ pub(super) enum Coat {
         /// Is how far the wind can move it in inches.
         sway: f32,
         casts_shadow: bool,
+        is_plant: bool,
     },
     Water(MeshMaterial3d<Water>),
     Glass(MeshMaterial3d<Glass>),
@@ -347,6 +348,7 @@ impl Stock<'_> {
             sway: surface.sway(),
             material: MeshMaterial3d(self.surfaces.add(surface)),
             casts_shadow: material.casts_shadow,
+            is_plant: matches!(material.kind, Kind::Plant(_) | Kind::Fuzz(_)),
         }
     }
 
@@ -383,7 +385,7 @@ fn spawn_copies(
 ) {
     let (mut solid, mut lit) = (Vec::new(), Vec::new());
     let (mut wet, mut clear) = (Vec::new(), Vec::new());
-    let mut faces = Vec::new();
+    let (mut faces, mut leafy) = (Vec::new(), Vec::new());
     for copy in copies {
         let model = &models[copy.shape];
         let coat = &coats[model.material];
@@ -416,8 +418,12 @@ fn spawn_copies(
                 Coat::Surface {
                     material,
                     casts_shadow: true,
+                    is_plant,
                     ..
-                } if copy.casts_shadow => solid.push((part, material.clone())),
+                } if copy.casts_shadow => match is_plant {
+                    true => leafy.push((part, material.clone(), Leafy)),
+                    false => solid.push((part, material.clone())),
+                },
                 Coat::Surface { material, .. } => {
                     lit.push((part, material.clone(), NotShadowCaster));
                 }
@@ -425,6 +431,7 @@ fn spawn_copies(
         }
     }
     commands.spawn_batch(solid);
+    commands.spawn_batch(leafy);
     commands.spawn_batch(lit);
     commands.spawn_batch(wet);
     commands.spawn_batch(clear);
@@ -546,6 +553,7 @@ mod tests {
             material: MeshMaterial3d::default(),
             sway: 0.0,
             casts_shadow,
+            is_plant: false,
         };
         let mut throwing = world.query_filtered::<&Part, Without<NotShadowCaster>>();
         for (coat, expected) in [(coat(true), vec![Some(1)]), (coat(false), vec![])] {

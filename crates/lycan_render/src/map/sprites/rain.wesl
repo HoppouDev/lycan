@@ -277,7 +277,7 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     }
     // The game lights splashes and rings, but no drops.
     if in.part != DROP {
-        color = vec4<f32>(color.rgb * light_at(in.place, in.position.xy), color.a);
+        color = vec4<f32>(color.rgb * light_at(in.place), color.a);
     }
     let on_view = (in.position.xy - view.viewport.xy) / view.viewport.zw;
     let ahead = -depth_ndc_to_view_z(in.position.z) / INCH;

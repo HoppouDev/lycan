@@ -9,9 +9,9 @@ import bevy_pbr::render::{
     mesh_view_bindings::{lights, view},
     pbr_functions::calculate_view,
     pbr_lighting::{EnvBRDFApprox, F_AB},
-    shadows::fetch_directional_shadow,
 };
 import lycan_render::map::materials::contact::sun_past_contact;
+import lycan_render::map::shadow::{has_contact_shadows, sun_on};
 
 /// Is a place on a surface that light falls on.
 struct Surface {
@@ -100,9 +100,8 @@ fn light_on(surface: Surface) -> Light {
         let toward_sun = max(dot(surface.normal, to_sun), 0.0);
         if toward_sun > 0.0 {
             let ahead = (view.view_from_world * surface.place).z;
-            var arriving =
-                fetch_directional_shadow(0u, surface.place, surface.level, ahead, surface.pixel);
-            if surface.is_solid && arriving > 0.0 {
+            var arriving = sun_on(surface.place.xyz, surface.level, ahead, surface.pixel);
+            if surface.is_solid && arriving > 0.0 && has_contact_shadows() {
                 arriving *= sun_past_contact(surface.pixel, to_sun);
             }
             let sun = lights.directional_lights[0].color.rgb * arriving;

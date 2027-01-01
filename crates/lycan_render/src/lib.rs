@@ -34,6 +34,7 @@ use self::map::blur;
 use self::map::haze::{self, Haze};
 
 pub use self::map::camera::{Backdrop, MapView, add_camera};
+pub use self::map::cascades::Shadows;
 pub use self::map::characters::{Cast, Character, Costumes, Falls, Links, Moves, Rig, Swings};
 pub use self::map::dew::{Touch, Touched};
 pub use self::map::land::{Land, Terrain};
@@ -158,6 +159,7 @@ fn embed_shaders(app: &mut App) {
     embedded_asset!(app, "map/materials/glass.wesl");
     embedded_asset!(app, "map/materials/face.wesl");
     embedded_asset!(app, "map/materials/surface.wesl");
+    load_shader_library!(app, "map/shadow.wesl");
     load_shader_library!(app, "map/materials/light.wesl");
     load_shader_library!(app, "map/materials/behind.wesl");
     load_shader_library!(app, "map/materials/bumps.wesl");

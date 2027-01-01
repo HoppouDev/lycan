@@ -30,7 +30,7 @@ const LARGEST: u32 = 4096;
 #[extract_app(RenderApp)]
 pub struct MapView {
     /// Is the projection of the parent.
-    clip: Mat4,
+    pub(super) clip: Mat4,
     /// Is the texture of the sky, even where only haze has its colors.
     pub(crate) sky: Option<AssetId<Image>>,
 }

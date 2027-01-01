@@ -50,10 +50,12 @@ Mist near them gets light from their blurriest level, blended with the same rank
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 
-Everything toward the sun throws a shadow, however far away it is, unless the map turns that off for a copy.
-The game limits that by what the camera sees, so some places that are sunny there are shady here.
-With such a limit, the shadows of high trees would come and go whenever the camera turns.
-In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
+`cascades.rs` splits the shadows of the sun into parts like the game, and `shadow.wesl` reads them like its shaders.
+All but the last part only know what is up to 4,096 inches nearer to the sun, so high trees shade a place from far away that is sunny from nearby.
+Nothing beyond the last part is in the shade, and a copy throws no shadow if the map turns that off.
+`Shadows` has the levels of the game, and `Shadows::Whole`, with which everything toward the sun throws a shadow.
+The view from above always has that one, because it has no distance that could limit anything.
+Bevy only knows its own parts, so `light.rs` replaces them in each frame, and `clip_shadow` cuts off what is nearer to the sun than a part begins.
 `shadows.rs` keeps each part of the shadows until the camera or the map changes, or a bone moves by half a pixel of that part.
 The sharpest part is drawn again with every movement, because plants sway in it, while they stand still in the others.
 It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
@@ -70,7 +72,7 @@ Whatever light goes through has to blend with `see_through` in `materials/mod.rs
 `Land` has the weather of its map, and `CurrentWeather` is the one that it shows.
 Light, haze and everything else calculate what they need from both with `Weather::air`, so nothing has to be kept from one frame to the next.
 `haze/` fills a picture of the air between the camera and everything else, with the light that haze adds and how much it hides.
-What throws shadows also leaves shafts of light in mist, but as in the game only up to 3,044 inches from the camera, and near it nothing beyond the limit in `light.rs` counts.
+What throws shadows also leaves shafts of light in mist, with the same parts as on surfaces.
 Each cell looks for the sun at places that never change, because shafts of light flicker otherwise.
 Mist only shows with `HasMist`, because the game has none without volumetric fog.
 It reaches as far as in the game, and a few layers behind that have the haze that hides what is far away.

@@ -1,11 +1,16 @@
 //! Has the material for the painted ground of a map.
 
+use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+};
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 use lycan_map::{Layer, Print};
 
+use super::clip_shadow;
 use crate::map::prints::PRINTS;
 
 /// Is how many textures the shader has room for.
@@ -164,5 +169,15 @@ impl Painted {
 impl Material for Painted {
     fn fragment_shader() -> ShaderRef {
         "embedded://lycan_render/map/materials/ground.wesl".into()
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        clip_shadow(descriptor, key.mesh_key);
+        Ok(())
     }
 }

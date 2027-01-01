@@ -4,6 +4,7 @@
 
 pub(crate) mod blur;
 pub(crate) mod camera;
+pub(crate) mod cascades;
 pub(crate) mod characters;
 pub(crate) mod dew;
 pub(crate) mod haze;
@@ -30,6 +31,7 @@ use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
 use lycan_map::Change;
 
+use self::cascades::Shadows;
 use self::characters::Cast;
 use self::dew::Touched;
 use self::land::Land;
@@ -100,6 +102,7 @@ impl Plugin for MapPlugin {
         .init_resource::<Effects>()
         .init_resource::<Touched>()
         .init_resource::<Casters>()
+        .init_resource::<Shadows>()
         .init_resource::<Scenery>()
         .init_resource::<CurrentWeather>()
         .init_resource::<HasMist>()
@@ -154,6 +157,9 @@ impl Plugin for MapPlugin {
                 (light::shine, dew::follow)
                     .before(TransformSystems::Propagate)
                     .before(VisibilitySystems::VisibilityPropagate),
+                light::choose
+                    .after(MapSystems::Aim)
+                    .before(SimulationLightSystems::UpdateDirectionalLightCascades),
                 light::begin
                     .after(SimulationLightSystems::UpdateDirectionalLightCascades)
                     .before(SimulationLightSystems::UpdateLightFrusta),

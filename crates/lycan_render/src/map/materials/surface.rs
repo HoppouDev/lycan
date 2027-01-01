@@ -10,7 +10,7 @@ use bevy::render::render_resource::{
 use bevy::shader::ShaderRef;
 use lycan_map::{Bank, Kind, Plant};
 
-use super::{MARK, blend, see_through};
+use super::{MARK, blend, clip_shadow, see_through};
 use crate::map::haze::HAZE;
 
 const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
@@ -359,6 +359,7 @@ impl Material for Surface {
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
         let style = key.bind_group_data;
+        clip_shadow(descriptor, key.mesh_key);
         descriptor.primitive.cull_mode = match style.is_two_sided {
             true => None,
             false => Some(Face::Back),

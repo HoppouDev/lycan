@@ -58,8 +58,8 @@ impl Part {
         (clip, self.moves) == (new.clip, new.moves)
             && self.bones.iter().zip(&*new.bones).all(|(old, new)| {
                 let [old, new] = [old, new].map(|bone| clip.transform_point3(*bone));
-                // Behind the end of a part is nothing that it shows, so no shadow is seen.
-                let is_behind = old.z.max(new.z) < 0.0;
+                // A part shows nothing behind its end or before its begin, so no shadow is seen.
+                let is_behind = old.z.max(new.z) < 0.0 || old.z.min(new.z) > 1.0;
                 let [old, new] = [old, new].map(Vec3::xy);
                 let is_outside = old.abs().min(new.abs()).max_element() > 1.0;
                 is_behind || is_outside || old.distance(new) * side / 2.0 < SEEN
@@ -153,7 +153,7 @@ mod tests {
         assert!(stays(Vec3::Z, Vec3::X * 0.09));
         assert!(!stays(Vec3::Z, Vec3::X * 0.11));
         assert!(!stays(Vec3::X * 9.0, Vec3::X * 2.0), "it leaves the part");
-        for hidden in [Vec3::X * 11.0, Vec3::NEG_Z] {
+        for hidden in [Vec3::X * 11.0, Vec3::NEG_Z, Vec3::Z * 11.0] {
             assert!(stays(hidden, Vec3::Y));
         }
         let old = part(Vec3::Z);

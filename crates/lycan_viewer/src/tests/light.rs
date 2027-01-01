@@ -3,7 +3,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
-use lycan_render::{Cast, Character, Costumes, Land, Repaint};
+use lycan_recording::METERS;
+use lycan_render::{Cast, Character, Costumes, Land, Repaint, Shadows};
 
 use super::{color_at, difference, draw, light, open_with_someone_at};
 use super::{put_camera, take_last_picture, take_picture};
@@ -39,6 +40,7 @@ fn high_trees_throw_shadows_wherever_the_camera_looks() {
         let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
         let world = stage.world();
         world.insert_resource(Land::of(shapes).lit(light(), [0.1; 3]));
+        world.insert_resource(Shadows::Whole);
         let turn = Quat::from_rotation_z(tilt) * Quat::from_rotation_x(-FRAC_PI_2);
         put_camera(
             world,
@@ -58,6 +60,39 @@ fn high_trees_throw_shadows_wherever_the_camera_looks() {
         let change = difference(sunny, shady);
         assert!(change > 0.1, "there is no shadow with a tilt of {tilt}");
     }
+}
+
+/// Returns the color of a rock from so many inches above it, with something as far away toward the sun.
+fn rock_below(shadows: Shadows, height: f32, toward_sun: f32) -> Srgba {
+    let sun = vec3(0.661_44, 0.75, 0.0);
+    let rock = (Vec3::ZERO, Vec3::splat(8.0), false);
+    let crown = (sun * toward_sun * METERS, Vec3::splat(24.0), false);
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    world.insert_resource(Land::of(&[rock, crown]).lit(light(), [0.1; 3]));
+    world.insert_resource(shadows);
+    let eye = Transform::from_xyz(0.0, height * METERS, 0.0);
+    put_camera(world, eye.looking_to(Vec3::NEG_Y, Vec3::NEG_Z));
+    let picture = take_last_picture(&mut stage);
+    color_at(&picture, picture.size() / 2)
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn far_trees_only_throw_shadows_far_away() {
+    let [sunny, shady] = [500.0, 5000.0].map(|height| rock_below(Shadows::High, height, 10_400.0));
+    assert!(difference(sunny, shady) > 0.1, "{shady:?} is not shady");
+    for height in [500.0, 5000.0] {
+        let whole = rock_below(Shadows::Whole, height, 10_400.0);
+        assert!(difference(whole, shady) < 0.02, "{whole:?} is sunny");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn nothing_is_shaded_beyond_the_last_part() {
+    let [near, far] = [5000.0, 13_000.0].map(|height| rock_below(Shadows::High, height, 3000.0));
+    assert!(difference(near, far) > 0.1, "{far:?} is still shady");
 }
 
 #[test]
