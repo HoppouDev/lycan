@@ -8,7 +8,8 @@ mod desk;
 
 use lycan_window::{MainWindow, Mark, Show, Spot, Symbol, Theme};
 use slint::{
-    Color, ComponentHandle, Image, ModelRc, PhysicalSize, Rgb8Pixel, SharedPixelBuffer, VecModel,
+    Color, ComponentHandle, Image, Model, ModelRc, PhysicalSize, Rgb8Pixel, SharedPixelBuffer,
+    VecModel,
 };
 
 use self::desk::Desk;
@@ -115,7 +116,11 @@ fn draw_name(name: &str, ground: [u8; 3]) -> (Vec<Rgb8Pixel>, f32) {
         ..Mark::default()
     };
     show.set_marks(ModelRc::new(VecModel::from(vec![mark])));
-    let spot = Spot { x: 300.0, y: 300.0 };
+    let spot = Spot {
+        x: 300.0,
+        y: 300.0,
+        z: 0.0,
+    };
     show.set_mark_spots(ModelRc::new(VecModel::from(vec![spot])));
     window.show().expect("the desk should show its window");
     let mut pixels = vec![Rgb8Pixel::default(); (SIZE[0] * SIZE[1]) as usize];
@@ -186,4 +191,45 @@ fn a_name_is_as_wide_as_it_was_measured() {
     let drawn = (last + 1 - first) as f32;
     assert!((drawn - wide).abs() < 3.0, "{drawn} instead of {wide}");
     assert!((first as f32 - 300.0 - EDGE).abs() < 3.0);
+}
+
+#[test]
+fn nearer_names_cover_others_whatever_their_row() {
+    let draw = |heights: [f32; 2]| {
+        let drawing = std::thread::spawn(move || {
+            let desk = Desk::open();
+            let window = MainWindow::new().expect("the desk should have a window");
+            desk.window.set_size(PhysicalSize::new(SIZE[0], SIZE[1]));
+            window.set_has_cards(false);
+            let show = window.global::<Show>();
+            show.set_has_recording(true);
+            let marks = ["MMMM", "iiii"].map(|text| Mark {
+                width: 80.0,
+                height: 24.0,
+                text: text.into(),
+                is_visible: true,
+                ..Mark::default()
+            });
+            show.set_marks(ModelRc::new(VecModel::from(marks.to_vec())));
+            let spots = ModelRc::new(VecModel::from(vec![Spot::default(); 2]));
+            show.set_mark_spots(ModelRc::clone(&spots));
+            window.show().expect("the desk should show its window");
+            let mut pixels = vec![Rgb8Pixel::default(); (SIZE[0] * SIZE[1]) as usize];
+            let mut draw = || {
+                desk.window.draw_if_needed(|renderer| {
+                    renderer.render(&mut pixels, SIZE[0] as usize);
+                });
+            };
+            draw();
+            // People change their order while their names are there already.
+            for (row, z) in heights.into_iter().enumerate() {
+                let [x, y] = [300.0; 2];
+                spots.set_row_data(row, Spot { x, y, z });
+            }
+            draw();
+            pixels
+        });
+        drawing.join().expect("the names should be drawn")
+    };
+    assert!(draw([0.0, 1.0]) != draw([1.0, 0.0]));
 }

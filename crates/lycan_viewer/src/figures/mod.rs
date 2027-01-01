@@ -63,10 +63,29 @@ pub(crate) struct Heads<'w, 's> {
 impl Heads<'_, '_> {
     /// Returns where the bone of someone's head is in the world, if they have a body.
     pub(crate) fn find(&self, player: PlayerId) -> Option<Vec3> {
-        let body = self.cast.body(Species::Mouse)?;
-        let head = body.bones.iter().position(|bone| bone.name == "head")?;
+        let bone = self.bone()?;
         let (_, rig) = self.figures.iter().find(|(figure, _)| figure.0 == player)?;
-        Some(self.bones.in_world(*rig.bones.get(head)?).translation)
+        self.place(rig, bone)
+    }
+
+    /// Returns the same for everyone at once, which spares looking for each of them.
+    pub(crate) fn all(&self) -> HashMap<PlayerId, Vec3> {
+        let Some(bone) = self.bone() else {
+            return HashMap::default();
+        };
+        let figures = self.figures.iter();
+        let heads = figures.filter_map(|(figure, rig)| Some((figure.0, self.place(rig, bone)?)));
+        heads.collect()
+    }
+
+    /// Returns the number of the head among the bones of everybody.
+    fn bone(&self) -> Option<usize> {
+        let body = self.cast.body(Species::Mouse)?;
+        body.bones.iter().position(|bone| bone.name == "head")
+    }
+
+    fn place(&self, rig: &Rig, bone: usize) -> Option<Vec3> {
+        Some(self.bones.in_world(*rig.bones.get(bone)?).translation)
     }
 }
 

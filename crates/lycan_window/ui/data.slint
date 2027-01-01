@@ -255,6 +255,8 @@ export struct Mark {
 export struct Spot {
     x: length,
     y: length,
+    // Is higher for whoever is nearer, so that each person can keep their mark.
+    z: float,
 }
 
 export enum Note {

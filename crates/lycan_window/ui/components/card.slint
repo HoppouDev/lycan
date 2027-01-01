@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 
-// Is a pane of frosted glass that floats on the view, and slides in from above or below.
+// Is a pane of dark glass that floats on the view, and slides in from above or below.
 export component Card inherits Rectangle {
     in property <bool> is-shown: true;
     in property <length> radius: 20px;
@@ -16,7 +16,6 @@ export component Card inherits Rectangle {
     border-width: 1px;
     border-color: Theme.edge;
     background: Theme.glass;
-    backdrop-blur: 16px;
 
     // The view behind the glass must not react to the mouse.
     TouchArea {

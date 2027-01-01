@@ -4,13 +4,14 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use bevy::prelude::*;
+use bevy::window::RequestRedraw;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use lycan_recording::{Moment, UnixTime};
 use lycan_window::{Show, Span, Tick};
 use slint::{ComponentHandle, SharedString};
 
-use super::{Front, model};
+use super::{Front, fill, model};
 use crate::people::Chosen;
 use crate::playback::Playback;
 use crate::recording::{GRAPH, Opened, count};
@@ -98,7 +99,12 @@ pub(super) fn show_time(
 }
 
 /// Draws how many people were online, and writes the times below.
-pub(super) fn draw(front: NonSend<Front>, opened: Option<Res<Opened>>, mut last: Local<f32>) {
+pub(super) fn draw(
+    front: NonSend<Front>,
+    opened: Option<Res<Opened>>,
+    mut last: Local<f32>,
+    mut redraw: MessageWriter<RequestRedraw>,
+) {
     let (Some(window), Some(opened)) = (front.window(), opened) else {
         return;
     };
@@ -126,7 +132,7 @@ pub(super) fn draw(front: NonSend<Front>, opened: Option<Res<Opened>>, mut last:
             place,
             text: text.into(),
         });
-        show.set_ticks(model(ticks));
+        fill(&show.get_ticks(), ticks.collect(), &mut redraw);
     }
 }
 
@@ -170,7 +176,12 @@ pub(super) fn show_range(
 }
 
 /// Shows when the picked person was here.
-pub(super) fn show_visits(front: NonSend<Front>, opened: Option<Res<Opened>>, chosen: Res<Chosen>) {
+pub(super) fn show_visits(
+    front: NonSend<Front>,
+    opened: Option<Res<Opened>>,
+    chosen: Res<Chosen>,
+    mut redraw: MessageWriter<RequestRedraw>,
+) {
     let (Some(window), Some(opened)) = (front.window(), opened) else {
         return;
     };
@@ -182,7 +193,8 @@ pub(super) fn show_visits(front: NonSend<Front>, opened: Option<Res<Opened>>, ch
         from: opened.share(*visit.time.start()),
         to: opened.share(*visit.time.end()),
     });
-    window.global::<Show>().set_visits(model(visits));
+    let show = window.global::<Show>();
+    fill(&show.get_visits(), visits.collect(), &mut redraw);
 }
 
 /// Returns both ends and round times between them with their place from 0 to 1, as many as fit.

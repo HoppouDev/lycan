@@ -193,10 +193,14 @@ export component MainWindow inherits Window {
             accessible-label: "The map in 3D";
         }
 
-        for mark[index] in Show.marks : PersonMark {
-            mark: mark;
-            spot: Show.mark-spots[index];
-            visible: Show.has-recording && mark.is-visible;
+        // Keeps the order of the marks among themselves, so that none of them covers the cards.
+        Rectangle {
+            for mark[index] in Show.marks : PersonMark {
+                z: Show.mark-spots[index].z;
+                mark: mark;
+                spot: Show.mark-spots[index];
+                visible: Show.has-recording && mark.is-visible;
+            }
         }
 
         touch := TouchArea {

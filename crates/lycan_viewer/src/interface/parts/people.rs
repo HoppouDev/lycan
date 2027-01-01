@@ -10,7 +10,7 @@ use lycan_recording::{MapId, Moment, PlayerId, UnixTime};
 use lycan_window::{Event, Row, Show};
 use slint::ComponentHandle;
 
-use super::{Front, fill, model};
+use super::{Front, fill};
 use crate::objects::Inspector;
 use crate::people::{Chosen, Now};
 use crate::playback::Playback;
@@ -287,6 +287,7 @@ pub(super) fn show_events(
     front: NonSend<Front>,
     opened: Option<Res<Opened>>,
     playback: Res<Playback>,
+    mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let (Some(window), Some(opened)) = (front.window(), opened) else {
         return;
@@ -298,7 +299,7 @@ pub(super) fn show_events(
             text: event.text(|player| opened.name(player)).into(),
             has_joined: event.has_joined,
         });
-        show.set_events(model(events));
+        fill(&show.get_events(), events.collect(), &mut redraw);
     }
     let next = opened.diary.events(playback.moment.into()).len() as i32;
     if opened.is_changed() || show.get_next_event() != next {

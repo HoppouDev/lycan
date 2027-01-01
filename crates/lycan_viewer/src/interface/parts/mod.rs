@@ -35,6 +35,9 @@ pub(crate) fn add(app: &mut App, window: &MainWindow) {
     show.set_objects(model([]));
     show.set_marks(model([]));
     show.set_mark_spots(model([]));
+    show.set_events(model([]));
+    show.set_ticks(model([]));
+    show.set_visits(model([]));
     show.set_keys(keys::help());
     player::prepare(&show);
     voxels::prepare(&show);

@@ -33,6 +33,8 @@ Miri can't check it, because its tests call libraries in C.
 - Never tell something by color alone.
 - Names in the view have a soft shadow instead of a plate, and `Show.mark-spots` has their places apart from `Show.marks`.
   A name is only drawn again when its `Mark` changes, so never put anything into `Mark` that changes while people move.
+  For the same reason everyone keeps their row, and `Spot` says with `z` who is in front.
+- Nothing blurs what is behind it, because that costs weak graphics cards more than the whole rest of the window.
 - Export new types in `src/lib.rs`.
 
 ## Tests
