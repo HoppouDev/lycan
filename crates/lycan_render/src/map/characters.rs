@@ -275,12 +275,12 @@ impl Cast {
         self.players()?.wardrobe.grip
     }
 
-    /// Returns how the bones of all characters of a species move, whose poses have the order of [`Rig::bones`].
+    /// Returns how the bones of all characters of a species move, whose poses have the order of [`Skeleton::pose`].
     pub fn animations(&self, species: Species) -> Option<&Animations> {
         self.shared.get(&species)?.wardrobe.animations.as_ref()
     }
 
-    /// Returns the body of a species, whose bones have the order of [`Rig::bones`].
+    /// Returns the body of a species, whose bones have the order of [`Skeleton::pose`].
     pub fn body(&self, species: Species) -> Option<&Piece> {
         self.shared.get(&species)?.wardrobe.pieces.first()
     }
