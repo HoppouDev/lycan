@@ -10,12 +10,29 @@ use lycan_recording::METERS;
 
 use super::Sort;
 use crate::map::sprites::chance;
-use crate::map::sprites::effects::{Effect, EffectKind};
+use crate::map::sprites::effects::{Effect, EffectKind, Rocket};
 
 /// Is the scale of the objects for ripples and splashes in all prefabs of the game.
 const SCALE: f32 = 0.772_797_6;
 /// Is the color of drops that fly away from someone.
 const SPLASHING: [f32; 4] = [0.795, 0.905, 1.0, 0.74];
+
+/// Are the colors between which fireworks are, of which many are far brighter.
+const YELLOW: Vec3 = vec3(0.985, 0.926, 0.0);
+const ORANGE: Vec3 = vec3(1.0, 0.22, 0.0);
+
+/// Says which star of fireworks one is, in the same order as in `looks.wesl`.
+#[derive(Clone, Copy, Debug)]
+enum Star {
+    /// Is the light of a moment.
+    Flash,
+    /// Belongs to the explosion of a player's rocket.
+    Large,
+    /// Belongs to a smaller explosion.
+    Small,
+    /// Is at the tip of a rocket.
+    Tip,
+}
 
 /// Is a particle that begins some seconds after its effect.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -182,6 +199,13 @@ impl Effect {
                     vec![one.fluff(13.176, [10.0, 30.0], wind, [1.0, 2.0])]
                 })
             }
+            EffectKind::Sparks { way } => self.sparks(way),
+            EffectKind::Trail {
+                rocket,
+                way,
+                far,
+                since,
+            } => self.trail(rocket, way, far, since),
             _ if is_over => Vec::new(),
             _ => self.at_once(),
         };
@@ -220,7 +244,11 @@ impl Effect {
                 vec![self.fluff(4.7506, [100.0, 200.0], wind, [1.5, 3.0])]
             }
             EffectKind::Line { velocity } => vec![self.line(velocity)],
+            EffectKind::Launch => self.flash(vec3(0.0, 0.0, 14.62), 1.0, None),
+            EffectKind::Explosion { rocket } => self.explosion(rocket),
             EffectKind::Print { .. }
+            | EffectKind::Sparks { .. }
+            | EffectKind::Trail { .. }
             | EffectKind::Sparkles { .. }
             | EffectKind::Waiting
             | EffectKind::Biting
@@ -408,6 +436,153 @@ impl Effect {
         line
     }
 
+    /// Returns the sparks that fly off a launcher while it moves this far.
+    fn sparks(&self, way: Vec3) -> Vec<Birth> {
+        const COUNT: u32 = (200.0 * EffectKind::PART) as u32;
+        let mut chances = Chances(self.seed);
+        let start = self.place.transform_vector3(vec3(-0.04, -2.62, 15.79));
+        let all = (0..COUNT).map(|number| {
+            let share = number as f32 / COUNT as f32;
+            let away = chances.in_ball().normalize_or_zero();
+            let velocity = chances.in_ball() * 112.02 + away * chances.between(50.0, 100.0);
+            let life = chances.between(0.1, 0.8);
+            let mut spark = self.particle(Sort::Spark, start + way * share, velocity, life);
+            spark.at = share * EffectKind::PART;
+            spark.point.shape = [2.516 * METERS, life, 0.0, 0.0];
+            spark.point.gravity = 200.0 * METERS;
+            let color = (ORANGE).lerp(vec3(102.62, 96.47, 0.0), chances.between(0.0, 1.0));
+            spark.point.color = color.extend(1.0).to_array();
+            spark
+        });
+        all.collect()
+    }
+
+    /// Returns the light of a moment at a place seen from the effect, which is this much larger than at a launcher.
+    fn flash(&self, aside: Vec3, size: f32, color: Option<Vec3>) -> Vec<Birth> {
+        const LIFE: f32 = 0.25;
+        let mut chances = Chances(!self.seed);
+        let aside = self.place.transform_vector3(aside);
+        let mut found: Vec<Birth> = (0..3)
+            .map(|_| {
+                let mut star = self.particle(Sort::Star, aside, Vec3::ZERO, LIFE);
+                let wide = 2.664 * size * chances.between(4.0, 10.0);
+                let roll = chances.between(0.0, TAU);
+                star.point.shape = [wide * METERS, f32::from(Star::Flash as u8), 0.0, roll];
+                let color = YELLOW.lerp(ORANGE, chances.between(0.0, 1.0)) * 124.0;
+                star.point.color = color.extend(1.0).to_array();
+                star
+            })
+            .collect();
+        found.push(self.glow(aside, 160.0 * size, LIFE, color.unwrap_or(YELLOW)));
+        found
+    }
+
+    /// Returns the light around something that shines in a color.
+    fn glow(&self, aside: Vec3, size: f32, life: f32, color: Vec3) -> Birth {
+        let mut glow = self.particle(Sort::Glow, aside, Vec3::ZERO, life);
+        glow.point.shape[0] = size * METERS;
+        glow.point.color = (color / color.max_element().max(1.0))
+            .extend(0.6)
+            .to_array();
+        glow
+    }
+
+    /// Returns what a rocket leaves behind while it flies this far.
+    fn trail(&self, rocket: Rocket, way: Vec3, far: f32, since: f32) -> Vec<Birth> {
+        /// Is after how many inches it leaves something behind.
+        const EVERY: f32 = 2.0;
+        // The launcher's rocket makes a wide and slow spiral, and the others a narrow and fast one.
+        let (aside, turns, grows) = match rocket {
+            Rocket::Player { .. } => (20.0, 0.2, 0.25),
+            Rocket::Raid => (10.0, 10.0, 0.25),
+            Rocket::Rank => (10.0, 10.0, 0.05),
+        };
+        let long = way.length();
+        let mut chances = Chances(self.seed);
+        // The rocket itself never rolls, so the spiral has no jumps between two parts.
+        let [right, up] = [Vec3::Y, Vec3::Z].map(|axis| self.place.transform_vector3(axis));
+        let count = ((far + long) / EVERY).floor() - (far / EVERY).floor();
+        let first = (far / EVERY).floor() * EVERY + EVERY - far;
+        let (sin, cos) = 30.0_f32.to_radians().sin_cos();
+        let back = -way.normalize_or(Vec3::NEG_Z);
+        let mut found: Vec<Birth> = (0..count as u32)
+            .map(|number| {
+                let passed = first + number as f32 * EVERY;
+                let share = passed / long;
+                let at = share * EffectKind::PART;
+                let turn = Vec2::from_angle(((far + passed) * turns).to_radians());
+                let wide = aside * ((since + at) / grows).min(1.0);
+                let start = way * share + (right * turn.x + up * turn.y) * wide;
+                let any = chances.in_ball();
+                let (one, other) = back.any_orthonormal_pair();
+                let velocity = back * cos + (one * any.x + other * any.y) * sin;
+                let speed = chances.between(10.0, 30.0);
+                let life = chances.between(1.0, 2.0);
+                let velocity = velocity.normalize_or_zero() * speed;
+                let mut ember = self.particle(Sort::Ember, start, velocity, life);
+                ember.at = at;
+                ember.point.shape = [3.0 * METERS, 0.0, 0.0, chances.between(0.0, TAU)];
+                let color = match rocket {
+                    Rocket::Player { color } => color,
+                    _ => YELLOW.lerp(ORANGE, chances.between(0.0, 1.0)),
+                };
+                ember.point.color = color.extend(1.0).to_array();
+                ember
+            })
+            .collect();
+        if let Rocket::Player { color } = rocket {
+            // The stars at the tip go along with it, so one at a time looks like all of them together.
+            let mut tip = self.particle(Sort::Star, Vec3::ZERO, Vec3::ZERO, EffectKind::PART);
+            tip.point.drift = on_view(way / EffectKind::PART);
+            let roll = chances.between(0.0, TAU);
+            tip.point.shape = [9.0 * METERS, f32::from(Star::Tip as u8), 0.0, roll];
+            tip.point.color = color.extend(1.0).to_array();
+            found.insert(0, tip);
+        }
+        found
+    }
+
+    /// Returns a rocket that bursts into stars.
+    fn explosion(&self, rocket: Rocket) -> Vec<Birth> {
+        let (count, star, size, speeds, lives, friction) = match rocket {
+            Rocket::Player { .. } => (300, Star::Large, 8.0, [400.0, 1800.0], [0.5, 2.0], 9.0),
+            Rocket::Raid => (100, Star::Small, 12.42, [200.0, 900.0], [0.5, 1.0], 12.0),
+            Rocket::Rank => (100, Star::Small, 3.0, [200.0, 300.0], [0.5, 1.0], 12.0),
+        };
+        let mut chances = Chances(self.seed);
+        let mut found: Vec<Birth> = (0..count)
+            .map(|_| {
+                let mut velocity =
+                    chances.in_ball().normalize_or_zero() * chances.between(speeds[0], speeds[1]);
+                if matches!(rocket, Rocket::Player { .. }) {
+                    velocity += chances.in_ball() * 428.96;
+                }
+                let life = chances.between(lives[0], lives[1]);
+                let mut one = self.particle(Sort::Star, Vec3::ZERO, velocity, life);
+                one.point.shape = [size * METERS, f32::from(star as u8), 0.0, 0.0];
+                one.point.damping = friction;
+                one.point.gravity = 100.0 * METERS;
+                one.point.ramp = 2.0;
+                let color = match rocket {
+                    Rocket::Player { color } => color,
+                    _ => YELLOW.lerp(ORANGE, chances.between(0.0, 1.0)) * 24.79,
+                };
+                one.point.color = color.extend(1.0).to_array();
+                one
+            })
+            .collect();
+        match rocket {
+            Rocket::Player { color } => found.extend(self.flash(Vec3::ZERO, 2.0, Some(color))),
+            Rocket::Raid => found.push(self.glow(Vec3::ZERO, 300.0, 0.4, YELLOW)),
+            Rocket::Rank => {
+                let mut text = self.particle(Sort::Rank, Vec3::ZERO, Vec3::ZERO, 2.0);
+                text.point.shape = [56.32 * METERS, 0.0, 128.0 / 755.0, 0.0];
+                found.push(text);
+            }
+        }
+        found
+    }
+
     /// Returns the drops of `dewburst.prefab`, which fall through the ground instead of bouncing.
     fn burst(&self) -> Vec<Birth> {
         let mut chances = Chances(self.seed);
@@ -484,6 +659,58 @@ mod tests {
         }
     }
 
+    /// Is the rocket of a player.
+    const BLUE: Rocket = Rocket::Player {
+        color: vec3(0.0, 3.285, 24.638),
+    };
+
+    /// Returns a part of a trail that goes ahead.
+    fn trail(rocket: Rocket) -> EffectKind {
+        EffectKind::Trail {
+            rocket,
+            way: Vec3::X * 50.0,
+            far: 101.0,
+            since: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_trail_leaves_embers_behind_all_along_its_way() {
+        for (rocket, aside) in [(BLUE, 20.0), (Rocket::Raid, 10.0)] {
+            let births = effect(trail(rocket)).births(None, EffectKind::PART);
+            let embers = births.iter().filter(|one| one.sort == Sort::Ember);
+            let embers: Vec<&Birth> = embers.collect();
+            assert_eq!(embers.len(), 25);
+            for (number, ember) in embers.iter().enumerate() {
+                let place = Vec3::from(ember.point.place) / METERS;
+                let passed = 1.0 + 2.0 * number as f32;
+                assert!((place.x - passed).abs() < 1e-3, "{place}");
+                assert!((place.yz().length() - aside).abs() < 1e-3, "{place}");
+                let ahead = ember.point.velocity[0] / METERS;
+                assert!((-30.1..-8.0).contains(&ahead), "it goes along with {ahead}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_explosion_flies_to_all_sides() {
+        for (rocket, count) in [(BLUE, 303), (Rocket::Raid, 100), (Rocket::Rank, 100)] {
+            let births = effect(EffectKind::Explosion { rocket }).births(None, 0.0);
+            let stars = births.iter().filter(|one| one.sort == Sort::Star);
+            let ways: Vec<Vec3> = stars.map(|one| one.point.velocity.into()).collect();
+            assert_eq!(ways.len(), count);
+            for axis in Vec3::AXES {
+                let ahead = ways.iter().filter(|way| way.dot(axis) > 0.0).count();
+                assert!(
+                    (count / 3..count * 2 / 3).contains(&ahead),
+                    "{ahead} along {axis}"
+                );
+            }
+            let has_text = births.iter().any(|one| one.sort == Sort::Rank);
+            assert_eq!(has_text, rocket == Rocket::Rank);
+        }
+    }
+
     #[test]
     fn sparkles_come_and_go_but_are_the_same_at_the_same_moment() {
         let size = Vec3::splat(10.0);
@@ -516,6 +743,12 @@ mod tests {
             EffectKind::Fluff,
             EffectKind::Line { velocity },
             EffectKind::Leap { is_large: true },
+            EffectKind::Sparks { way: Vec3::X },
+            EffectKind::Launch,
+            trail(Rocket::Raid),
+            EffectKind::Explosion {
+                rocket: Rocket::Rank,
+            },
         ] {
             assert!(!effect(kind).births(None, 0.1).is_empty(), "{kind:?}");
             assert_eq!(effect(kind).births(None, kind.lasts()), []);
@@ -560,6 +793,8 @@ mod tests {
             EffectKind::Biting,
             EffectKind::Shedding,
             EffectKind::Sparkles { size: Vec3::ONE },
+            EffectKind::Sparks { way: Vec3::X },
+            trail(BLUE),
         ] {
             let effect = effect(kind);
             let born = |step: f32| {

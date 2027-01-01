@@ -616,6 +616,9 @@ mod tests {
             "fx/shake_burst.prefab, shake_burst: there is no prefab",
             "prefabs/gameplay/entities/dandelion.prefab, FluffFx: there is no prefab",
             "prefabs/gameplay/entities/dandelionspawn.prefab, SpeedLines: there is no prefab",
+            "prefabs/items/firework_launched.prefab, Spray: there is no prefab",
+            "prefabs/items/firework_launcher.prefab, Sparks: there is no prefab",
+            "prefabs/vfx/level_up_fx.prefab, RankUpText: there is no prefab",
             "textures/dev/blue_noise_256.vtex: there is no texture",
         ];
         assert_eq!(wardrobe.problems, problems);

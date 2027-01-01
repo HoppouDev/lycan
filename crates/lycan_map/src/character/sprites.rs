@@ -9,6 +9,8 @@ use crate::texture::Content;
 
 /// Is the component that shows a picture on particles.
 const SHOWN: &str = "Sandbox.ParticleSpriteRenderer";
+/// Is the component that shows a single picture without particles.
+const ALONE: &str = "Sandbox.SpriteRenderer";
 
 /// Is the picture with which the engine lets things vanish pixel by pixel.
 const NOISE: &str = "textures/dev/blue_noise_256.vtex";
@@ -32,11 +34,17 @@ pub enum Sprite {
     Fluff,
     /// Is a line that shows how fast someone flies away.
     Line,
+    /// Is a star of fireworks.
+    Star,
+    /// Is a spark that flies off a burning launcher.
+    Spark,
+    /// Says that somebody has a new rank.
+    Rank,
 }
 
 impl Sprite {
     /// Are all pictures, in the order of their numbers.
-    pub const ALL: [Sprite; 8] = [
+    pub const ALL: [Sprite; 11] = [
         Sprite::Sparkle,
         Sprite::Ripple,
         Sprite::Splash,
@@ -45,6 +53,9 @@ impl Sprite {
         Sprite::Noise,
         Sprite::Fluff,
         Sprite::Line,
+        Sprite::Star,
+        Sprite::Spark,
+        Sprite::Rank,
     ];
 
     /// Returns what its texture has.
@@ -68,6 +79,9 @@ impl Sprite {
                 "prefabs/gameplay/entities/dandelionspawn.prefab",
                 "SpeedLines",
             ),
+            Sprite::Star => ("prefabs/items/firework_launched.prefab", "Spray"),
+            Sprite::Spark => ("prefabs/items/firework_launcher.prefab", "Sparks"),
+            Sprite::Rank => ("prefabs/vfx/level_up_fx.prefab", "RankUpText"),
             Sprite::Drop => ("fx/shake_burst.prefab", "shake_burst"),
         }
     }
@@ -79,9 +93,19 @@ impl Sprite {
         let (file, name) = self.source();
         let prefab = folders.open(file, "prefab")?.json()?;
         let prefab = Prefab::new(&prefab["RootObject"]);
-        let mut shown = prefab.all(SHOWN);
-        let shown = shown.find(|(object, _)| object.value["Name"] == name);
-        let picture = shown.and_then(|(_, component)| sprite(component));
+        let picture = if self == Sprite::Rank {
+            // It is off until its rocket bursts, so no list of what is shown has it.
+            let objects = prefab.objects().iter();
+            let mut named = objects.filter(|object| object.value["Name"] == name);
+            let components = named.find_map(|object| object.value["Components"].as_array());
+            let mut components = components.into_iter().flatten();
+            components.find(|one| one["__type"] == ALONE)
+        } else {
+            let mut shown = prefab.all(SHOWN);
+            let shown = shown.find(|(object, _)| object.value["Name"] == name);
+            shown.map(|(_, component)| component)
+        };
+        let picture = picture.and_then(sprite);
         Ok(picture.ok_or(Error::Missing("picture"))?.to_owned())
     }
 }

@@ -41,10 +41,20 @@ pub(in crate::map) enum Sort {
     Fluff,
     /// Is a line along the way of someone who flies away.
     Line,
+    /// Flies off a burning launcher.
+    Spark,
+    /// Is a star of fireworks that shines.
+    Star,
+    /// Is a star that a rocket leaves behind, which only has a color.
+    Ember,
+    /// Is the light around what shines.
+    Glow,
+    /// Is the text over somebody with a new rank.
+    Rank,
 }
 
 impl Sort {
-    const ALL: [Sort; 8] = [
+    const ALL: [Sort; 13] = [
         Sort::Spray,
         Sort::Ring,
         Sort::Bubble,
@@ -53,6 +63,11 @@ impl Sort {
         Sort::Ball,
         Sort::Fluff,
         Sort::Line,
+        Sort::Spark,
+        Sort::Star,
+        Sort::Ember,
+        Sort::Glow,
+        Sort::Rank,
     ];
 
     /// Returns how many of them can be there at once.
@@ -60,10 +75,11 @@ impl Sort {
     /// This is more than twice of what ten people need, because old ones still take up places right after a jump.
     fn most(self) -> u32 {
         match self {
-            Sort::Ring | Sort::Sparkle => 512,
+            Sort::Ring | Sort::Sparkle | Sort::Glow | Sort::Rank => 512,
             Sort::Drop => 1024,
             Sort::Spray | Sort::Line => 2048,
             Sort::Bubble | Sort::Ball | Sort::Fluff => 4096,
+            Sort::Spark | Sort::Star | Sort::Ember => 8192,
         }
     }
 
@@ -78,12 +94,20 @@ impl Sort {
             Sort::Ball => Sprite::Noise,
             Sort::Fluff => Sprite::Fluff,
             Sort::Line => Sprite::Line,
+            Sort::Spark => Sprite::Spark,
+            Sort::Star | Sort::Ember | Sort::Glow => Sprite::Star,
+            Sort::Rank => Sprite::Rank,
         }
     }
 
     /// Returns whether the light of the map falls on it, which the game leaves out for some.
     fn is_lit(self) -> bool {
-        !matches!(self, Sort::Drop | Sort::Sparkle | Sort::Fluff | Sort::Line)
+        matches!(self, Sort::Spray | Sort::Ring | Sort::Bubble | Sort::Ball)
+    }
+
+    /// Returns whether it only adds light to what is behind it.
+    fn is_bright(self) -> bool {
+        matches!(self, Sort::Spark | Sort::Star | Sort::Glow)
     }
 
     /// Returns the function in `looks.wesl` that shows it.
@@ -97,6 +121,11 @@ impl Sort {
             Sort::Ball => "ball",
             Sort::Fluff => "fluff",
             Sort::Line => "line",
+            Sort::Spark => "spark",
+            Sort::Star => "star",
+            Sort::Ember => "ember",
+            Sort::Glow => "glow",
+            Sort::Rank => "rank",
         }
     }
 
@@ -108,6 +137,7 @@ impl Sort {
         module.add_texture_slot("picture", SlotDimension::D2);
         let alpha = match self {
             Sort::Ball => AlphaMode::Mask(module.lit(0.5)),
+            _ if self.is_bright() => AlphaMode::Add,
             _ => AlphaMode::Blend,
         };
         EffectAsset::new(self.most(), SpawnerSettings::default(), module)

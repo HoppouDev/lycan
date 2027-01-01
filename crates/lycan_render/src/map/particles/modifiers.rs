@@ -26,7 +26,7 @@ const ATTRIBUTES: &[Attribute] = &[
 const FLIGHT: &str =
     "import lycan_render::map::particles::flight::{Flight, Forces, STEP, flown, steps_until};\n";
 
-const LOOKS: &str = "import lycan_render::map::particles::looks::{BRIGHTEST, Seen, SORT, in_air, is_solid, lit, soft, solid};\n";
+const LOOKS: &str = "import lycan_render::map::particles::looks::{Seen, SORT, halo, in_air, is_solid, lit, shining, soft, solid, visible};\n";
 
 /// Lets balls vanish pixel by pixel, both in the prepass and in the picture.
 const KEPT: &str = "
@@ -43,9 +43,16 @@ const BALL: &str = "
 ";
 /// Puts a particle into the air, and limits its light because the game has bloom for the rest.
 const AIR: &str = "
-    color = vec4<f32>(min(color.rgb, vec3<f32>(BRIGHTEST)), color.a);
+    color = vec4<f32>(visible(color.rgb), color.a);
     color = in_air(color, in.position, material_texture_0, material_sampler_0);
 ";
+/// Does the same with something that only adds light, in front of which the haze must not shine again.
+const LIGHT: &str = "
+    color = vec4<f32>(visible(color.rgb), color.a);
+    color = shining(color, in.position, material_texture_0, material_sampler_0);
+";
+/// Shows a round light instead of a picture.
+const HALO: &str = "    color.a *= halo(uv);\n";
 /// Shows a square with a picture.
 const PICTURE: &str = "    color *= textureSample(material_texture_1, material_sampler_1, uv);\n";
 
@@ -160,7 +167,9 @@ pub(super) fn look(sort: Sort) -> Look {
                 Sort::Line => "    color.a *= soft(in.position);\n",
                 _ => "",
             };
-            [PICTURE, light, soft, AIR].concat()
+            let shape = if sort == Sort::Glow { HALO } else { PICTURE };
+            let air = if sort.is_bright() { LIGHT } else { AIR };
+            [shape, light, soft, air].concat()
         }
     };
     Look {

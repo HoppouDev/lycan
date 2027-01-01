@@ -6,9 +6,10 @@ import lycan_render::map::haze::haze::{behind_haze, haze_until};
 import lycan_render::map::materials::behind::depth_behind;
 import lycan_render::map::materials::light::{light_on, rough, shown};
 import lycan_render::map::materials::units::INCH;
+import lycan_render::map::particles::curve::{between, curve};
 import lycan_render::map::sprites::light::light_at;
 
-/// Is the brightest that anything gets, because the game has bloom for the rest.
+/// Is the brightest that anything gets.
 const BRIGHTEST: f32 = 8.0;
 /// Are how many pictures a splash has, and how many cells are on each side of its texture.
 const PICTURES: f32 = 36.0;
@@ -19,6 +20,13 @@ const SHEET: f32 = 8.0;
 const LONG: f32 = 1.5;
 /// Is how far from what is behind them lines are as bright as anywhere, in inches.
 const SOFT: f32 = 27.48;
+
+/// Says which star one is, in the same order as `Star` in `points.rs`.
+const FLASH: f32 = 0.0;
+const LARGE: f32 = 1.0;
+const TIP: f32 = 3.0;
+/// Is for how many seconds of its way the star of an explosion is longer.
+const BLUR: f32 = 0.008;
 
 /// Is a particle at the shown moment.
 struct Seen {
@@ -44,19 +52,6 @@ struct Drawn {
 /// Returns how far a splash or a ring has grown after a share of its time, which is fast at first.
 fn grown(share: f32) -> f32 {
     return share * (1.8867 + share * (0.3411 * share - 1.2277));
-}
-
-/// Returns the height between two points of a curve that is flat at both of them.
-fn between(one: vec2<f32>, other: vec2<f32>, at: f32) -> f32 {
-    return mix(one.y, other.y, smoothstep(one.x, other.x, at));
-}
-
-/// Returns the height between two points of a curve that leaves the first and reaches the second with these slopes.
-fn curve(one: vec2<f32>, other: vec2<f32>, slopes: vec2<f32>, at: f32) -> f32 {
-    let wide = other.x - one.x;
-    let share = saturate((at - one.x) / wide);
-    let rest = 1.0 - share;
-    return between(one, other, at) + wide * share * rest * (slopes.x * rest - slopes.y * share);
 }
 
 /// Returns a square that looks at the camera and is turned to the left by this many radians.
@@ -158,10 +153,7 @@ fn soft(pixel: vec4<f32>) -> f32 {
 /// Shows the balls of dust behind someone who slides, whose alpha says how many of their pixels are left.
 fn ball(seen: Seen, uv: vec2<f32>) -> Drawn {
     let share = seen.share;
-    let top = vec2<f32>(0.03325, 1.0);
-    let large = 3.0 * select(
-        curve(top, vec2<f32>(1.0, 0.0), vec2<f32>(0.0561, -2.9153), share),
-        curve(vec2<f32>(0.0), top, vec2<f32>(9.3333, 0.0561), share), share < top.x);
+    let large = 3.0 * flared(share);
     let peak = vec2<f32>(0.07704, 1.46089);
     let small = select(
         curve(peak, vec2<f32>(1.0, 0.0), vec2<f32>(0.0, -4.3001), share),
@@ -169,6 +161,79 @@ fn ball(seen: Seen, uv: vec2<f32>) -> Drawn {
     let size = vec2<f32>(seen.shape.x * mix(large, small, seen.shape.y));
     let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left(share));
     return Drawn(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), size, uv, color);
+}
+
+/// Returns how large the sparks and embers of fireworks are, which are there almost at once.
+fn flared(share: f32) -> f32 {
+    let top = vec2<f32>(0.03325, 1.0);
+    return select(
+        curve(top, vec2<f32>(1.0, 0.0), vec2<f32>(0.0561, -2.9153), share),
+        curve(vec2<f32>(0.0), top, vec2<f32>(9.3333, 0.0561), share), share < top.x);
+}
+
+/// Shows sparks, which are as long as the way of a tenth of a second.
+fn spark(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let full = seen.shape.x;
+    let age = seen.share * seen.shape.y;
+    let long = min(length(seen.velocity) * 0.1 * 0.8388 * min(age / 0.2, 1.0), full);
+    let size = vec2<f32>(min(full * flared(seen.share), long), long);
+    return along_way(seen, size, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, left(seen.share)));
+}
+
+/// Shows stars that shine, which are those of a flash, of an explosion, of a smaller one or at the tip of a rocket.
+fn star(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let share = seen.share;
+    let top = vec2<f32>(0.2, 1.0);
+    let end = vec2<f32>(1.0, 0.0);
+    let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left(share));
+    if seen.shape.y == TIP {
+        return facing(vec2<f32>(seen.shape.x), seen.shape.w, uv, seen.color);
+    }
+    if seen.shape.y == FLASH {
+        let width = select(
+            curve(top, end, vec2<f32>(-1.643, -0.3596), share),
+            curve(vec2<f32>(0.0, 0.43), top, vec2<f32>(9.097, -1.643), share), share < top.x);
+        return facing(vec2<f32>(seen.shape.x * width), seen.shape.w, uv, color);
+    }
+    let slopes = select(vec2<f32>(0.0561, -2.9153), vec2<f32>(-0.377, -0.768), seen.shape.y == LARGE);
+    let width = seen.shape.x * select(
+        curve(top, end, slopes, share),
+        curve(vec2<f32>(0.0), top, vec2<f32>(9.3333, slopes.x), share), share < top.x);
+    // Shortcut: the game draws copies along the way instead, do the same if stars ever look too long.
+    let long = width + length(seen.velocity) * BLUR;
+    return along_way(seen, vec2<f32>(width, long), uv, color);
+}
+
+/// Shows what a rocket leaves behind.
+fn ember(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left(seen.share));
+    return facing(vec2<f32>(seen.shape.x * flared(seen.share)), seen.shape.w, uv, color);
+}
+
+/// Shows the light around something that shines.
+// Shortcut: the game has bloom for the whole picture, drop this once lycan has it too.
+fn glow(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let rest = 1.0 - seen.share;
+    return facing(vec2<f32>(seen.shape.x), 0.0, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, rest * rest));
+}
+
+/// Shows the text over somebody with a new rank, which pops up and fades later.
+fn rank(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let width = seen.shape.x * mix(0.3, 1.0, smoothstep(0.0, 0.05, seen.share));
+    let there = 1.0 - smoothstep(0.75, 1.0, seen.share);
+    let size = vec2<f32>(width, width * seen.shape.z);
+    return facing(size, 0.0, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, there));
+}
+
+/// Returns how bright a round light is at a place in its square.
+fn halo(uv: vec2<f32>) -> f32 {
+    let away = length(uv - 0.5) * 2.0;
+    return pow(saturate(1.0 - away), 2.0);
+}
+
+/// Returns a color that is not too bright to be seen, because the game has bloom for the rest.
+fn visible(color: vec3<f32>) -> vec3<f32> {
+    return color * min(1.0, BRIGHTEST / max(max(color.r, max(color.g, color.b)), 1e-4));
 }
 
 /// Returns whether a pixel of something that vanishes is still there (`SurfaceFadeDither`).
@@ -202,4 +267,11 @@ fn in_air(color: vec4<f32>, pixel: vec4<f32>, haze: texture_3d<f32>, haze_sample
     let ahead = -depth_ndc_to_view_z(pixel.z) / INCH;
     let there = haze_until(haze, haze_sampler, on_view, ahead);
     return vec4<f32>(behind_haze(color.rgb, there), color.a);
+}
+
+/// Returns the same for something that only adds light, in front of which the haze is there already.
+fn shining(color: vec4<f32>, pixel: vec4<f32>, haze: texture_3d<f32>, haze_sampler: sampler) -> vec4<f32> {
+    let dark = in_air(vec4<f32>(0.0, 0.0, 0.0, color.a), pixel, haze, haze_sampler);
+    let bright = in_air(color, pixel, haze, haze_sampler);
+    return vec4<f32>(bright.rgb - dark.rgb, bright.a);
 }

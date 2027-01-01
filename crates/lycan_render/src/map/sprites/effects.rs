@@ -80,6 +80,29 @@ pub enum EffectKind {
         /// Is how fast they fly, in inches per second.
         velocity: Vec3,
     },
+    /// Are the sparks that fly off a launcher in a part of its time, seen from the launcher.
+    Sparks {
+        /// Is how far the launcher moves meanwhile, in inches.
+        way: Vec3,
+    },
+    /// Is the light at a launcher when its rocket starts, seen from the launcher.
+    Launch,
+    /// Is what a rocket leaves behind in a part of its time.
+    Trail {
+        /// Says what flies there.
+        rocket: Rocket,
+        /// Is how far it flies meanwhile, in inches.
+        way: Vec3,
+        /// Is how far it came before, in inches.
+        far: f32,
+        /// Is for how many seconds it has flown already.
+        since: f32,
+    },
+    /// Is a rocket that bursts.
+    Explosion {
+        /// Says what bursts there.
+        rocket: Rocket,
+    },
     /// Is the splash of a fish that leaves the water.
     Leap {
         /// Says whether it is a large one.
@@ -87,7 +110,24 @@ pub enum EffectKind {
     },
 }
 
+/// Says for what a rocket is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rocket {
+    /// Comes from the launcher of a player.
+    Player {
+        /// Is its color, which is far brighter than white.
+        color: Vec3,
+    },
+    /// Celebrates a raid that was won.
+    Raid,
+    /// Celebrates somebody with a new rank.
+    Rank,
+}
+
 impl EffectKind {
+    /// Is how many seconds of sparks or of a trail belong to one effect.
+    pub const PART: f32 = 0.05;
+
     /// Returns after how many seconds nothing is left of it, unless it goes on until something ends it.
     #[must_use]
     pub fn lasts(self) -> f32 {
@@ -95,6 +135,10 @@ impl EffectKind {
             EffectKind::Print { .. } => 12.0,
             EffectKind::Fluff => 3.0,
             EffectKind::Line { .. } => 0.4,
+            EffectKind::Sparks { .. } => EffectKind::PART + 0.8,
+            EffectKind::Launch => 0.25,
+            EffectKind::Trail { .. } => EffectKind::PART + 2.0,
+            EffectKind::Explosion { .. } => 2.0,
             _ => 2.5,
         }
     }

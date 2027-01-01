@@ -45,7 +45,7 @@ pub use self::map::line::Line;
 pub use self::map::objects::{Object, Objects};
 pub use self::map::ready::Ready;
 pub use self::map::repaint::Repaint;
-pub use self::map::sprites::effects::{Effect, EffectKind, Effects};
+pub use self::map::sprites::effects::{Effect, EffectKind, Effects, Rocket};
 pub use self::map::things::{Flops, Thing, Way};
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};
 pub use self::rest::{HIGH, Halved, Rest};
@@ -153,6 +153,7 @@ fn embed_shaders(app: &mut App) {
     embedded_asset!(app, "map/blur/mask.wesl");
     embedded_asset!(app, "map/blur/shrink.wesl");
     embedded_asset!(app, "map/sprites/clouds.wesl");
+    load_shader_library!(app, "map/particles/curve.wesl");
     load_shader_library!(app, "map/particles/flight.wesl");
     load_shader_library!(app, "map/particles/looks.wesl");
     load_shader_library!(app, "map/particles/rain.wesl");

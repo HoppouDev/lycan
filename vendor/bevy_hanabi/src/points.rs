@@ -29,7 +29,7 @@ pub struct SpawnPoint {
     pub pace: f32,
     /// Is a random number for whatever its sort picks.
     pub pick: f32,
-    /// Is 1 if the gravity only grows up to its value over the whole life, and 0 if it stays the same.
+    /// Is 1 if the gravity only grows up to its value over the whole life, 0 if it stays the same, and 2 for a curve of its own.
     pub ramp: f32,
 }
 

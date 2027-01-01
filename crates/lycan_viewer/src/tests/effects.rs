@@ -4,7 +4,7 @@ use std::f32::consts::PI;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_render::{Cast, Costumes, EffectKind, Land};
+use lycan_render::{Cast, Costumes, EffectKind, Land, Rocket};
 
 use super::{
     color_at, draw, largest_difference, light, open_with_someone_at, put_camera, take_last_picture,
@@ -277,4 +277,68 @@ fn every_dandelion_has_a_top_that_loses_fluff() {
     let (top, fluff) = look(false);
     assert!(top.blue < 1.5 * top.red + 0.1, "{top:?} is still there");
     assert_eq!(fluff, 0, "fluff is there without a map");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn fireworks_add_their_light_and_color_to_what_is_behind_them() {
+    // Each moment has something else to see, which is mostly blue or red.
+    let blue = Rocket::Player {
+        color: vec3(0.0, 3.285, 24.638),
+    };
+    let burst = EffectKind::Explosion { rocket: blue };
+    let gold = EffectKind::Explosion {
+        rocket: Rocket::Raid,
+    };
+    let trail = EffectKind::Trail {
+        rocket: blue,
+        way: Vec3::Z * 60.0,
+        far: 0.0,
+        since: 1.0,
+    };
+    let sparks = EffectKind::Sparks { way: Vec3::ZERO };
+    for (kind, millis, is_blue) in [
+        (sparks, 3100, false),
+        (EffectKind::Launch, 3050, false),
+        (trail, 3300, true),
+        (burst, 3200, true),
+        (gold, 3200, false),
+    ] {
+        let mut stage = stage_with(kind, 0.05);
+        let mut look = |millis| {
+            go_to(&mut stage, millis);
+            draw(&mut stage, 2);
+            take_picture(&mut stage)
+        };
+        let (before, shown) = (look(2900), look(millis));
+        let size = shown.size();
+        let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+        let changes = pixels
+            .map(|pixel| color_at(&shown, pixel).to_vec3() - color_at(&before, pixel).to_vec3());
+        let changes: Vec<Vec3> = changes.collect();
+        let darker = changes.iter().filter(|change| change.max_element() < -0.02);
+        assert_eq!(darker.count(), 0, "{kind:?} hides something");
+        let colored = changes.iter().filter(|change| match is_blue {
+            true => change.z > change.x + 0.1,
+            false => change.x > change.z + 0.1,
+        });
+        let count = colored.count();
+        assert!(count > 60, "only {count} pixels show {kind:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_new_rank_shows_its_text_until_it_fades() {
+    let rocket = Rocket::Rank;
+    let mut stage = stage_with(EffectKind::Explosion { rocket }, 0.0);
+    // All stars are gone after a second, and the picture of the sample is white.
+    let mut count = |millis| {
+        go_to(&mut stage, millis);
+        draw(&mut stage, 2);
+        bright(&take_picture(&mut stage)).1
+    };
+    let [shown, gone] = [4200, 5050].map(&mut count);
+    assert!(shown > 200, "only {shown} pixels show the text");
+    assert_eq!(gone, 0);
 }
