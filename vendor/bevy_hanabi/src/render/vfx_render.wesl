@@ -1,4 +1,8 @@
+{{IMPORTS}}
+@if(PREPASS)
 import bevy_render::view::View;
+@if(!PREPASS)
+import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_hanabi::render::vfx_common::{
     IndirectBuffer, SimParams, Spawner, BatchInfo,
     seed, tau, pcg_hash, to_float01, frand, frand2, frand3, frand4,
@@ -18,7 +22,8 @@ struct ParticleBuffer {
 }
 
 struct VertexOutput {
-    @builtin(position) position: vec4<f32>,
+    // Without it, particles get holes against their own prepass.
+    @invariant @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
     @if(NEEDS_UV)
     @location(1) uv: vec2<f32>,
@@ -28,9 +33,9 @@ struct VertexOutput {
     @location(3) @interpolate(flat) slab_particle_index: u32,
 }
 
-// Global bindings
+// Global bindings, which are those of Bevy outside of the prepass
+@if(PREPASS)
 @group(0) @binding(0) var<uniform> view: View;
-@group(0) @binding(1) var<uniform> sim_params : SimParams;
 
 // Per-batch bindings
 @group(1) @binding(0) var<storage, read> particle_buffer : ParticleBuffer;
@@ -285,6 +290,16 @@ fn vertex(
     return out;
 }
 
+@if(PREPASS)
+@fragment
+fn depth(in: VertexOutput) {
+    // Every masked effect has to bring this function.
+    if !is_kept(in) {
+        discard;
+    }
+}
+
+@if(!PREPASS)
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // Read fragment inputs

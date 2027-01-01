@@ -209,6 +209,8 @@ pub struct ShaderWriter<'a> {
     /// This contains optional WGSL code emitted at shader top level. This
     /// generally contains functions called from `main_code`.
     pub extra_code: String,
+    /// Are `import` lines for the top of the shader.
+    pub imports: String,
     /// Layout of properties for the current effect.
     pub property_layout: &'a PropertyLayout,
     /// Layout of attributes of a particle for the current effect.
@@ -238,6 +240,7 @@ impl<'a> ShaderWriter<'a> {
         Self {
             main_code: String::new(),
             extra_code: String::new(),
+            imports: String::new(),
             property_layout,
             particle_layout,
             texture_layout,
@@ -392,6 +395,8 @@ pub struct RenderContext<'a> {
     /// Extra functions emitted at top level, which `vertex_code` and
     /// `fragment_code` can call.
     pub render_extra: String,
+    /// Are `import` lines for the top of the shader.
+    pub imports: String,
     /// Texture layout.
     pub texture_layout: &'a TextureLayout,
     /// Effect textures.
@@ -429,6 +434,7 @@ impl<'a> RenderContext<'a> {
             vertex_code: String::new(),
             fragment_code: String::new(),
             render_extra: String::new(),
+            imports: String::new(),
             texture_layout,
             textures: vec![],
             sprite_grid_size: None,

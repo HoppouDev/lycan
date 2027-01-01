@@ -53,8 +53,9 @@ use bevy::{
             AlphaMask3d, Opaque3d, Opaque3dBatchSetKey, Opaque3dBinKey, Transparent3d,
             CORE_3D_DEPTH_FORMAT,
         },
-        prepass::{OpaqueNoLightmap3dBatchSetKey, OpaqueNoLightmap3dBinKey},
+        prepass::{AlphaMask3dPrepass, OpaqueNoLightmap3dBatchSetKey, OpaqueNoLightmap3dBinKey},
     },
+    pbr::{MeshPipeline, MeshPipelineKey, MeshViewBindGroup, ViewKeyCache},
     render::{
         mesh::allocator::MeshSlabs,
         render_phase::{BinnedPhaseItem, ViewBinnedRenderPhases},
@@ -77,7 +78,7 @@ use crate::{
     },
     AlphaMode, Attribute, CompiledParticleEffect, EffectProperties, EffectShaders,
     EffectSimulation, EffectSpawner, EffectVisibilityClass, HanabiMainCamera, ParticleLayout,
-    PropertyLayout, SimulationCondition, TextureLayout,
+    PropertyLayout, SimulationCondition, SpawnPoint, SpawnPoints, TextureLayout,
 };
 
 mod aligned_buffer_vec;
@@ -436,8 +437,8 @@ pub(crate) struct GpuSpawnerParams {
     /// effect's slab (if the effect has a parent effect), in number of
     /// particles (row index). This is ignored if the effect has no parent.
     parent_slab_offset: u32,
-    // For Pod
-    _padding0: u32,
+    /// Is the number of the first of its points in the buffer with those of all effects.
+    first_point: u32,
 }
 
 impl GpuSpawnerParams {
@@ -1057,9 +1058,13 @@ impl FromWorld for DispatchIndirectPipeline {
         trace!("GpuSimParams: min_size={}", GpuSimParams::min_size());
         let sim_params_bind_group_layout_desc = BindGroupLayoutDescriptor::new(
             "hanabi:bgl:dispatch_indirect:sim_params",
-            &BindGroupLayoutEntries::single(
+            &BindGroupLayoutEntries::sequential(
                 ShaderStages::COMPUTE,
-                uniform_buffer::<GpuSimParams>(false),
+                (
+                    uniform_buffer::<GpuSimParams>(false),
+                    // @group(0) @binding(1) var<storage, read> spawn_points : array<SpawnPoint>;
+                    storage_buffer_read_only_sized(false, None),
+                ),
             ),
         );
 
@@ -1831,9 +1836,13 @@ impl Default for ParticlesInitPipeline {
         let sim_params_layout_desc = BindGroupLayoutDescriptor::new(
             "hanabi:bgl:vfx_init:sim_params@0",
             // @group(0) @binding(0) var<uniform> sim_params: SimParams;
-            &BindGroupLayoutEntries::single(
+            &BindGroupLayoutEntries::sequential(
                 ShaderStages::COMPUTE,
-                uniform_buffer::<GpuSimParams>(false),
+                (
+                    uniform_buffer::<GpuSimParams>(false),
+                    // @group(0) @binding(1) var<storage, read> spawn_points : array<SpawnPoint>;
+                    storage_buffer_read_only_sized(false, None),
+                ),
             ),
         );
 
@@ -2123,6 +2132,12 @@ pub(crate) struct ParticleRenderPipelineKey {
     target_format: TextureFormat,
     /// Layout of the spawner@2 bind group this pipeline was specialized with.
     spawner_bind_group_layout_desc: BindGroupLayoutDescriptor,
+    /// Is the layout of the view@0 bind group, which is that of Bevy outside of the prepass.
+    view_layout_desc: BindGroupLayoutDescriptor,
+    /// Key: DEPTH_PREPASS
+    has_depth_prepass: bool,
+    /// Key: PREPASS
+    is_prepass: bool,
 }
 
 #[derive(Clone, Copy, Default, Hash, PartialEq, Eq, Debug)]
@@ -2163,7 +2178,7 @@ impl SpecializedRenderPipeline for ParticlesRenderPipeline {
         );
 
         let layout = vec![
-            self.view_layout_desc.clone(),
+            key.view_layout_desc.clone(),
             particle_bind_group_layout_desc,
             key.spawner_bind_group_layout_desc.clone(),
         ];
@@ -2171,6 +2186,12 @@ impl SpecializedRenderPipeline for ParticlesRenderPipeline {
         let mut shader_defs = vec![];
         if !key.texture_layout.layout.is_empty() {
             shader_defs.push("HAS_MATERIAL".into());
+        }
+        if key.is_prepass {
+            shader_defs.push("PREPASS".into());
+        }
+        if key.has_depth_prepass {
+            shader_defs.push("DEPTH_PREPASS".into());
         }
 
         let vertex_buffer_layout = key.mesh_layout.as_ref().and_then(|mesh_layout| {
@@ -2247,7 +2268,11 @@ impl SpecializedRenderPipeline for ParticlesRenderPipeline {
                     | ParticleRenderAlphaMaskPipelineKey::Opaque
             )),
             // Bevy uses reverse-Z, so GreaterEqual really means closer
-            depth_compare: Some(CompareFunction::GreaterEqual),
+            // Blended ones look into the prepass themselves, because water writes its depth.
+            depth_compare: Some(match key.alpha_mask {
+                ParticleRenderAlphaMaskPipelineKey::Blend => CompareFunction::Always,
+                _ => CompareFunction::GreaterEqual,
+            }),
             stencil: StencilState::default(),
             bias: DepthBiasState::default(),
         };
@@ -2293,12 +2318,16 @@ impl SpecializedRenderPipeline for ParticlesRenderPipeline {
                 constants: default(),
                 shader: key.shader,
                 shader_defs,
-                entry_point: Some("fragment".into()),
-                targets: vec![Some(ColorTargetState {
-                    format,
-                    blend: Some(key.alpha_mode.into()),
-                    write_mask: ColorWrites::ALL,
-                })],
+                entry_point: Some(if key.is_prepass { "depth" } else { "fragment" }.into()),
+                targets: if key.is_prepass {
+                    vec![]
+                } else {
+                    vec![Some(ColorTargetState {
+                        format,
+                        blend: Some(key.alpha_mode.into()),
+                        write_mask: ColorWrites::ALL,
+                    })]
+                },
             }),
             primitive: PrimitiveState {
                 front_face: FrontFace::Ccw,
@@ -2361,6 +2390,8 @@ pub(crate) struct ExtractedSpawner {
     /// This is ignored if the effect is a child effect consuming GPU spawn
     /// events.
     pub spawn_count: u32,
+    /// Are the points at which the particles begin, if it has any.
+    pub points: Vec<SpawnPoint>,
     /// PRNG seed.
     pub prng_seed: u32,
     /// Global transform of the effect origin.
@@ -2633,6 +2664,7 @@ pub(crate) fn extract_effects(
             &CompiledParticleEffect,
             Option<Ref<EffectProperties>>,
             &GlobalTransform,
+            Option<&SpawnPoints>,
         )>,
     >,
     // Render world effects extracted from a previous frame, if any
@@ -2654,11 +2686,12 @@ pub(crate) fn extract_effects(
         main_entity,
         render_entity,
         maybe_inherited_visibility,
-        maybe_view_visibility,
+        _,
         effect_spawner,
         compiled_effect,
         maybe_properties,
         transform,
+        maybe_points,
     ) in q_effects.iter()
     {
         // Check if shaders are configured
@@ -2679,8 +2712,7 @@ pub(crate) fn extract_effects(
 
         let is_visible = maybe_inherited_visibility
             .map(|cv| cv.get())
-            .unwrap_or(true)
-            && maybe_view_visibility.map(|cv| cv.get()).unwrap_or(true);
+            .unwrap_or(true);
 
         let mut cmd = commands.entity(render_entity);
 
@@ -2764,7 +2796,8 @@ pub(crate) fn extract_effects(
 
         // Extract the spawner data
         let new_spawner = ExtractedSpawner {
-            spawn_count: effect_spawner.spawn_count,
+            spawn_count: maybe_points.map_or(effect_spawner.spawn_count, |points| points.0.len() as u32),
+            points: maybe_points.map(|points| points.0.clone()).unwrap_or_default(),
             prng_seed: compiled_effect.prng_seed,
             transform: *transform,
             is_visible,
@@ -2803,7 +2836,7 @@ pub(crate) fn extract_effects(
 
         // Extract the parent, if any, and resolve its render entity
         let parent_render_entity = if let Some(main_entity) = compiled_effect.parent {
-            let Ok((_, render_entity, _, _, _, _, _, _)) = q_effects.get(main_entity) else {
+            let Ok((_, render_entity, _, _, _, _, _, _, _)) = q_effects.get(main_entity) else {
                 error!(
                     "Failed to resolve render entity of parent with main entity {:?}.",
                     main_entity
@@ -3060,6 +3093,8 @@ pub struct EffectsMeta {
     /// for the active effect instances.
     // Note: we're still binding individual spawners in vfx_sort_fill.
     spawner_buffer: AlignedBufferVec<GpuSpawnerParams>,
+    /// Has the points of all effects, and one more, because a buffer cannot be empty.
+    spawn_points: RawBufferVec<SpawnPoint>,
     /// Global shared GPU buffer storing the various indirect dispatch args
     /// structs for the indirect dispatch of the Update pass.
     dispatch_indirect_args_buffer: GpuBuffer<GpuDispatchIndirectArgs>,
@@ -3120,6 +3155,7 @@ impl EffectsMeta {
                 Some(item_align.into()),
                 Some("hanabi:buffer:spawner".to_string()),
             ),
+            spawn_points: RawBufferVec::new(BufferUsages::STORAGE),
             dispatch_indirect_args_buffer: GpuBuffer::new(
                 BufferUsages::STORAGE | BufferUsages::INDIRECT,
                 Some("hanabi:buffer:dispatch_indirect_args".to_string()),
@@ -4472,6 +4508,8 @@ pub(crate) fn prepare_batch_inputs(
     // Clear per-instance buffers, which are filled below and re-uploaded each
     // frame
     effects_meta.spawner_buffer.clear();
+    effects_meta.spawn_points.clear();
+    effects_meta.spawn_points.push(SpawnPoint::default());
     effects_meta.dispatch_indirect_args_buffer.clear();
 
     // Build batcher inputs from extracted effects, updating all cached
@@ -4595,7 +4633,7 @@ pub(crate) fn prepare_batch_inputs(
         let parent_slab_offset = maybe_cached_child_info.map(|cci| cci.parent_slab_offset);
 
         assert!(cached_effect_metadata.table_id.is_valid());
-        let gpu_spawner_params = GpuSpawnerParams::new(
+        let mut gpu_spawner_params = GpuSpawnerParams::new(
             &extracted_spawner.transform,
             extracted_spawner.spawn_count,
             extracted_spawner.prng_seed,
@@ -4604,6 +4642,10 @@ pub(crate) fn prepare_batch_inputs(
             cached_effect_metadata.table_id,
             maybe_cached_draw_indirect_args,
         );
+        gpu_spawner_params.first_point = effects_meta.spawn_points.len() as u32;
+        effects_meta
+            .spawn_points
+            .extend(extracted_spawner.points.iter().copied());
 
         trace!("Updating cached effect at entity {render_entity:?}...");
         let mut cmd = commands.entity(render_entity);
@@ -5380,6 +5422,23 @@ impl EffectBindGroups {
     }
 }
 
+/// Knows how Bevy binds the camera, the lights and the depth of a view.
+#[derive(SystemParam)]
+pub struct ViewLayouts<'w> {
+    keys: Res<'w, ViewKeyCache>,
+    meshes: Option<Res<'w, MeshPipeline>>,
+}
+
+impl ViewLayouts<'_> {
+    /// Returns the layout for a view, and whether it has a picture of the depth.
+    fn find(&self, view: &ExtractedView) -> Option<(BindGroupLayoutDescriptor, bool)> {
+        let key = *self.keys.get(&view.retained_view_entity)?;
+        let layout = self.meshes.as_ref()?.get_view_layout(key.into());
+        let has_depth = key.contains(MeshPipelineKey::DEPTH_PREPASS);
+        Some((layout.main_layout, has_depth))
+    }
+}
+
 #[derive(SystemParam)]
 pub struct QueueEffectsReadOnlyParams<'w, 's> {
     effects_meta: Res<'w, EffectsMeta>,
@@ -5393,6 +5452,8 @@ pub struct QueueEffectsReadOnlyParams<'w, 's> {
     draw_functions_alpha_mask: Res<'w, DrawFunctions<AlphaMask3d>>,
     #[cfg(feature = "3d")]
     draw_functions_opaque: Res<'w, DrawFunctions<Opaque3d>>,
+    draw_functions_prepass: Res<'w, DrawFunctions<AlphaMask3dPrepass>>,
+    view_layouts: ViewLayouts<'w>,
     marker: PhantomData<&'s usize>,
 }
 
@@ -5405,6 +5466,7 @@ fn emit_sorted_draw<T, F>(
     render_pipeline: &mut ParticlesRenderPipeline,
     mut specialized_render_pipelines: Mut<SpecializedRenderPipelines<ParticlesRenderPipeline>>,
     property_cache: &PropertyCache,
+    view_layouts: &ViewLayouts,
     render_meshes: &RenderAssets<RenderMesh>,
     pipeline_cache: &PipelineCache,
     make_phase_item: F,
@@ -5556,6 +5618,10 @@ fn emit_sorted_draw<T, F>(
                     )
                 });
 
+            let Some((view_layout_desc, has_depth_prepass)) = view_layouts.find(view) else {
+                continue;
+            };
+            let is_prepass = false;
             #[cfg(feature = "trace")]
             let _span_specialize = bevy::log::info_span!("specialize").entered();
             let render_pipeline_id = specialized_render_pipelines.specialize(
@@ -5579,6 +5645,9 @@ fn emit_sorted_draw<T, F>(
                     msaa_samples: msaa.samples(),
                     target_format: view.target_format,
                     spawner_bind_group_layout_desc: spawner_bind_group_layout_desc.clone(),
+                    view_layout_desc,
+                    has_depth_prepass,
+                    is_prepass,
                 },
             );
             #[cfg(feature = "trace")]
@@ -5613,6 +5682,7 @@ fn emit_binned_draw<T, F, G>(
     render_pipeline: &mut ParticlesRenderPipeline,
     mut specialized_render_pipelines: Mut<SpecializedRenderPipelines<ParticlesRenderPipeline>>,
     property_cache: &PropertyCache,
+    view_layouts: &ViewLayouts,
     pipeline_cache: &PipelineCache,
     render_meshes: &RenderAssets<RenderMesh>,
     mesh_allocator: &MeshAllocator,
@@ -5620,6 +5690,7 @@ fn emit_binned_draw<T, F, G>(
     make_bin_key: G,
     #[cfg(all(feature = "2d", feature = "3d"))] pipeline_mode: PipelineMode,
     alpha_mask: ParticleRenderAlphaMaskPipelineKey,
+    is_prepass: bool,
 ) where
     T: BinnedPhaseItem,
     F: Fn(CachedRenderPipelineId, &EffectDrawBatch, &ExtractedView, MeshSlabs) -> T::BatchSetKey,
@@ -5765,6 +5836,13 @@ fn emit_binned_draw<T, F, G>(
                     )
                 });
 
+            let (view_layout_desc, has_depth_prepass) = if is_prepass {
+                (render_pipeline.view_layout_desc.clone(), false)
+            } else if let Some(found) = view_layouts.find(view) {
+                found
+            } else {
+                continue;
+            };
             #[cfg(feature = "trace")]
             let _span_specialize = bevy::log::info_span!("specialize").entered();
             let render_pipeline_id = specialized_render_pipelines.specialize(
@@ -5788,6 +5866,9 @@ fn emit_binned_draw<T, F, G>(
                     msaa_samples: msaa.samples(),
                     target_format: view.target_format,
                     spawner_bind_group_layout_desc: spawner_bind_group_layout_desc.clone(),
+                    view_layout_desc,
+                    has_depth_prepass,
+                    is_prepass,
                 },
             );
             #[cfg(feature = "trace")]
@@ -5835,9 +5916,10 @@ pub(crate) fn queue_effects(
     #[cfg(feature = "3d")] mut transparent_3d_render_phases: ResMut<
         ViewSortedRenderPhases<Transparent3d>,
     >,
-    #[cfg(feature = "3d")] (mut opaque_3d_render_phases, mut alpha_mask_3d_render_phases): (
+    #[cfg(feature = "3d")] (mut opaque_3d_render_phases, mut alpha_mask_3d_render_phases, mut alpha_mask_3d_prepass_phases): (
         ResMut<ViewBinnedRenderPhases<Opaque3d>>,
         ResMut<ViewBinnedRenderPhases<AlphaMask3d>>,
+        ResMut<ViewBinnedRenderPhases<AlphaMask3dPrepass>>,
     ),
     mut change_tick: Local<Tick>,
 ) {
@@ -5904,6 +5986,7 @@ pub(crate) fn queue_effects(
                 &mut render_pipeline,
                 specialized_render_pipelines.reborrow(),
                 property_cache,
+                &read_params.view_layouts,
                 &render_meshes,
                 pipeline_cache,
                 |id, entity, draw_batch, _view| Transparent2d {
@@ -5949,6 +6032,7 @@ pub(crate) fn queue_effects(
                 &mut render_pipeline,
                 specialized_render_pipelines.reborrow(),
                 property_cache,
+                &read_params.view_layouts,
                 &render_meshes,
                 pipeline_cache,
                 |id, entity, batch, view| Transparent3d {
@@ -5991,6 +6075,7 @@ pub(crate) fn queue_effects(
                 &mut render_pipeline,
                 specialized_render_pipelines.reborrow(),
                 property_cache,
+                &read_params.view_layouts,
                 pipeline_cache,
                 &render_meshes,
                 &mesh_allocator,
@@ -6007,6 +6092,41 @@ pub(crate) fn queue_effects(
                 #[cfg(feature = "2d")]
                 PipelineMode::Camera3d,
                 ParticleRenderAlphaMaskPipelineKey::AlphaMask,
+                false,
+            );
+
+            // The same ones in the prepass, so that they also count for whatever reads the depth
+            let draw_effects_function_prepass = read_params
+                .draw_functions_prepass
+                .read()
+                .get_id::<DrawEffects>()
+                .unwrap();
+            emit_binned_draw(
+                &views,
+                &mut alpha_mask_3d_prepass_phases,
+                &mut view_entities,
+                &batcher,
+                &effect_draw_batches,
+                &mut render_pipeline,
+                specialized_render_pipelines.reborrow(),
+                property_cache,
+                &read_params.view_layouts,
+                pipeline_cache,
+                &render_meshes,
+                &mesh_allocator,
+                |id, _batch, _view, slabs| OpaqueNoLightmap3dBatchSetKey {
+                    pipeline: id,
+                    draw_function: draw_effects_function_prepass,
+                    material_bind_group_index: None,
+                    slabs,
+                },
+                || OpaqueNoLightmap3dBinKey {
+                    asset_id: EFFECT_BIN_ASSET_ID.untyped(),
+                },
+                #[cfg(feature = "2d")]
+                PipelineMode::Camera3d,
+                ParticleRenderAlphaMaskPipelineKey::AlphaMask,
+                true,
             );
         }
 
@@ -6032,6 +6152,7 @@ pub(crate) fn queue_effects(
                 &mut render_pipeline,
                 specialized_render_pipelines.reborrow(),
                 property_cache,
+                &read_params.view_layouts,
                 pipeline_cache,
                 &render_meshes,
                 &mesh_allocator,
@@ -6049,6 +6170,7 @@ pub(crate) fn queue_effects(
                 #[cfg(feature = "2d")]
                 PipelineMode::Camera3d,
                 ParticleRenderAlphaMaskPipelineKey::Opaque,
+                false,
             );
         }
     }
@@ -6129,6 +6251,15 @@ pub(crate) fn prepare_gpu_resources(
     if prev_buffer_id != effects_meta.sim_params_uniforms.buffer().map(|b| b.id()) {
         // Buffer changed, invalidate bind groups
         effects_meta.update_sim_params_bind_group = None;
+        effects_meta.init_and_indirect_sim_params_bind_group = None;
+    }
+
+    // Upload the points at which particles begin
+    let prev_buffer_id = effects_meta.spawn_points.buffer().map(|b| b.id());
+    effects_meta
+        .spawn_points
+        .write_buffer(&render_device, &render_queue);
+    if prev_buffer_id != effects_meta.spawn_points.buffer().map(|b| b.id()) {
         effects_meta.init_and_indirect_sim_params_bind_group = None;
     }
 
@@ -6516,7 +6647,10 @@ pub(crate) fn prepare_bind_groups(
                     "hanabi:bg:vfx_indirect:sim_params@0",
                     &pipeline_cache.get_bind_group_layout(&init_pipeline.sim_params_layout_desc), // FIXME - Shared with init
                     // @group(0) @binding(0) var<uniform> sim_params : SimParams;
-                    &BindGroupEntries::single(effects_meta.sim_params_uniforms.binding().unwrap()),
+                    &BindGroupEntries::sequential((
+                        effects_meta.sim_params_uniforms.binding().unwrap(),
+                        effects_meta.spawn_points.buffer().unwrap().as_entire_binding(),
+                    )),
                 ));
         }
 
@@ -6807,7 +6941,7 @@ type DrawEffectsSystemState = SystemState<(
     SRes<PipelineCache>,
     SRes<RenderAssets<RenderMesh>>,
     SRes<MeshAllocator>,
-    SQuery<Read<ViewUniformOffset>>,
+    SQuery<(Read<ViewUniformOffset>, Option<Read<MeshViewBindGroup>>)>,
     SRes<Batcher>,
     SQuery<Read<EffectDrawBatch>>,
 )>;
@@ -6838,6 +6972,7 @@ fn draw<'w>(
     entity: (Entity, MainEntity),
     pipeline_id: CachedRenderPipelineId,
     params: &mut DrawEffectsSystemState,
+    is_prepass: bool,
 ) {
     let (
         effects_meta,
@@ -6850,7 +6985,7 @@ fn draw<'w>(
         batcher,
         effect_draw_batches,
     ) = params.get(world).unwrap();
-    let view_uniform = views.get(view).unwrap();
+    let (view_uniform, mesh_view) = views.get_inner(view).unwrap();
     let effects_meta = effects_meta.into_inner();
     let effect_bind_groups = effect_bind_groups.into_inner();
     let property_bind_groups = property_bind_groups.into_inner();
@@ -6891,11 +7026,18 @@ fn draw<'w>(
     pass.set_vertex_buffer(0, vertex_buffer_slice.buffer.slice(..));
 
     // View properties (camera matrix, etc.)
-    pass.set_bind_group(
-        0,
-        effects_meta.view_bind_group.as_ref().unwrap(),
-        &[view_uniform.offset],
-    );
+    if is_prepass {
+        pass.set_bind_group(
+            0,
+            effects_meta.view_bind_group.as_ref().unwrap(),
+            &[view_uniform.offset],
+        );
+    } else {
+        let Some(mesh_view) = mesh_view else {
+            return;
+        };
+        pass.set_bind_group(0, &mesh_view.main, &mesh_view.main_offsets);
+    }
 
     // Particles buffer
     pass.set_bind_group(
@@ -7011,6 +7153,7 @@ impl Draw<Transparent2d> for DrawEffects {
             item.entity,
             item.pipeline,
             &mut self.params,
+            false,
         );
         Ok(())
     }
@@ -7033,6 +7176,7 @@ impl Draw<Transparent3d> for DrawEffects {
             item.entity,
             item.pipeline,
             &mut self.params,
+            false,
         );
         Ok(())
     }
@@ -7055,6 +7199,29 @@ impl Draw<AlphaMask3d> for DrawEffects {
             item.representative_entity,
             item.batch_set_key.pipeline,
             &mut self.params,
+            false,
+        );
+        Ok(())
+    }
+}
+
+#[cfg(feature = "3d")]
+impl Draw<AlphaMask3dPrepass> for DrawEffects {
+    fn draw<'w>(
+        &mut self,
+        world: &'w World,
+        pass: &mut TrackedRenderPass<'w>,
+        view: Entity,
+        item: &AlphaMask3dPrepass,
+    ) -> Result<(), DrawError> {
+        draw(
+            world,
+            pass,
+            view,
+            item.representative_entity,
+            item.batch_set_key.pipeline,
+            &mut self.params,
+            true,
         );
         Ok(())
     }
@@ -7077,6 +7244,7 @@ impl Draw<Opaque3d> for DrawEffects {
             item.representative_entity,
             item.batch_set_key.pipeline,
             &mut self.params,
+            false,
         );
         Ok(())
     }

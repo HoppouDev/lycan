@@ -201,6 +201,7 @@ mod gradient;
 pub mod graph;
 pub mod modifier;
 mod plugin;
+mod points;
 pub mod properties;
 mod render;
 mod spawn;
@@ -218,6 +219,7 @@ pub use gradient::{Gradient, GradientKey};
 pub use graph::*;
 pub use modifier::*;
 pub use plugin::{EffectSystems, HanabiPlugin};
+pub use points::{SpawnPoint, SpawnPoints};
 pub use properties::*;
 pub use render::{DebugSettings, LayoutFlags, ShaderCache};
 pub use spawn::{tick_spawners, CpuValue, EffectSpawner, Random, SpawnerSettings};
@@ -1399,7 +1401,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
         }
 
         // Generate the shader code for the initializing shader
-        let (init_code, init_extra, init_sim_space_transform_code, consume_gpu_spawn_events) = {
+        let (init_imports, init_code, init_extra, init_sim_space_transform_code, consume_gpu_spawn_events) = {
             // Apply all the init modifiers
             let mut init_context = ShaderWriter::new(
                 ModifierContext::Init,
@@ -1429,6 +1431,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
                 init_context.emits_gpu_spawn_events().unwrap_or(false) || parent_layout.is_some();
 
             (
+                init_context.imports,
                 init_context.main_code,
                 init_context.extra_code,
                 sim_space_transform_code,
@@ -1459,6 +1462,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
         }
 
         let init_shader_source = PARTICLES_INIT_SHADER_TEMPLATE
+            .replace("{{IMPORTS}}", &init_imports)
             .replace("{{ATTRIBUTES}}", &attributes_code)
             .replace("{{PARENT_PARTICLE}}", &parent_particle_code)
             .replace("{{INIT_CODE}}", &init_code)
@@ -1477,7 +1481,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
         );
 
         // Generate the shader code for the update shader
-        let (mut update_code, update_extra, emit_gpu_spawn_events) = {
+        let (update_imports, mut update_code, update_extra, emit_gpu_spawn_events) = {
             let mut update_context = ShaderWriter::new(
                 ModifierContext::Update,
                 &property_layout,
@@ -1497,6 +1501,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
             let emit_gpu_spawn_events = update_context.emits_gpu_spawn_events().unwrap_or(false);
 
             (
+                update_context.imports,
                 update_context.main_code,
                 update_context.extra_code,
                 emit_gpu_spawn_events,
@@ -1542,6 +1547,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
 
         // Generate the shader code for the render shader
         let (
+            render_imports,
             vertex_code,
             fragment_code,
             render_extra,
@@ -1603,6 +1609,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
             };
 
             (
+                render_context.imports,
                 render_context.vertex_code,
                 render_context.fragment_code,
                 render_context.render_extra,
@@ -1675,6 +1682,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
         // Configure the update shader template, and make sure a corresponding
         // shader asset exists
         let update_shader_source = PARTICLES_UPDATE_SHADER_TEMPLATE
+            .replace("{{IMPORTS}}", &update_imports)
             .replace("{{ATTRIBUTES}}", &attributes_code)
             .replace("{{PARENT_PARTICLE}}", &parent_particle_code)
             .replace("{{AGE_CODE}}", &age_code)
@@ -1702,6 +1710,7 @@ fn append_spawn_events_{0}(base_child_index: u32, particle_index: u32, count: u3
         // Configure the render shader template, and make sure a corresponding
         // shader asset exists
         let render_shader_source = PARTICLES_RENDER_SHADER_TEMPLATE
+            .replace("{{IMPORTS}}", &render_imports)
             .replace("{{ATTRIBUTES}}", &attributes_code)
             .replace("{{INPUTS}}", &inputs_code)
             .replace("{{PROPERTIES}}", &properties_code)

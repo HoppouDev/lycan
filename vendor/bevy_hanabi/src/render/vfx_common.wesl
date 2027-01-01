@@ -21,6 +21,22 @@ struct SimParams {
     num_effects: u32,
 }
 
+/// Says how a particle begins, with the same fields as in `points.rs`.
+struct SpawnPoint {
+    place: vec3<f32>,
+    age: f32,
+    velocity: vec3<f32>,
+    life: f32,
+    color: vec4<f32>,
+    drift: vec3<f32>,
+    gravity: f32,
+    shape: vec4<f32>,
+    damping: f32,
+    pace: f32,
+    pick: f32,
+    ramp: f32,
+}
+
 struct Spawner {
     /// Compressed transform of the emitter.
     transform: mat3x4<f32>, // transposed (row-major)
@@ -51,9 +67,8 @@ struct Spawner {
     /// This is ignored if the effect has no parent.
     parent_slab_offset: u32,
 
-    // Keep this field here separate from auto-padding below, so that the WGSL and Rust
-    // struct definitions match.
-    unused: u32,
+    /// Is the number of the first of its points in the buffer with those of all effects.
+    first_point: u32,
 
     {{SPAWNER_PADDING}}
 }

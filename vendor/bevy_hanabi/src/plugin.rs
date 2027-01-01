@@ -3,7 +3,10 @@ use std::borrow::Cow;
 #[cfg(feature = "2d")]
 use bevy::core_pipeline::core_2d::Transparent2d;
 #[cfg(feature = "3d")]
-use bevy::core_pipeline::core_3d::{AlphaMask3d, Opaque3d, Transparent3d};
+use bevy::core_pipeline::{
+    core_3d::{AlphaMask3d, Opaque3d, Transparent3d},
+    prepass::AlphaMask3dPrepass,
+};
 use bevy::{
     asset::uuid_handle,
     camera::visibility::VisibilitySystems,
@@ -555,6 +558,13 @@ impl Plugin for HanabiPlugin {
                 .world()
                 .get_resource::<DrawFunctions<AlphaMask3d>>()
                 .unwrap()
+                .write()
+                .add(draw_particles);
+
+            let draw_particles = DrawEffects::new(render_app.world_mut());
+            render_app
+                .world()
+                .resource::<DrawFunctions<AlphaMask3dPrepass>>()
                 .write()
                 .add(draw_particles);
 

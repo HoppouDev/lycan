@@ -211,7 +211,15 @@ pub enum AlphaMode {
 impl From<AlphaMode> for BlendState {
     fn from(value: AlphaMode) -> Self {
         match value {
-            AlphaMode::Blend => BlendState::ALPHA_BLENDING,
+            // The alpha of the picture marks characters, so particles leave it alone.
+            AlphaMode::Blend => BlendState {
+                color: BlendState::ALPHA_BLENDING.color,
+                alpha: BlendComponent {
+                    src_factor: BlendFactor::Zero,
+                    dst_factor: BlendFactor::One,
+                    operation: BlendOperation::Add,
+                },
+            },
             AlphaMode::Premultiply => BlendState::PREMULTIPLIED_ALPHA_BLENDING,
             AlphaMode::Add => BlendState {
                 color: BlendComponent {

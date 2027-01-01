@@ -1,6 +1,7 @@
+{{IMPORTS}}
 import bevy_hanabi::render::vfx_common::{
     ChildInfo, ChildInfoBuffer, EventBuffer, DispatchIndirectArgs, IndirectBuffer,
-    EffectMetadata, RenderGroupIndirect, SimParams, Spawner, BatchInfo,
+    EffectMetadata, RenderGroupIndirect, SimParams, SpawnPoint, Spawner, BatchInfo,
     seed, tau, pcg_hash, to_float01, frand, frand2, frand3, frand4,
     rand_uniform_f, rand_uniform_vec2, rand_uniform_vec3, rand_uniform_vec4,
     rand_normal_f, rand_normal_vec2, rand_normal_vec3, rand_normal_vec4, proj
@@ -70,6 +71,7 @@ fn find_location_from_particle(update_particle_index: u32) -> EffectLocation {
 }
 
 @group(0) @binding(0) var<uniform> sim_params : SimParams;
+@group(0) @binding(1) var<storage, read> spawn_points : array<SpawnPoint>;
 
 // "particle" group @1
 @group(1) @binding(0) var<storage, read_write> particle_buffer : ParticleBuffer;

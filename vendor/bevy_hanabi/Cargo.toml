@@ -21,7 +21,7 @@ gpu_tests = []
 # A crate outside of the workspace cannot take its versions from there.
 [dependencies]
 anyhow = "1.0"
-bevy = { version = "0.20", default-features = false, features = ["bevy_asset", "bevy_core_pipeline", "bevy_log", "bevy_render"] }
+bevy = { version = "0.20", default-features = false, features = ["bevy_asset", "bevy_core_pipeline", "bevy_log", "bevy_pbr", "bevy_render"] }
 bitflags = "2.3"
 bytemuck = { version = "1.5", features = ["derive", "must_cast"] }
 fixedbitset = "0.5"
