@@ -1,4 +1,4 @@
-//! Marks everyone in the view at every distance, with names where there is room.
+//! Names everyone in the view at every distance.
 
 mod layout;
 
@@ -10,7 +10,7 @@ use lycan_render::Terrain;
 use lycan_window::{MainWindow, Mark as Shown, Show, Spot};
 use slint::{ComponentHandle, Model};
 
-use self::layout::{Mark, Seen, arrange, name_loners};
+use self::layout::{Mark, Seen, arrange};
 use super::{Front, fill};
 use crate::camera::{Click, Followed, Move};
 use crate::figures::{HEIGHT, Heads, RADIUS};
@@ -46,7 +46,7 @@ pub(crate) fn find(window: &MainWindow, place: Vec2) -> Option<usize> {
     })
 }
 
-/// Puts a mark on everyone in the view.
+/// Puts a name over the head of everyone in the view.
 #[expect(
     clippy::too_many_arguments,
     reason = "Bevy gives systems everything they use as a parameter"
@@ -105,19 +105,14 @@ pub(super) fn place(
             width
         }
     };
-    let mut list = arrange(size, &seen, &named(&chosen), &marks.0, name, &mut wide);
-    name_loners(&mut list, size, &marks.0, name, &mut wide);
-    // Names lie above dots, and whoever keeps their place in the list needs no new picture.
-    list.sort_by_key(|mark| (!mark.text.is_empty(), mark.player));
+    let is_picked = |player| chosen.contains(player);
+    let mut list = arrange(size, seen, is_picked, name, &mut wide);
     // Clicks pick objects while those are listed.
     let mouse = mouse.0.filter(|_| !inspector.is_open);
     let below = mouse.and_then(|mouse| {
         let at = list.iter().rposition(|mark| mark.area.contains(mouse))?;
-        let mut mark = list.remove(at);
-        if mark.text.is_empty() {
-            mark.name(name(mark.player), size, &mut wide);
-        }
         // Whatever the mouse points at is above everything else.
+        let mark = list.remove(at);
         list.push(mark);
         Some(list.len() - 1)
     });
@@ -135,28 +130,18 @@ fn see(
 ) -> Option<Seen> {
     let on_view = |place: Vec3| camera.world_to_viewport(eye, place).ok();
     let head = on_view(head)?;
-    let is_inside = Rect::from_corners(Vec2::ZERO, size).contains(head);
-    // Whoever sits or lies is as large as others, so their name stays.
-    let ends = [someone.place, someone.place + Vec3::Y * HEIGHT].map(on_view);
+    let middle = on_view(someone.place + Vec3::Y * HEIGHT / 2.0);
+    let view = Rect::from_corners(Vec2::ZERO, size);
+    // From very near, a head can be outside of the view while the rest of them is in it.
+    let is_inside = [Some(head), middle]
+        .into_iter()
+        .flatten()
+        .any(|place| view.contains(place));
     is_inside.then(|| Seen {
         player: someone.player,
         head,
-        height: match ends {
-            [Some(feet), Some(top)] => feet.distance(top),
-            _ => 0.0,
-        },
+        away: someone.place.distance(eye.translation()),
     })
-}
-
-/// Returns who always has a name, which are all chosen people and you.
-fn named(chosen: &Chosen) -> Vec<PlayerId> {
-    let last = chosen.last();
-    let others = chosen.players().filter(|player| Some(*player) != last);
-    let mut named: Vec<PlayerId> = last.into_iter().chain(others).collect();
-    if !named.contains(&PlayerId::YOU) {
-        named.push(PlayerId::YOU);
-    }
-    named
 }
 
 /// Fills the marks of the window, of which the one at `below` is under the mouse.

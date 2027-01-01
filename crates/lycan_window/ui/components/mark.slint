@@ -35,7 +35,6 @@ export component PersonMark {
     in property <Spot> spot;
 
     property <bool> has-arrow: root.mark.symbol == Symbol.you || root.mark.symbol == Symbol.picked;
-    property <bool> has-dot: root.mark.symbol == Symbol.other;
 
     x: root.spot.x;
     y: root.spot.y;
@@ -49,7 +48,6 @@ export component PersonMark {
 
         // All parts always exist, because a new one would only show up a frame later.
         Rectangle {
-            visible: root.mark.text != "";
             y: 0;
             height: 24px;
 
@@ -66,7 +64,7 @@ export component PersonMark {
         }
 
         Rectangle {
-            visible: root.mark.is-hovered && root.mark.text != "";
+            visible: root.mark.is-hovered;
             x: 7px;
             y: 21px;
             width: parent.width - 14px;
@@ -88,19 +86,6 @@ export component PersonMark {
             Arrow { x: 1px; y: 1px; colorize: Theme.name-shade.with-alpha(0.5); }
             Arrow { x: 0; y: -1px; colorize: Theme.name-shade.with-alpha(0.5); }
             Arrow { x: 0; y: 0; colorize: root.mark.symbol == Symbol.you ? Theme.you : Theme.accent; }
-        }
-
-        Rectangle {
-            visible: root.has-dot;
-            x: root.mark.tip - 6px;
-            y: parent.height - 18px;
-            width: 12px;
-            height: 12px;
-            border-radius: 6px;
-            background: Theme.name-shade.with-alpha(0.3);
-
-            Rectangle { x: 1px; y: 1px; width: 10px; height: 10px; border-radius: 5px; background: Theme.name-shade.with-alpha(0.5); }
-            Rectangle { x: 2px; y: 2px; width: 8px; height: 8px; border-radius: 4px; background: Theme.name; }
         }
     }
 }

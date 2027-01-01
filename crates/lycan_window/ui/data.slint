@@ -237,14 +237,13 @@ export enum Symbol {
     none,
     you,
     picked,
-    other,
 }
 
 // Marks people in the view.
 export struct Mark {
     width: length,
     height: length,
-    // Is how far from the left edge the arrow or the dot is, which stay at the head when the name has to move.
+    // Is how far from the left edge the arrow is, which stays at the head when the name has to move.
     tip: length,
     symbol: Symbol,
     text: string,
