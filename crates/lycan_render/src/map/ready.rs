@@ -14,7 +14,7 @@ use bevy::render::render_resource::{
     Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
     TextureViewDimension,
 };
-use lycan_map::{Light, Soil, Weather};
+use lycan_map::{Keeper, Light, Soil, Weather};
 use lycan_recording::METERS;
 
 use super::heights::Heights;
@@ -39,6 +39,7 @@ pub struct Ready {
     /// Are the pictures that surfaces reflect.
     pub(super) probes: Vec<lycan_map::Probe>,
     pub(super) dandelions: Vec<Affine3A>,
+    pub(super) keepers: Vec<Keeper>,
     pub(super) weather: Option<Weather>,
     /// Is where rain ends.
     pub(super) heights: Heights,
@@ -115,6 +116,7 @@ impl Ready {
             sky: map.sky,
             probes: map.probes,
             dandelions: map.dandelions,
+            keepers: map.keepers,
             weather: map.weather,
             heights,
             images,

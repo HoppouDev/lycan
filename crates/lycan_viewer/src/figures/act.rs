@@ -20,7 +20,7 @@ use crate::recording::{Motions, Opened};
 /// Is how long before a moment it starts after a jump there, when most of what goes on has begun.
 pub(super) const BEFORE: Duration = Duration::from_secs(8);
 /// Is the most time that goes by in one step.
-const STEP: Duration = Duration::from_millis(100);
+pub(super) const STEP: Duration = Duration::from_millis(100);
 /// Is the time of the step in which something new begins, which is about a frame of the game.
 const FIRST: Duration = Duration::from_millis(15);
 
@@ -104,10 +104,7 @@ impl Act {
         let is_known = script.motions.knows(player);
         let last = self.at.filter(|at| (start..=now).contains(at));
         let last = last.filter(|_| is_known != self.guess.is_some());
-        // Both have to be counted from the same start, so that no step gets lost.
-        let steps = |at: Duration| at.as_millis() * u128::from(STEPS) / 1000;
-        let passed = last.map(|last| u32::try_from(steps(now) - steps(last)));
-        self.swings = passed.and_then(Result::ok);
+        self.swings = swung(last, now);
         if last == Some(now) {
             self.is_new = false;
             return;
@@ -273,6 +270,22 @@ impl Act {
     }
 }
 
+/// Returns how many steps swinging bones go on between two times since 1970, unless they start over.
+pub(super) fn swung(last: Option<Duration>, now: Duration) -> Option<u32> {
+    // Both have to be counted from the same start, so that no step gets lost.
+    let steps = |at: Duration| at.as_millis() * u128::from(STEPS) / 1000;
+    u32::try_from(steps(now).checked_sub(steps(last?))?).ok()
+}
+
+/// Puts the bones of a character where a pose has them.
+pub(super) fn put(pose: &Pose, rig: &Rig, bones: &mut Query<&mut Transform>) {
+    for (bone, placed) in rig.bones.iter().zip(&pose.bones) {
+        if let Ok(mut bone) = bones.get_mut(*bone) {
+            *bone = Transform::from_translation(placed.place).with_rotation(placed.turn);
+        }
+    }
+}
+
 /// Returns a time since 1970 in whole milliseconds, as recordings have it.
 pub(super) fn time(since_epoch: Duration) -> UnixTime {
     UnixTime::default() + since_epoch
@@ -315,11 +328,7 @@ pub(crate) fn act(
         if character.face != *act.face {
             (*act.face).clone_into(&mut character.face);
         }
-        for (bone, placed) in rig.bones.iter().zip(&act.pose.bones) {
-            if let Ok(mut bone) = bones.get_mut(*bone) {
-                *bone = Transform::from_translation(placed.place).with_rotation(placed.turn);
-            }
-        }
+        put(&act.pose, &rig, &mut bones);
     }
 }
 

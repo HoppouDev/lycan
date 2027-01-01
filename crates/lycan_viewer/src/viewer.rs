@@ -15,6 +15,7 @@ use crate::clock;
 use crate::figures;
 use crate::figures::dandelions::Flights;
 use crate::figures::dew::Dew;
+use crate::figures::keepers::Attentions;
 use crate::figures::things::Swings;
 use crate::interface::parts::marks::Mouse;
 use crate::map::ReadingPlugin;
@@ -70,6 +71,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Room>()
         .init_resource::<Dew>()
         .init_resource::<Flights>()
+        .init_resource::<Attentions>()
         .init_resource::<Swings>()
         .init_resource::<Middle>()
         .init_resource::<Saved>()
@@ -124,6 +126,9 @@ impl Plugin for ViewerPlugin {
                         figures::move_figures,
                         figures::dandelions::fly,
                         figures::act::act,
+                        figures::keepers::arrive,
+                        figures::keepers::attend,
+                        figures::reel::play,
                         figures::swing::swing,
                         figures::gear::hold,
                         figures::wake::leave,

@@ -9,13 +9,23 @@ use lycan_recording::METERS;
 use lycan_render::Swings;
 
 use super::act::Act;
+use super::reel::Reel;
+
+/// Is somebody with swinging bones.
+#[derive(Clone, Copy, Debug)]
+struct Owner {
+    entity: Entity,
+    /// Says whether their pose is another one than in the last frame.
+    is_new: bool,
+    /// Is how many steps their bones go on, unless they start over.
+    steps: Option<u32>,
+}
 
 /// Has all bones and what they hang on.
 #[derive(SystemParam)]
 pub(crate) struct Bones<'w, 's> {
     pub(super) places: Query<'w, 's, &'static mut Transform>,
     parents: Query<'w, 's, &'static ChildOf>,
-    acts: Query<'w, 's, (Entity, &'static Act)>,
 }
 
 impl Bones<'_, '_> {
@@ -39,20 +49,33 @@ impl Bones<'_, '_> {
             .get(bone)
             .map_or(Quat::IDENTITY, |place| place.rotation)
     }
-
-    /// Returns whose bone this is with what they do, and on how many others it hangs.
-    fn owner(&self, bone: Entity) -> Option<((Entity, &Act), usize)> {
-        let mut above = self.parents.iter_ancestors(bone).enumerate();
-        above.find_map(|(count, entity)| Some((self.acts.get(entity).ok()?, count)))
-    }
 }
 
-/// Swings all bones of people who moved, or who have something new on.
-pub(crate) fn swing(mut bones: Bones, mut swings: Query<(Entity, &mut Swings)>) {
+/// Has everyone whose bones can swing.
+type Acts<'w, 's> = Query<'w, 's, (Entity, AnyOf<(&'static Act, &'static Reel)>)>;
+
+/// Returns whose bone this is, and on how many others it hangs.
+fn owner(bones: &Bones, acts: &Acts, bone: Entity) -> Option<(Owner, usize)> {
+    let mut above = bones.parents.iter_ancestors(bone).enumerate();
+    above.find_map(|(count, entity)| {
+        let (entity, (act, reel)) = acts.get(entity).ok()?;
+        let act = act.map(|act| (act.is_new, act.swings));
+        let (is_new, steps) = act.or(reel.map(|reel| (reel.is_new, reel.swings)))?;
+        let owner = Owner {
+            entity,
+            is_new,
+            steps,
+        };
+        Some((owner, count))
+    })
+}
+
+/// Swings all bones of those who moved, or who have something new on.
+pub(crate) fn swing(mut bones: Bones, acts: Acts, mut swings: Query<(Entity, &mut Swings)>) {
     let moving = swings.iter().filter_map(|(bone, swings)| {
-        let ((owner, act), depth) = bones.owner(bone)?;
-        let is_still = swings.weight.is_some() && !act.is_new;
-        (!is_still).then_some((depth, bone, owner, act.swings))
+        let (owner, depth) = owner(&bones, &acts, bone)?;
+        let is_still = swings.weight.is_some() && !owner.is_new;
+        (!is_still).then_some((depth, bone, owner.entity, owner.steps))
     });
     let mut moving: Vec<_> = moving.collect();
     // Bones hang on others that swing as well, and those have to be there first.

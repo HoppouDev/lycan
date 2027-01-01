@@ -21,6 +21,8 @@ pub enum Gear {
     Slides(bool),
     /// Says whether they fly with a dandelion, for which nobody needs any gear.
     Flies(bool),
+    /// Says whether somebody tries on clothes in the shop.
+    Dresses(bool),
     /// Is where the bobber is, in inches with z up, which only counts while it is away.
     Bobber(Vec3),
     /// Is what they pulled out of the water, as long as they have it.
@@ -77,6 +79,7 @@ impl Gear {
             })),
             Channel::Slide => Some(Gear::Slides(value[0] == 1)),
             Channel::Dandelion => Some(Gear::Flies(value[0] == 1)),
+            Channel::Dressing => Some(Gear::Dresses(value[0] == 2)),
             Channel::Bite => Some(Gear::Bites(value[0] == 1)),
             Channel::Bobber => {
                 let place = value.map(|number| number.cast_signed() as f32);
@@ -127,6 +130,14 @@ mod tests {
         );
         assert_eq!(read(Channel::Slide, [1, 0, 0]), Some(Gear::Slides(true)));
         assert_eq!(read(Channel::Dandelion, [0; 3]), Some(Gear::Flies(false)));
+        assert_eq!(
+            read(Channel::Dressing, [1, 0, 0]),
+            Some(Gear::Dresses(false))
+        );
+        assert_eq!(
+            read(Channel::Dressing, [2, 0, 0]),
+            Some(Gear::Dresses(true))
+        );
         assert_eq!(read(Channel::Catch, [0; 3]), Some(Gear::Catch(None)));
         assert_eq!(read(Channel::ShownFish, [0; 3]), Some(Gear::Shown(None)));
         assert_eq!(read(Channel::Outfit, [1, 0, 0]), None);

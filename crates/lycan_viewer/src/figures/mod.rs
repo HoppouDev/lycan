@@ -6,7 +6,9 @@ pub(crate) mod dew;
 pub(crate) mod effects;
 mod fish;
 pub(crate) mod gear;
+pub(crate) mod keepers;
 mod line;
+pub(crate) mod reel;
 pub(crate) mod swing;
 pub(crate) mod things;
 pub(crate) mod trails;
@@ -23,6 +25,7 @@ use lycan_render::colors::color;
 use lycan_render::{Cast, Character, Land};
 
 use self::act::Act;
+use self::keepers::Attendant;
 use self::things::Swings;
 use self::wake::Wake;
 use crate::camera::{Followed, Stir};
@@ -169,16 +172,23 @@ fn stand(someone: &Someone, swings: &Swings) -> Transform {
     Transform::from_translation(someone.place).with_rotation(turn)
 }
 
-/// Hides the figure whose eyes the camera looks out of, or all of them.
+/// Hides the figure whose eyes the camera looks out of, or all of them, and shopkeepers without a map.
 pub(crate) fn hide(
     followed: Followed,
     settings: Res<Settings>,
     mut figures: Query<(&Figure, &mut Visibility)>,
+    mut attendants: Query<&mut Visibility, (With<Attendant>, Without<Figure>)>,
     mut stir: ResMut<Stir>,
 ) {
     let eyes = followed.eyes();
     for (figure, mut visibility) in &mut figures {
         stir.0 |= visibility.set_if_neq(match settings.has_people && Some(figure.0) != eyes {
+            true => Visibility::Inherited,
+            false => Visibility::Hidden,
+        });
+    }
+    for mut visibility in &mut attendants {
+        stir.0 |= visibility.set_if_neq(match settings.has_map {
             true => Visibility::Inherited,
             false => Visibility::Hidden,
         });

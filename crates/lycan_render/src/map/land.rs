@@ -10,7 +10,7 @@ use bevy::math::{Affine3A, Vec3A};
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy_hanabi::EffectAsset;
-use lycan_map::{Dewdrop, Kind, Light, Material, Soil, Weather};
+use lycan_map::{Dewdrop, Keeper, Kind, Light, Material, Soil, Weather};
 use lycan_recording::METERS;
 
 use super::dew::Drop;
@@ -55,6 +55,7 @@ pub struct Land {
     pub(super) light: Light,
     pub(super) sky: Option<Handle<Image>>,
     pub(super) dandelions: Vec<Affine3A>,
+    pub(super) keepers: Vec<Keeper>,
     pub(super) weather: Option<Weather>,
     /// Is missing without a map.
     heights: Option<Heights>,
@@ -116,6 +117,11 @@ impl Land {
     /// Returns the places where dandelions grow, in inches with z up.
     pub fn dandelions(&self) -> &[Affine3A] {
         &self.dandelions
+    }
+
+    /// Returns the shopkeepers, whom the map does not draw.
+    pub fn keepers(&self) -> &[Keeper] {
+        &self.keepers
     }
 
     /// Returns whether there is a map, which may also be hidden.
@@ -322,6 +328,7 @@ pub(super) fn place(
         light: ready.light,
         sky: ready.sky.map(|sky| images[sky].clone()),
         dandelions: ready.dandelions,
+        keepers: ready.keepers,
         weather: ready.weather,
         heights: Some(ready.heights),
         images,

@@ -375,7 +375,7 @@ impl Watch {
         (facts.motions, facts.things)
     }
 
-    /// Reads only what people have for fishing and whether they slide, and leaves out what can't be read right now.
+    /// Reads only what people have for fishing, whether they slide and whether they dress, and leaves out what can't be read right now.
     pub(crate) fn gear(&mut self, look: &Look) -> Vec<(usize, Gear)> {
         let mut facts = Facts::default();
         if look.is_mouse() {
@@ -384,6 +384,7 @@ impl Watch {
             let _ = moves::read(look, &mut facts);
             if self.gear_looks.is_multiple_of(SECOND) {
                 let _ = fishing::gear(look, &mut facts);
+                let _ = looks::dressing(look, &mut facts);
             }
         }
         self.gear_looks = self.gear_looks.wrapping_add(1);

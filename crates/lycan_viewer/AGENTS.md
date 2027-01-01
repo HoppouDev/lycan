@@ -65,6 +65,10 @@ The recorded value for sitting is also on while someone slides, so `Act` first f
 `dandelions.rs` puts the tops of dandelions on the map, which are no part of it because people take them along.
 It also finds out who flies with one, from `Channel::Dandelion` or from how fast they get up beside a whole one.
 Whoever has the motions of a recording must use `everyone_in` instead of `everyone`, which would wait for them forever.
+`keepers.rs` puts the shopkeepers of the map into their shops and decides whom they look at.
+In the game they only see the player at each computer, so here the followed person comes first, then whoever tries on clothes, then whoever has their attention already, and then whoever came first.
+It looks at who is near on a fixed grid of times from 68 seconds before the shown moment, so that a moment looks the same after a jump.
+`reel.rs` plays the animations of everyone who is no player, as `act.rs` does for players.
 `effects.rs` then lists all small effects of the moment for `lycan_render`, which works out their particles from when they began.
 Recordings say which face someone makes, so there are no rules for that either.
 They are capsules while there is no wardrobe, such as in other games.

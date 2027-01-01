@@ -244,6 +244,17 @@ impl Cast {
         self.shared.get(&species)?.wardrobe.animations.as_ref()
     }
 
+    /// Returns the body of a species, whose bones have the order of [`Rig::bones`].
+    pub fn body(&self, species: Species) -> Option<&Piece> {
+        self.shared.get(&species)?.wardrobe.pieces.first()
+    }
+
+    /// Returns a named place on the body of a species.
+    pub fn attachment(&self, species: Species, name: &str) -> Option<&Bone> {
+        let places = &self.shared.get(&species)?.wardrobe.attachments;
+        places.iter().find(|place| place.name == name)
+    }
+
     /// Returns whether players have bodies.
     pub fn is_ready(&self) -> bool {
         let pieces = self.players().map(|shared| &shared.wardrobe.pieces);

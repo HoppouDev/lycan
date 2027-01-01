@@ -8,8 +8,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{TextureDimension, TextureFormat};
 use lycan_map::{
     Air, Animations, Bind, Body, Bone, Catch, Clouds, Collider, Corners, Dewdrop, Drive, Form,
-    Grip, Hold, Joint, Light, Limb, Obstacle, Piece, Placement, Ragdoll, Rain, Skinned, Solid,
-    Swing, Thing, Wardrobe, Weather,
+    Grip, Hold, Joint, Keeper, Light, Limb, Obstacle, Piece, Placement, Ragdoll, Rain, Skinned,
+    Solid, Swing, Thing, Wardrobe, Weather,
 };
 use lycan_recording::METERS;
 
@@ -240,6 +240,7 @@ impl Land {
             sky: None,
             probes: Vec::new(),
             dandelions: Vec::new(),
+            keepers: Vec::new(),
             weather: None,
             heights: Heights::new(Vec3::splat(-400.0), Vec3::splat(400.0)),
         };
@@ -571,6 +572,12 @@ impl Land {
         let place = vec3(place.x, -place.z, place.y) / METERS;
         self.dandelions.push(Affine3A::from_translation(place));
         self.with(|ready| ready.dandelions.push(Affine3A::from_translation(place)))
+    }
+
+    /// Returns the same map with a shopkeeper, who is also there before the map is drawn.
+    pub fn with_keeper(mut self, keeper: Keeper) -> Self {
+        self.keepers.push(keeper);
+        self.with(|ready| ready.keepers.push(keeper))
     }
 
     /// Returns the same map with balls of fur, which the wind moves by so many meters at their top.
