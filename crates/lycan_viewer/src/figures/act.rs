@@ -12,6 +12,7 @@ use lycan_render::{Cast, Character, Land, Rig};
 
 use super::Figure;
 use super::dandelions::Flights;
+use super::things::Swings;
 use crate::playback::guess::{APART, Guess};
 use crate::playback::{Playback, place};
 use crate::recording::{Motions, Opened};
@@ -68,6 +69,8 @@ pub(crate) struct Act {
     guess: Option<Guess>,
     /// Says whether they fly with a dandelion, as far as that is a guess too.
     flies: bool,
+    /// Says the same about sitting on a swing.
+    swings_along: bool,
     seat: Seat,
     pose: Pose,
     /// Is the name of the face that they make, and empty for their own.
@@ -90,6 +93,7 @@ struct Script<'a> {
     motions: &'a Motions,
     land: &'a Land,
     flights: &'a Flights,
+    swings: &'a Swings,
 }
 
 impl Act {
@@ -112,6 +116,7 @@ impl Act {
             self.actor = Actor::new(script.animations);
             self.guess = (!is_known).then(Guess::default);
             self.flies = false;
+            self.swings_along = false;
             self.face = Arc::default();
             self.seat = Seat::default();
             self.passed.clear();
@@ -200,7 +205,11 @@ impl Act {
         };
         let around = [moment.saturating_sub(APART), moment + APART];
         let [before, after] = around.map(|moment| find(moment).unwrap_or(now));
-        *guess = guess.next([before, now, after], script.land.water(now));
+        let swings = script.swings.is_used(moment, find);
+        *guess = match swings {
+            true => Guess::default(),
+            false => guess.next([before, now, after], script.land.water(now)),
+        };
         for (name, number) in guess.values() {
             self.actor
                 .set(script.animations, name, Value::Number(number));
@@ -215,6 +224,14 @@ impl Act {
             self.actor.set(script.animations, "action_loop", lasts);
             if flies {
                 let action = Value::Name("DANDELION".into());
+                self.actor.signal(script.animations, "action", action);
+            }
+        }
+        if std::mem::replace(&mut self.swings_along, swings) != swings {
+            let lasts = Value::Flag(swings);
+            self.actor.set(script.animations, "action_loop_idle", lasts);
+            if swings {
+                let action = Value::Name("SWING".into());
                 self.actor.signal(script.animations, "action", action);
             }
         }
@@ -265,7 +282,7 @@ pub(super) fn time(since_epoch: Duration) -> UnixTime {
 pub(crate) fn act(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
-    (cast, land, flights): (Res<Cast>, Res<Land>, Res<Flights>),
+    (cast, land, flights, swings): (Res<Cast>, Res<Land>, Res<Flights>, Res<Swings>),
     mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character)>,
     mut bones: Query<&mut Transform>,
 ) {
@@ -279,6 +296,7 @@ pub(crate) fn act(
         motions: &motions,
         land: &land,
         flights: &flights,
+        swings: &swings,
     };
     figures
         .par_iter_mut()
@@ -350,6 +368,7 @@ mod tests {
             motions,
             land: &land,
             flights: &flights,
+            swings: &Swings::default(),
         };
         let turn = |moment| {
             act.go_to(Duration::from_millis(moment), PlayerId::YOU, script);

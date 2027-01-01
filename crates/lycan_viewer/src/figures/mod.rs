@@ -8,6 +8,7 @@ mod fish;
 pub(crate) mod gear;
 mod line;
 pub(crate) mod swing;
+pub(crate) mod things;
 pub(crate) mod trails;
 pub(crate) mod wake;
 pub(crate) mod watch;
@@ -22,6 +23,7 @@ use lycan_render::colors::color;
 use lycan_render::{Cast, Character, Land};
 
 use self::act::Act;
+use self::things::Swings;
 use self::wake::Wake;
 use crate::camera::{Followed, Stir};
 use crate::people::{BLUE, CORAL, Chosen, Crowd, WHITE};
@@ -104,7 +106,7 @@ pub(crate) fn move_figures(
     crowd: Res<Crowd>,
     chosen: Res<Chosen>,
     shapes: Res<Shapes>,
-    (cast, land, mut had_bodies): (Res<Cast>, Res<Land>, Local<bool>),
+    (cast, land, swings, mut had_bodies): (Res<Cast>, Res<Land>, Res<Swings>, Local<bool>),
     mut figures: Query<(Entity, &Figure, &mut Transform, &mut Character)>,
     mut stir: ResMut<Stir>,
 ) {
@@ -125,7 +127,7 @@ pub(crate) fn move_figures(
             commands.entity(entity).despawn();
             continue;
         };
-        *transform = stand(someone);
+        *transform = stand(someone, &swings);
         // A change would dress them again.
         if character.outfit != outfit {
             outfit.clone_into(&mut character.outfit);
@@ -146,7 +148,7 @@ pub(crate) fn move_figures(
                 outfit,
                 ..default()
             },
-            stand(someone),
+            stand(someone, &swings),
             RenderLayers::layer(VIEW_LAYER),
             // Bevy doesn't know that the middle of the view is not in the middle of the picture.
             NoFrustumCulling,
@@ -158,11 +160,12 @@ pub(crate) fn move_figures(
 }
 
 /// Returns where the figure of someone stands.
-fn stand(someone: &Someone) -> Transform {
+fn stand(someone: &Someone, swings: &Swings) -> Transform {
     // A figure faces +x, and so does a yaw of 0.
     let [down, right] = someone.tilt.to_array().map(f32::to_radians);
     let tilt = Quat::from_rotation_z(-down) * Quat::from_rotation_x(right);
     let turn = Quat::from_rotation_y(someone.yaw) * tilt;
+    let turn = swings.turn(someone.player).unwrap_or(turn);
     Transform::from_translation(someone.place).with_rotation(turn)
 }
 
@@ -195,7 +198,7 @@ mod tests {
                 yaw,
                 tilt,
             };
-            stand(&someone)
+            stand(&someone, &Swings::default())
         };
         // Someone who faces -z looks down, and then lies on their right side.
         let down = turn(FRAC_PI_2, vec2(90.0, 0.0));

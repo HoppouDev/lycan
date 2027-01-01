@@ -2,7 +2,8 @@
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use lycan_recording::METERS;
+use lycan_recording::turn::upright;
+use lycan_recording::{METERS, place};
 use lycan_render::{Backdrop, Land, Objects, Terrain};
 use lycan_window::Field;
 
@@ -13,6 +14,7 @@ use crate::interface::parts::marks::{Marks, click};
 use crate::objects::handles::{Handle, Handles};
 use crate::objects::{Edit, Inspector};
 use crate::people::Selection;
+use crate::recording::{Opened, Things};
 use crate::stage::Stage;
 use crate::view::View;
 
@@ -67,6 +69,38 @@ fn objects_move_and_hide_with_their_shadows() {
     stage.world().resource_mut::<Objects>().reset(CROWN);
     let last = take_last_picture(&mut stage);
     assert!(largest_difference(&first, &last) < 0.02);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_carried_shell_throws_its_shadow_where_it_is() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let ground = (Vec3::ZERO, Vec3::splat(4.0), false);
+    // This is between the ground and the sun.
+    let shell = (vec3(6.6, 7.5, 0.0), Vec3::splat(5.0), false);
+    let world = stage.world();
+    world.insert_resource(Land::of(&[ground, shell]).lit(light(), [0.1; 3]));
+    let eye = Transform::from_xyz(0.0, 9.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, eye);
+    let middle = |picture: &Image| color_at(picture, picture.size() / 2);
+    let shady = middle(&take_last_picture(&mut stage));
+    let known = stage.world().resource::<Objects>().place(CROWN).unwrap();
+    let mut picture = |higher: f32| {
+        let opened = stage.world().resource::<Opened>();
+        let place = place(known.translation) + Vec3::Y * higher;
+        let mut things = Things::default();
+        let name = format!("ball {CROWN} {CROWN:08x}").into();
+        things.add(&name, opened.begin, place, upright(known.rotation));
+        opened.motions().things = things;
+        middle(&take_last_picture(&mut stage))
+    };
+    let sunny = picture(30.0);
+    assert!(difference(shady, sunny) > 0.1, "{sunny:?} is still shady");
+    let again = picture(0.0);
+    assert!(
+        difference(shady, again) < 0.02,
+        "{again:?} is not {shady:?}"
+    );
 }
 
 #[test]

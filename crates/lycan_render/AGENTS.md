@@ -56,7 +56,7 @@ Nothing beyond the last part is in the shade, and a copy throws no shadow if the
 `Shadows` has the levels of the game, and `Shadows::Whole`, with which everything toward the sun throws a shadow.
 The view from above always has that one, because it has no distance that could limit anything.
 Bevy only knows its own parts, so `light.rs` replaces them in each frame, and `clip_shadow` cuts off what is nearer to the sun than a part begins.
-`shadows.rs` keeps each part of the shadows until the camera or the map changes, or a bone moves by half a pixel of that part.
+`shadows.rs` keeps each part of the shadows until the camera or the map changes, or a bone or a carried object moves by half a pixel of that part.
 The sharpest part is drawn again with every movement, because plants sway in it, while they stand still in the others.
 It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
 
@@ -142,6 +142,8 @@ They depend on no physics engine, and only `Swings` is used so far, by whoever m
 Each `Part` keeps the place that the map gave it, and its new place is always worked out from that, so nothing drifts and a reset is exact.
 Objects take everything along that is in them.
 `Objects::let_pass` changes nothing here, and only says what the running game should do.
+`Objects::carry` puts shells and swings where a recording has them, in every frame and only for as long as it is called with them.
+It wins over what someone changed, except while they hold that object.
 While someone still moves an object, voxels wait, and they start over once `Objects::hold` lets go of it.
 The rain, water, dew, prints and reflections stay where the map had them.
 `outlines::draw` shows what others bump into of an object as lines, which `lycan_map` has as `Obstacle`.
@@ -182,7 +184,7 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 - Calculate what differs from copy to copy, such as the wind or the color of a flower, from its place in the shader, so that copies stay copies.
 - Give plants that sway a larger `Aabb`, or they vanish at the edge of the view.
 - Never move anything on the map that throws a shadow, except for characters and through `Objects`, because the shadows are kept.
-  `characters::notice` and `objects::follow` have them drawn again, without changing the version of the map, which would start the voxels over.
+  `characters::notice`, `objects::carry` and `objects::follow` have them drawn again, without changing the version of the map, which would start the voxels over.
 - Give each new pass a span, or its time is missing in the benchmark.
 
 The tests that need a graphics card and the benchmark are in [lycan_viewer](../lycan_viewer/AGENTS.md).

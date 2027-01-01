@@ -20,6 +20,7 @@ use lycan_recording::METERS;
 
 use super::MAP_LAYER;
 use super::land::{Coat, FRESH, Stock};
+use super::objects::Objects;
 use super::ready::{image, mesh};
 use super::repaint::Repaint;
 use super::shadows::Casters;
@@ -495,10 +496,11 @@ pub(super) fn dress(
     }
 }
 
-/// Lets shadows follow characters that came, moved, dressed or left.
+/// Lets shadows follow characters that came, moved, dressed or left, and carried objects.
 pub(super) fn notice(
     mut cast: ResMut<Cast>,
     mut casters: ResMut<Casters>,
+    objects: Res<Objects>,
     bones: Query<(&GlobalTransform, &InheritedVisibility), With<Moving>>,
     moved: Query<(), (With<Moving>, Changed<GlobalTransform>)>,
     shown: Query<(), (With<Moving>, Changed<InheritedVisibility>)>,
@@ -512,7 +514,8 @@ pub(super) fn notice(
         casters.moves += 1;
     }
     let bones = bones.iter().filter(|(_, visibility)| visibility.get());
-    casters.bones = bones.map(|(place, _)| place.translation()).collect();
+    let bones = bones.map(|(place, _)| place.translation());
+    casters.bones = bones.chain(objects.carried_corners()).collect();
 }
 
 #[cfg(test)]

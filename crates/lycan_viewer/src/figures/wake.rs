@@ -344,6 +344,11 @@ pub(super) fn on_map(place: Vec3) -> Vec3 {
     vec3(place.x, -place.z, place.y) / METERS
 }
 
+/// Turns a rotation with y up into one with z up.
+pub(super) fn turn_on_map(turn: Quat) -> Quat {
+    Quat::from_xyzw(turn.x, -turn.z, turn.y, turn.w)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

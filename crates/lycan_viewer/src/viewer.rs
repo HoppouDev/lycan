@@ -15,6 +15,7 @@ use crate::clock;
 use crate::figures;
 use crate::figures::dandelions::Flights;
 use crate::figures::dew::Dew;
+use crate::figures::things::Swings;
 use crate::interface::parts::marks::Mouse;
 use crate::map::ReadingPlugin;
 use crate::objects::handles::{self, Handles};
@@ -69,6 +70,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Room>()
         .init_resource::<Dew>()
         .init_resource::<Flights>()
+        .init_resource::<Swings>()
         .init_resource::<Middle>()
         .init_resource::<Saved>()
         .init_resource::<Remote>()
@@ -97,6 +99,13 @@ impl Plugin for ViewerPlugin {
                     .before(PanOrbitCamera::update_camera_positions),
             )
             .add_systems(Update, objects::edit.before(MapSystems::Place))
+            .add_systems(
+                Update,
+                figures::things::carry
+                    .after(playback::play)
+                    .before(figures::move_figures)
+                    .before(MapSystems::Place),
+            )
             .add_systems(
                 Update,
                 (

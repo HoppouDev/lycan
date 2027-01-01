@@ -1,6 +1,9 @@
 //! Changes where the objects of the map are, and whether they are shown.
 //!
+//! People change objects, and recordings carry those that moved in the game.
 //! What the map brought along is never overwritten, so that nothing drifts and every change can be undone.
+
+use std::collections::HashMap;
 
 use bevy::camera::visibility::VisibilityRange;
 use bevy::prelude::*;
@@ -20,6 +23,18 @@ pub struct Objects {
     is_due: bool,
     /// Says whether the voxels still belong to how it was before.
     is_stale: bool,
+    /// Has where something else puts objects at this moment.
+    carried: HashMap<usize, Change>,
+    /// Has those that are shown somewhere else for that reason.
+    carriers: HashMap<usize, Carrier>,
+}
+
+/// Is an object that something else moves.
+#[derive(Debug, Default)]
+struct Carrier {
+    /// Are all parts of it and of what is in it, because looking for them takes long.
+    parts: Vec<Entity>,
+    change: Option<Change>,
 }
 
 /// Is an object with how it was changed.
@@ -191,10 +206,32 @@ impl Objects {
         std::iter::successors(self.all.get(object), next).take(self.all.len())
     }
 
+    /// Returns whether an object is the other one, or comes along with it.
+    fn is_in(&self, object: usize, other: usize) -> bool {
+        let next = |object: &usize| self.get(*object)?.known.parent;
+        let mut chain = std::iter::successors(Some(object), next).take(self.all.len());
+        chain.any(|one| one == other)
+    }
+
     /// Returns what moves an object, if anything does.
     fn change(&self, object: usize) -> Option<Change> {
-        let changes = self.chain(object).filter_map(|object| object.change);
-        changes.reduce(|inner, outer| outer.after(&inner))
+        let mut all: Option<Change> = None;
+        let mut next = Some(object);
+        // No object is its own parent, but files can be broken.
+        for _ in 0..self.all.len() {
+            let Some((number, object)) = next.and_then(|next| Some((next, self.get(next)?))) else {
+                break;
+            };
+            // Whoever holds an object moves it on from where it was carried.
+            let by_hand = object.change.filter(|_| self.is_held);
+            let carried = self.carried.get(&number).filter(|_| by_hand.is_none());
+            if let Some(change) = carried.copied().or(object.change) {
+                all = Some(all.map_or(change, |inner| change.after(&inner)));
+            }
+            // It is carried to a place of the world, whatever it is in.
+            next = object.known.parent.filter(|_| carried.is_none());
+        }
+        all
     }
 
     /// Returns where an object itself was put, without what moved those that it is in.
@@ -308,6 +345,37 @@ impl Objects {
         }
     }
 
+    /// Puts objects where a recording or the running game has them now, in inches with z up, and all others back.
+    ///
+    /// Everything in them comes along, and this never counts as a change by somebody.
+    /// It is meant for every frame, so voxels do not start over.
+    pub fn carry(&mut self, places: impl IntoIterator<Item = (usize, Vec3, Quat)>) {
+        let places = places.into_iter().filter_map(|(object, place, turn)| {
+            let original = self.all.get(object)?.original();
+            let place = Transform {
+                translation: place,
+                rotation: turn,
+                scale: original.scale,
+            };
+            Some((object, Change::between(&original, &place)))
+        });
+        self.carried = places.collect();
+    }
+
+    /// Returns the corners of the boxes around all carried objects, in meters with y up.
+    pub(super) fn carried_corners(&self) -> impl Iterator<Item = Vec3> {
+        let boxes = self
+            .carriers
+            .keys()
+            .filter_map(|object| self.space(*object));
+        boxes.flat_map(|space| {
+            let sides = [-0.5, 0.5];
+            let corners = sides.map(|x| sides.map(|y| sides.map(|z| vec3(x, y, z))));
+            let corners = corners.into_iter().flatten().flatten();
+            corners.map(move |corner| space.transform_point(corner))
+        })
+    }
+
     /// Undoes all changes of an object.
     pub fn reset(&mut self, object: usize) {
         if let Some(object) = self.all.get_mut(object) {
@@ -373,6 +441,57 @@ pub(super) fn follow(
         objects.is_stale = false;
         land.bypass_change_detection().refresh();
     }
+}
+
+/// Shows carried objects where they are now.
+pub(super) fn carry(
+    mut objects: ResMut<Objects>,
+    mut casters: ResMut<Casters>,
+    known: Query<(Entity, &Part)>,
+    mut places: Query<(&Part, &mut Transform)>,
+) {
+    let objects = objects.bypass_change_detection();
+    if objects.carried.is_empty() && objects.carriers.is_empty() {
+        return;
+    }
+    let mut carriers = std::mem::take(&mut objects.carriers);
+    for object in objects.carried.keys() {
+        if carriers.contains_key(object) {
+            continue;
+        }
+        let parts = known.iter().filter(|(_, part)| {
+            let part = part.object;
+            part.is_some_and(|part| objects.is_in(part, *object))
+        });
+        let parts: Vec<Entity> = parts.map(|(entity, _)| entity).collect();
+        // The map may come only after its objects.
+        if !parts.is_empty() {
+            let change = None;
+            carriers.insert(*object, Carrier { parts, change });
+            casters.looks += 1;
+        }
+    }
+    let mut has_moved = false;
+    carriers.retain(|object, carrier| {
+        let change = objects.change(*object);
+        if carrier.change != change {
+            carrier.change = change;
+            has_moved = true;
+            for entity in &carrier.parts {
+                let Ok((part, mut place)) = places.get_mut(*entity) else {
+                    continue;
+                };
+                let change = part.object.and_then(|object| objects.change(object));
+                place.set_if_neq(change.map_or(part.place, |change| change.apply(&part.place)));
+            }
+        }
+        let is_carried = objects.carried.contains_key(object);
+        casters.looks += u32::from(!is_carried);
+        is_carried
+    });
+    // Only the shadows near them are drawn again.
+    casters.moves += u32::from(has_moved);
+    objects.carriers = carriers;
 }
 
 /// Returns between which distances something is shown that is so many times as large.
@@ -451,6 +570,52 @@ mod tests {
         let reset = [0, 1, 2].map(|object| objects.place(object).unwrap());
         assert_eq!(reset, old);
         assert!(objects.is_shown(1) && !objects.differs(0));
+    }
+
+    #[test]
+    fn a_carried_object_takes_its_parts_along() {
+        let mut app = App::new();
+        app.insert_resource(objects())
+            .init_resource::<Casters>()
+            .add_systems(Update, carry);
+        let place = Transform::from_xyz(110.0, 50.0, 30.0);
+        let part = Part {
+            object: Some(1),
+            place,
+            ..default()
+        };
+        let part = app.world_mut().spawn((part, place)).id();
+        let old = app.world().resource::<Objects>().place(0).unwrap();
+        let mut carry = |places: &[(usize, Vec3, Quat)]| {
+            let mut objects = app.world_mut().resource_mut::<Objects>();
+            objects.carry(places.iter().copied());
+            app.update();
+            let moves = app.world().resource::<Casters>().moves;
+            (*app.world().get::<Transform>(part).unwrap(), moves)
+        };
+        let higher = (0, old.translation + Vec3::Z * 9.0, old.rotation);
+        for _ in 0..2 {
+            let (found, moves) = carry(&[higher]);
+            assert_near(found, place.with_translation(vec3(110.0, 50.0, 39.0)));
+            assert_eq!(moves, 1, "shadows are only drawn again after a movement");
+        }
+        assert_eq!(carry(&[]), (place, 2));
+    }
+
+    #[test]
+    fn the_user_wins_while_holding_something() {
+        let mut objects = objects();
+        let old = objects.place(0).unwrap();
+        objects.carry([(0, Vec3::ZERO, old.rotation)]);
+        assert_near(objects.place(0).unwrap(), old.with_translation(Vec3::ZERO));
+        assert!(!objects.differs(0), "nobody changed it");
+        let held = old.with_translation(Vec3::ONE);
+        objects.hold(true);
+        assert_near(objects.place(0).unwrap(), old.with_translation(Vec3::ZERO));
+        objects.put(0, &held);
+        assert_near(objects.place(0).unwrap(), held);
+        objects.hold(false);
+        assert_near(objects.place(0).unwrap(), old.with_translation(Vec3::ZERO));
     }
 
     #[test]

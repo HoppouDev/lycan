@@ -219,7 +219,13 @@ impl Land {
                 form: Form::Shown,
                 is_trigger: false,
             }],
-            ids: None,
+            ids: Some(lycan_map::Ids {
+                object: (number as u128).to_le_bytes(),
+                local: Affine3A::IDENTITY,
+                models: Vec::new(),
+                colliders: Vec::new(),
+                landscape: None,
+            }),
         });
         let ready = Ready {
             images: Vec::new(),

@@ -92,10 +92,6 @@ impl Things {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "Shells and swings use it with the next commit.")
-    )]
     /// Returns everything that is there at a time since 1970, in no particular order.
     pub(crate) fn at(&self, time: Duration) -> impl Iterator<Item = Something> {
         self.0.iter().filter_map(move |(name, spots)| {

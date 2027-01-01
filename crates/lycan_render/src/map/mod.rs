@@ -137,6 +137,7 @@ impl Plugin for MapPlugin {
             (
                 land::place,
                 objects::follow,
+                objects::carry,
                 outlines::draw,
                 characters::dress,
                 things::show,

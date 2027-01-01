@@ -74,6 +74,9 @@ Everything else needs `Time<Real>`.
 It comes from the clock of the game at the shown moment, or from `Settings::weather`.
 What the user picks is there at once, because a slow change would first show what was picked before.
 New recordings also have it as `Channel::Weather`, which the viewer does not use yet.
+`figures/things.rs` carries shells and the seats of swings to where a recording has them.
+Shells are found on the map by their name and id, and seats by their place, because the map only has the pictures of those.
+If no seat is recorded, a swing follows whoever sits on it, who then sits and turns with it unless their animations are known.
 
 ### Objects
 
