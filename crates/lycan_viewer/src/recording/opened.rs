@@ -192,7 +192,7 @@ impl Opened {
         name.map_or("", String::as_str)
     }
 
-    /// Returns the server of the running game
+    /// Returns the server of the running game.
     pub(crate) fn server(&self) -> Option<&Place> {
         self.live.as_ref()?.server.as_ref()
     }
