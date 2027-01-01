@@ -1,6 +1,44 @@
 //! Describes the files of a recording.
 //!
-//! A recording is a folder in `positions`, named after the unix time at which it started.
+//! A recording is a file such as `1798233756.lycan`, named after the unix time at which it started.
+//! Every number in it is in little-endian order, and it has these parts:
+//!
+//! ```text
+//! file   = "lycan", 0, version as u16, then packets
+//! packet = mark as [u8; 8]         8b 4c 59 43 4e 0d 0a 1a, to find the next packet after a broken one
+//!        | begin, end as u64       unix times of the first and the last capture in milliseconds
+//!        | check as u32            CRC-32 of the whole packet with 0 in this place
+//!        | sizes as [u32; 4]       bytes of maps, places, changes and things in this packet
+//!        | slots as [u32; 3]       slots of places, changes and things in memory
+//!        | maps                    names of all maps until now, each with a line feed
+//!        | places, changes, things each deflated without any header
+//!        | length as u32           bytes of the whole packet, to find the last one from the end
+//! list   = first as u32            id of the first name that is new in this packet
+//!        | size as u32             bytes of the new names
+//!        | names                   each with a line feed
+//!        | captures
+//! ```
+//!
+//! A packet has about 30 seconds and needs no other packet, apart from the names in earlier ones.
+//! The last half minute has a small packet for each capture, until a single one takes their place.
+//! If a recorder is stopped before it has cut them off, some of them are left behind that packet.
+//! So a packet does not count if it begins before the one in front of it ends.
+//!
+//! The captures of changes are slots of 20 bytes, each a [`Capture`] and then its [changes](crate::change::Change).
+//! Those of places and things have the numbers of such slots in another order, which packs better:
+//!
+//! ```text
+//! captures = count as u32, times, maps      a number for each capture
+//!          | count as u32, people           for each capture 0 if it has those of the last one,
+//!                                           or else 1 more than it has, and then their ids
+//!          | x, y, z, yaw                   a number for each entry, those with the same id together
+//! ```
+//!
+//! Each list has the differences from number to number, as `u64` or for places as the bits of `f32`.
+//! Those of places start again for each id, and have their sign in the lowest bit.
+//! All first bytes of a list come first, then all second ones, and so on.
+//!
+//! Older recordings are a folder in `positions`, named after the unix time at which it started.
 //! Its files only ever grow, so one that was cut off is still good up to its last capture:
 //!
 //! - `recording.bin` has the captures, each with every player at one moment.
@@ -29,6 +67,8 @@ use crate::id::{MapId, PlayerId};
 use crate::place::place;
 use crate::time::UnixTime;
 
+/// Starts each recording, with the version of the format in the last two bytes.
+pub(crate) const START: [u8; 8] = *b"lycan\0\x02\0";
 /// Is the folder with all recordings.
 pub const RECORDINGS: &str = "positions";
 /// Is the file with the captures.

@@ -4,7 +4,7 @@ use glam::{Vec3, vec3};
 
 use crate::capture::Captures;
 use crate::format::Entry;
-use crate::id::PlayerId;
+use crate::id::{MapId, PlayerId};
 use crate::place::METERS;
 use crate::recording::Recording;
 use crate::time::UnixTime;
@@ -49,4 +49,27 @@ pub fn recording(samples: &[Sample<'_>]) -> Recording {
     let names = (0..PLAYERS).map(|id| format!("Player {id}")).collect();
     let maps = vec!["pond".to_owned(), "city".to_owned()];
     Recording::new(captures(samples), names, maps)
+}
+
+/// Returns captures of up to 20 people who come, go and change their order, with all kinds of numbers.
+pub fn wild(count: u64) -> Captures {
+    let mut captures = Captures::default();
+    for look in 0..count {
+        let odd = [f32::NAN, -0.0, f32::INFINITY, f32::MIN_POSITIVE, -1e30];
+        let people = (0..20_u16).filter(|person| (look + u64::from(*person)) % 7 != 0);
+        let mut entries: Vec<Entry> = people
+            .map(|person| {
+                let x = odd.get(person as usize).copied();
+                let x = x.unwrap_or(f32::from(person) * 100.0 + look as f32 * 0.3);
+                let place = Vec3::new(x, look as f32, -700.25);
+                Entry::new(PlayerId::from(person), place, look as f32 * -7.7)
+            })
+            .collect();
+        if look % 5 == 0 {
+            entries.reverse();
+        }
+        let time = UnixTime::from_millis(1_798_233_756_123 + look * 50);
+        captures.push(time, MapId::from((look / 9) as u32), entries);
+    }
+    captures
 }

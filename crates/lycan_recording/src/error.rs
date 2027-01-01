@@ -14,6 +14,12 @@ pub enum Error {
     /// Means that the file has something else than captures.
     #[error("a capture does not start where it should")]
     Misplaced,
+    /// Means that the file is something else than a recording.
+    #[error("the file is no recording")]
+    Foreign,
+    /// Means that another version of this program wrote the recording.
+    #[error("the recording has another version of the format")]
+    Version,
     /// Means that nothing was recorded.
     #[error("there is no capture")]
     Empty,

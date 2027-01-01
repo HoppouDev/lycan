@@ -11,7 +11,11 @@ samples = []
 
 [dependencies]
 bytemuck.workspace = true
+crc32fast.workspace = true
+dirs.workspace = true
+flate2.workspace = true
 glam.workspace = true
+rayon.workspace = true
 thiserror.workspace = true
 
 [lints]

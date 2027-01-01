@@ -40,7 +40,7 @@ impl Captures {
     /// # Errors
     ///
     /// Fails when a capture does not start where the one before it ends.
-    fn read(mut slots: Vec<Entry>) -> Result<Self, Error> {
+    pub(crate) fn read(mut slots: Vec<Entry>) -> Result<Self, Error> {
         let mut starts = Vec::new();
         let mut at = 0;
         while let Some(slot) = slots.get(at) {

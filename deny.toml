@@ -113,6 +113,8 @@ exceptions = [
   # Each entry is the crate and version constraint, and its specific allow
   # list
   # { allow = ["Zlib"], crate = "adler32" },
+  # The crate dirs needs it, and only changes to its own files have to be published.
+  { allow = ["MPL-2.0"], crate = "option-ext" },
 ]
 
 # Some crates don't have (easily) machine readable licensing information,

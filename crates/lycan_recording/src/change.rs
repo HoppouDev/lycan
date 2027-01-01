@@ -257,6 +257,11 @@ impl Changes {
         Ok(Changes { captures, texts })
     }
 
+    /// Creates changes from their captures and texts.
+    pub(crate) fn new(captures: Captures, texts: Vec<String>) -> Self {
+        Changes { captures, texts }
+    }
+
     /// Counts the moments at which something changed.
     pub fn len(&self) -> usize {
         self.captures.len()
