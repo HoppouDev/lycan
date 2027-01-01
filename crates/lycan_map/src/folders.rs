@@ -1,6 +1,7 @@
 //! Finds the files of a map in the workshop folders of Steam.
 
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -27,25 +28,7 @@ impl Folders {
     }
 
     fn find_in(libraries: &[PathBuf], map: &str) -> Option<Self> {
-        // The name comes from a recording, and must not lead out of the folders.
-        if map.is_empty() || map.contains(['/', '\\']) {
-            return None;
-        }
-        let scene = compiled(&format!("scenes/{map}.scene"));
-        let items = libraries.iter().flat_map(|library| {
-            let items = library.join("steamapps/workshop/content").join(GAME);
-            fs::read_dir(items).into_iter().flatten().flatten()
-        });
-        let items = items.map(|item| item.path());
-        let changed = |item: &PathBuf| {
-            let data = fs::metadata(item.join(&scene));
-            data.and_then(|data| data.modified())
-                .unwrap_or(SystemTime::UNIX_EPOCH)
-        };
-        // Several items can have a map with this name, of which the newest is played most likely.
-        let item = items
-            .filter(|item| item.join(&scene).is_file())
-            .max_by_key(changed)?;
+        let item = item(libraries, map)?;
         let shared = libraries
             .iter()
             .flat_map(|library| SHARED.map(|folder| installed(library).join(folder)));
@@ -116,6 +99,51 @@ pub fn game() -> Option<PathBuf> {
         .find(|folder| folder.is_dir())
 }
 
+/// Returns which version of its files a map has, if Steam knows that.
+///
+/// It is another one after each update.
+pub fn version(map: &str) -> Option<String> {
+    let steam = env::home_dir()?.join(".local/share/Steam");
+    version_in(&libraries(&steam), map)
+}
+
+fn version_in(libraries: &[PathBuf], map: &str) -> Option<String> {
+    let item = item(libraries, map)?;
+    let workshop = item.ancestors().nth(3)?;
+    let list = fs::read_to_string(workshop.join(format!("appworkshop_{GAME}.acf"))).ok()?;
+    let mut lines = list.lines().map(|line| {
+        let mut parts = quoted(line);
+        (parts.next(), parts.next())
+    });
+    // The versions that are here come before those that Steam could get.
+    lines.find(|line| *line == (item.file_name().and_then(OsStr::to_str), None))?;
+    let (_, version) = lines.find(|(name, _)| *name == Some("manifest"))?;
+    version.map(str::to_owned)
+}
+
+/// Returns the folder of the workshop item with a map.
+fn item(libraries: &[PathBuf], map: &str) -> Option<PathBuf> {
+    // The name comes from a recording, and must not lead out of the folders.
+    if map.is_empty() || map.contains(['/', '\\']) {
+        return None;
+    }
+    let scene = compiled(&format!("scenes/{map}.scene"));
+    let items = libraries.iter().flat_map(|library| {
+        let items = library.join("steamapps/workshop/content").join(GAME);
+        fs::read_dir(items).into_iter().flatten().flatten()
+    });
+    let items = items.map(|item| item.path());
+    let changed = |item: &PathBuf| {
+        let data = fs::metadata(item.join(&scene));
+        data.and_then(|data| data.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH)
+    };
+    // Several items can have a map with this name, of which the newest is played most likely.
+    items
+        .filter(|item| item.join(&scene).is_file())
+        .max_by_key(changed)
+}
+
 /// Returns where the game is when a library of Steam has it.
 fn installed(library: &Path) -> PathBuf {
     library.join("steamapps/common/sbox")
@@ -128,11 +156,16 @@ fn compiled(name: &str) -> String {
     name
 }
 
+/// Returns the texts in quotes on a line of a list of Steam, which are a name and mostly its value.
+fn quoted(line: &str) -> impl Iterator<Item = &str> {
+    line.split('"').skip(1).step_by(2)
+}
+
 /// Returns all folders in which Steam installs games.
 fn libraries(steam: &Path) -> Vec<PathBuf> {
     let list = fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")).unwrap_or_default();
     let others = list.lines().filter_map(|line| {
-        let mut parts = line.split('"').skip(1).step_by(2);
+        let mut parts = quoted(line);
         (parts.next()? == "path").then(|| parts.next())?
     });
     let others = others.map(PathBuf::from);
@@ -175,6 +208,29 @@ mod tests {
         assert!(folders.path("scenes/other.scene").is_none());
         assert!(Folders::find_in(&libraries, "city").is_none());
         assert!(Folders::find_in(&libraries, "../scenes/pond").is_none());
+        fs::remove_dir_all(steam).unwrap();
+    }
+    #[test]
+    fn an_update_changes_the_version() {
+        let steam = folder("version");
+        let workshop = steam.join("steamapps/workshop");
+        let scenes = workshop.join("content/590830/2/scenes");
+        fs::create_dir_all(&scenes).unwrap();
+        fs::write(scenes.join("pond.scene_c"), "").unwrap();
+        let libraries = libraries(&steam);
+        assert_eq!(version_in(&libraries, "pond"), None, "Steam has no list");
+        for version in ["70", "71"] {
+            let item = |number: &str, version: &str| {
+                format!(
+                    "\t\t\"{number}\"\n\t\t{{\n\t\t\t\"size\"\t\t\"2\"\n\t\t\t\"manifest\"\t\t\"{version}\"\n\t\t}}\n"
+                )
+            };
+            let here = item("1", "5") + &item("2", version) + &item("3", "6");
+            let list = here + &item("2", "99");
+            fs::write(workshop.join("appworkshop_590830.acf"), list).unwrap();
+            assert_eq!(version_in(&libraries, "pond").as_deref(), Some(version));
+        }
+        assert_eq!(version_in(&libraries, "city"), None);
         fs::remove_dir_all(steam).unwrap();
     }
 }

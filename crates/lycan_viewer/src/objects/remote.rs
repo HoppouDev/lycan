@@ -86,6 +86,11 @@ impl Remote {
         };
     }
 
+    /// Returns the process of the game that is shown.
+    pub(crate) fn process(&self) -> Option<u32> {
+        self.game.as_ref().map(|game| game.process)
+    }
+
     /// Returns what a change of an object does in the running game.
     pub(crate) fn reach(&self, object: &lycan_render::Object) -> Reach {
         let ids = object.known.ids.as_ref();

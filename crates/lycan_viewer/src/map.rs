@@ -1,13 +1,16 @@
 //! Reads the map of the recording and its characters, and says how much of the map is shown.
 
+use std::mem;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use bevy::prelude::*;
 use lycan_map::{Map, Species, Wardrobe};
+use lycan_recording::UnixTime;
 use lycan_render::{Cast, Character, Costumes, Land, MapSystems, Ready, Repaint, Scenery, Shadows};
 
+use crate::objects::remote::Remote;
 use crate::recording::Opened;
 use crate::settings::{Settings, TextureQuality};
 use crate::wake::Wake;
@@ -37,11 +40,18 @@ enum Missing {
     Broken,
 }
 
+/// Says what is shown, which is the time of its first capture and the process of the running game.
+type Origin = (UnixTime, Option<u32>);
+
 /// Is the map that a thread reads, or that was read last.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Reading {
     /// Is the name of the map, also while it is read or missing.
     name: String,
+    /// Is what was shown when the version was looked up last.
+    origin: Origin,
+    /// Is the version of the files that were read, if Steam knows it.
+    version: Option<String>,
     textures: TextureQuality,
     /// Is only there while the map is read, and is never locked for long.
     news: Option<Mutex<Receiver<Result<Box<Ready>, Missing>>>>,
@@ -63,6 +73,19 @@ impl Reading {
         }
     }
 
+    /// Returns whether this map was read from the newest files.
+    ///
+    /// Steam updates them before a game starts, so only another game or recording asks for the version.
+    fn is_newest(
+        &mut self,
+        name: &str,
+        origin: Origin,
+        version: impl FnOnce() -> Option<String>,
+    ) -> bool {
+        let is_same = mem::replace(&mut self.origin, origin) == origin;
+        self.name == name && (is_same || self.version == version())
+    }
+
     /// Returns the map once after it was read, and notes why if there is none.
     fn take(&mut self) -> Option<Box<Ready>> {
         let news = self.news.as_mut()?.get_mut();
@@ -82,25 +105,31 @@ impl Reading {
 fn open(
     mut commands: Commands,
     mut reading: ResMut<Reading>,
-    (mut land, mut cast, mut fitting): (ResMut<Land>, ResMut<Cast>, ResMut<Fitting>),
-    (opened, settings): (Option<Res<Opened>>, Res<Settings>),
+    (mut land, mut cast): (ResMut<Land>, ResMut<Cast>),
+    (mut fitting, mut taming): (ResMut<Fitting>, ResMut<Taming>),
+    (opened, settings, remote): (Option<Res<Opened>>, Res<Settings>, Res<Remote>),
     wake: Option<Res<Wake>>,
 ) {
-    let Some(opened) = opened.filter(|opened| opened.is_changed()) else {
+    let Some(opened) = opened else {
         return;
     };
-    let name = opened.map_name();
-    if reading.name == name {
+    let (name, origin) = (opened.map_name(), (opened.begin, remote.process()));
+    let version = || lycan_map::version(name);
+    if (reading.bypass_change_detection()).is_newest(name, origin, version) {
         return;
     }
     land.clear(&mut commands);
     // Another map has characters of its own, also when the last ones are still read.
     cast.clear();
     *fitting = Fitting::default();
+    *taming = Taming::default();
     let (sender, news) = mpsc::channel();
     let textures = settings.textures;
     *reading = Reading {
         name: name.to_owned(),
+        origin,
+        // An update while the map is read counts as a newer one later.
+        version: version(),
         textures,
         news: Some(Mutex::new(news)),
         missing: None,
@@ -333,9 +362,11 @@ fn repaint(
         parts,
         news,
     });
-    let wake = wake.map(|wake| wake.clone());
+    let (version, wake) = (reading.version.clone(), wake.map(|wake| wake.clone()));
     thread::spawn(move || {
         let [map, clothes] = textures.most();
+        // Those of an update have another order, and come with the whole map later.
+        let parts = parts.map(|part| part && lycan_map::version(&name) == version);
         let map = parts[0].then(|| Map::open(&name, map).ok()?);
         let clothes = parts[1].then(|| Wardrobe::open(&name, clothes).ok()?);
         // Nobody waits any more when the program ends meanwhile.
@@ -358,4 +389,42 @@ fn choose(settings: Res<Settings>, mut scenery: ResMut<Scenery>, mut shadows: Re
         (true, true) => Scenery::Cut,
         (true, false) => Scenery::Whole,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Returns a map that was read for the game with a process.
+    fn reading(process: u32) -> Reading {
+        Reading {
+            name: "pond".to_owned(),
+            origin: (UnixTime::from_millis(5), Some(process)),
+            version: Some("70".to_owned()),
+            ..default()
+        }
+    }
+
+    #[test]
+    fn a_map_is_read_again_after_an_update() {
+        let (old, new) = (|| Some("70".to_owned()), || Some("71".to_owned()));
+        let origin = |process| (UnixTime::from_millis(5), process);
+        // The live view goes on with the same beginning after the game started again.
+        assert!(reading(1).is_newest("pond", origin(Some(2)), old));
+        assert!(!reading(1).is_newest("pond", origin(Some(2)), new));
+        let other = (UnixTime::from_millis(9), Some(1));
+        assert!(reading(1).is_newest("pond", other, old));
+        assert!(!reading(1).is_newest("pond", other, new));
+        assert!(!reading(1).is_newest("city", origin(Some(1)), old));
+    }
+
+    #[test]
+    fn a_growing_live_view_never_asks_for_the_version() {
+        let never = || unreachable!("nothing else was opened");
+        let mut reading = reading(1);
+        assert!(reading.is_newest("pond", (UnixTime::from_millis(5), Some(1)), never));
+        let later = (UnixTime::from_millis(5), Some(2));
+        assert!(reading.is_newest("pond", later, || Some("70".to_owned())));
+        assert!(reading.is_newest("pond", later, never));
+    }
 }

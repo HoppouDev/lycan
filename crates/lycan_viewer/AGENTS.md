@@ -50,6 +50,7 @@ While another window has the focus, `Settings::is_calm` keeps every view at 15 f
 ### Map
 
 `map.rs` lets `lycan_map` read the map of the game in a thread, and gives it to `Land::show`.
+It reads everything again once another recording or another process of the game is shown and Steam updated the files meanwhile.
 Once there is a player, it does the same with their wardrobe for `Cast::show`.
 Animals have one wardrobe each, which another thread reads one after the other once the map is there.
 `Settings::textures` limits the size of the textures of both, and another choice reads the files again but only replaces the textures, so changed objects stay as they are.

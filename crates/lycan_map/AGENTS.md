@@ -14,7 +14,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `object.rs` | Describes a thing on the map that has a name, and what the running game knows it by |
 | `obstacle.rs` | Has what others bump into and what notices them, as lines |
 | `landscape.rs` | Builds a model and objects for each piece of a landscape, so that the running game can have them too |
-| `folders.rs` | Finds the game, and the workshop item with a map, in Steam's folders |
+| `folders.rs` | Finds the game, and the workshop item with a map and its version, in Steam's folders |
 | `resource/`, `kv3.rs`, `json.rs` | Read and write the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
 | `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants, and the shopkeepers with the areas where they notice people |
 | `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them, their textures, and the bones, bodies and joints that move them |

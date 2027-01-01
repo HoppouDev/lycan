@@ -38,7 +38,7 @@ pub use crate::character::{
 };
 pub use crate::cut::Area;
 pub use crate::error::Error;
-pub use crate::folders::game;
+pub use crate::folders::{game, version};
 pub use crate::ground::{Ground, Layer, Print, Soil};
 pub use crate::landscape::Fragment;
 pub use crate::light::Light;
