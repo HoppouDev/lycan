@@ -11,11 +11,11 @@ use lycan_render::{CurrentWeather, Land, MapView};
 
 use super::{
     VIEW, color_at, difference, draw, is_drawing, light, open, open_walk, open_with_someone_at,
-    put_camera, run_until, take_picture,
+    put_camera, run_until, take_last_picture, take_picture,
 };
 use crate::camera::Motion;
 use crate::playback::Playback;
-use crate::settings::{Settings, WeatherChoice};
+use crate::settings::{Resolution, Settings, WeatherChoice};
 use crate::stage::Stage;
 use crate::status::Status;
 use crate::workshop::Built;
@@ -267,5 +267,59 @@ fn shadows_are_only_drawn_again_when_they_change() {
     }
     for drawn in [once, twice, more] {
         assert!((1..10).contains(&drawn), "they are drawn {drawn} times");
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_view_rests_and_looks_the_same_with_fewer_pixels() {
+    let mut stage = open_with_someone_at(vec3(0.0, 1.0, 0.0));
+    let eye = Transform::from_xyz(0.0, 2.0, 9.0).looking_to(Vec3::NEG_Z, Vec3::Y);
+    put_camera(stage.world(), eye);
+    run_until(&mut stage, |world| world.contains_resource::<Built>());
+    let wall = [(Vec3::NEG_Z * 4.0, vec3(8.0, 4.0, 1.0), false)];
+    // Smooth edges, a map and voxels each lead through other passes.
+    for (has_map, has_voxels, has_smooth_edges) in [
+        (false, true, true),
+        (false, true, false),
+        (true, true, true),
+        (true, true, false),
+        (true, false, false),
+    ] {
+        let world = stage.world();
+        world.insert_resource(match has_map {
+            true => Land::of(&wall),
+            false => Land::default(),
+        });
+        let mut settings = world.resource_mut::<Settings>();
+        (settings.has_people, settings.has_trails) = (false, false);
+        settings.has_voxels = has_voxels;
+        settings.has_smooth_edges = has_smooth_edges;
+        let pictures = [
+            Resolution::Full,
+            Resolution::ThreeQuarters,
+            Resolution::Half,
+        ]
+        .map(|resolution| {
+            stage.world().resource_mut::<Settings>().resolution = resolution;
+            draw(&mut stage, 30);
+            let is_resting = !is_drawing(stage.world());
+            assert_eq!(is_resting, !has_map, "with {resolution:?}");
+            take_last_picture(&mut stage)
+        });
+        let [full, others @ ..] = &pictures;
+        for other in others {
+            // Only edges may look different, which are a small part of all pixels.
+            let size = full.size();
+            let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+            let differs =
+                |pixel: &UVec2| difference(color_at(full, *pixel), color_at(other, *pixel)) > 0.05;
+            let share = pixels.filter(differs).count() as f32 / size.element_product() as f32;
+            assert!(share < 0.06, "{share} of the picture is different");
+        }
+        let corner = color_at(full, UVec2::ONE);
+        let middle = (0..VIEW.y).map(|y| color_at(full, uvec2(VIEW.x / 2, y)));
+        let most = middle.map(|color| difference(color, corner));
+        assert!(most.fold(0.0, f32::max) > 0.05, "there is nothing to see");
     }
 }

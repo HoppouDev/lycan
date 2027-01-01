@@ -24,7 +24,7 @@ use crate::opening::Open;
 use crate::people::Crowd;
 use crate::playback::Playback;
 use crate::recording::{Opened, main_map};
-use crate::settings::{Settings, TextureQuality, WeatherChoice};
+use crate::settings::{Resolution, Settings, TextureQuality, WeatherChoice};
 use crate::stage::Stage;
 use crate::view::View;
 use crate::viewer::ViewerPlugin;
@@ -50,6 +50,8 @@ const ASIDE: Vec3 = vec3(9.0, 5.0, 12.0);
 /// Is how good everything looks.
 #[derive(Clone, Copy, Debug)]
 pub enum Quality {
+    /// Is the lowest one, and also draws only a quarter of all pixels.
+    Smallest,
     /// Has everything off that a weak graphics card can do without.
     Lowest,
     /// Is what the program starts with.
@@ -159,8 +161,12 @@ impl CrowdScene {
         let normal = Settings::default();
         settings.has_voxels = has_voxels;
         (settings.textures, settings.shadows) = match quality {
-            Quality::Lowest => (TextureQuality::Low, Shadows::Low),
+            Quality::Lowest | Quality::Smallest => (TextureQuality::Low, Shadows::Low),
             Quality::Default => (normal.textures, normal.shadows),
+        };
+        settings.resolution = match quality {
+            Quality::Smallest => Resolution::Half,
+            Quality::Lowest | Quality::Default => Resolution::Full,
         };
         let is_normal = matches!(quality, Quality::Default);
         settings.has_trails = is_normal && normal.has_trails;

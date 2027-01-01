@@ -202,6 +202,21 @@ component ViewPage inherits VerticalLayout {
 component GraphicsPage inherits VerticalLayout {
     spacing: 12px;
 
+    Setting {
+        name: "Resolution";
+        spacing: 6px;
+
+        SegmentedButton {
+            accessible-label: "Resolution";
+            items: [{ text: "100 %" }, { text: "75 %" }, { text: "50 %" }];
+            current_index <=> Show.resolution;
+
+            index_changed(index) => {
+                Do.act(Action.resolution, index);
+            }
+        }
+    }
+
     if Show.has-map || Show.has-people : Setting {
         name: "Textures";
         spacing: 6px;

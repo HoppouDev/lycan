@@ -3,7 +3,7 @@
 //! No camera here shows its own texture, so Bevy neither clears nor copies any of them.
 
 use bevy::anti_alias::smaa::Smaa;
-use bevy::camera::{MainPassResolutionOverride, NormalizedRenderTarget};
+use bevy::camera::NormalizedRenderTarget;
 use bevy::core_pipeline::core_3d::{AlphaMask3d, Opaque3d, Transparent3d};
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
@@ -36,27 +36,21 @@ pub(crate) fn shown<'a>(
     Some(&images.get(&image.handle)?.texture_view)
 }
 
-/// Finds views of which the map is everything that they show, so that a single pass can draw them.
+/// Finds views of which the map is everything that they show, so that one or two passes can draw them.
 pub(crate) fn choose(
-    mut views: Query<(
-        &ExtractedView,
-        &Rest,
-        &mut Layer,
-        Has<Smaa>,
-        Has<MainPassResolutionOverride>,
-    )>,
+    mut views: Query<(&ExtractedView, &Rest, &mut Layer, Has<Smaa>)>,
     solid: Res<ViewBinnedRenderPhases<Opaque3d>>,
     cut: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
     clear: Res<ViewSortedRenderPhases<Transparent3d>>,
 ) {
-    for (view, rest, mut layer, is_smooth, is_halved) in &mut views {
+    for (view, rest, mut layer, is_smooth) in &mut views {
         let view = &view.retained_view_entity;
         let has_others = solid.get(view).is_some_and(|phase| !phase.is_empty())
             || cut.get(view).is_some_and(|phase| !phase.is_empty())
             || clear.get(view).is_some_and(|phase| !phase.items.is_empty());
         // Only a map that goes on is drawn in each frame.
         let has_map = layer.has_map() && rest.is_live;
-        layer.is_alone = has_map && !has_others && !layer.has_voxels() && !is_smooth && !is_halved;
+        layer.is_alone = has_map && !has_others && !layer.has_voxels() && !is_smooth;
     }
 }
 

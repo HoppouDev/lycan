@@ -10,7 +10,9 @@ use slint::{Color, ComponentHandle};
 use super::{Front, model};
 use crate::camera::{Middle, Pilot};
 use crate::map::Reading;
-use crate::settings::{Detail, LEAST, Settings, TextureQuality, Viewpoint, WeatherChoice};
+use crate::settings::{
+    Detail, LEAST, Resolution, Settings, TextureQuality, Viewpoint, WeatherChoice,
+};
 use crate::text::about;
 use crate::view::{View, height};
 use crate::workshop::{Built, Places};
@@ -29,6 +31,12 @@ pub(crate) const LOOKS: [Look; 2] = [Look::Surface, Look::Fog];
 /// Has the sizes of voxels in the order of their buttons.
 pub(crate) const DETAILS: [Detail; 3] = [Detail::Coarse, Detail::Medium, Detail::Fine];
 
+/// Has how many pixels can be drawn in the order of their buttons.
+pub(crate) const RESOLUTIONS: [Resolution; 3] = [
+    Resolution::Full,
+    Resolution::ThreeQuarters,
+    Resolution::Half,
+];
 /// Has how sharp textures can be in the order of their buttons.
 pub(crate) const TEXTURES: [TextureQuality; 3] = [
     TextureQuality::Low,
@@ -90,6 +98,8 @@ pub(super) fn show_settings(
     let look = LOOKS.iter().position(|look| *look == settings.look);
     let detail = DETAILS.iter().position(|detail| *detail == settings.detail);
     let weather = WEATHERS.iter().position(|one| *one == settings.weather);
+    let resolution = (RESOLUTIONS.iter()).position(|one| *one == settings.resolution);
+    show.set_resolution(resolution.unwrap_or_default() as i32);
     let textures = TEXTURES.iter().position(|one| *one == settings.textures);
     show.set_textures(textures.unwrap_or_default() as i32);
     let shadows = SHADOWS.iter().position(|(one, _)| *one == settings.shadows);

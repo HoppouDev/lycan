@@ -8,7 +8,7 @@ use lycan_volume::FARTHEST;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::settings::{Detail, LEAST, Settings, TextureQuality, WeatherChoice};
+use crate::settings::{Detail, LEAST, Resolution, Settings, TextureQuality, WeatherChoice};
 
 /// Has what the next start needs to look like the last one, in the blocks of its file.
 ///
@@ -60,6 +60,7 @@ struct View {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Graphics {
+    resolution: Resolution,
     textures: TextureQuality,
     shadows: Shadows,
     has_mist: bool,
@@ -121,6 +122,7 @@ impl View {
 impl Graphics {
     fn new(settings: &Settings) -> Self {
         Graphics {
+            resolution: settings.resolution,
             textures: settings.textures,
             shadows: settings.shadows,
             has_mist: settings.has_mist,
@@ -156,6 +158,7 @@ impl Memory {
         settings.reach = self.view.reach;
         settings.least = self.view.least;
         settings.text = self.window.text;
+        settings.resolution = self.graphics.resolution;
         settings.textures = self.graphics.textures;
         settings.shadows = self.graphics.shadows;
         settings.has_mist = self.graphics.has_mist;
@@ -298,6 +301,7 @@ mod tests {
             has_trails: false,
             has_map: false,
             cuts_trees: false,
+            resolution: Resolution::ThreeQuarters,
             textures: TextureQuality::High,
             shadows: Shadows::Whole,
             weather: WeatherChoice::Fog,

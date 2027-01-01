@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::window::RequestRedraw;
 use lycan_render::{Backdrop, Halved, Look, Rays, Rest};
 
-use crate::settings::Settings;
+use crate::settings::{Resolution, Settings};
 use crate::view::View;
 
 /// Is how long a frame may take in seconds before a moving camera gets half of the resolution.
@@ -157,9 +157,12 @@ pub(crate) fn rest(
     // Time only tells how fast the view is while the camera moves and nothing waits on purpose.
     let is_paced = is_new && *was_active && !motion.is_calm;
     let is_slow = is_paced && pace.is_slow(time.delta_secs());
-    let half = seen.size.map(|side| side.div_ceil(2));
-    let was_halved = halved.now.is_some();
-    let next = is_slow.then_some(half);
+    let usual = settings.resolution.of(seen.size);
+    let was_halved = halved.now != usual;
+    let next = match is_slow {
+        true => Resolution::Half.of(seen.size),
+        false => usual,
+    };
     let is_resized = halved.now != next;
     halved.set_if_neq(Halved { next, ..*halved });
     let is_moved = is_new || was_halved || is_resized;

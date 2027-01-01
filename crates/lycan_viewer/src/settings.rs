@@ -85,6 +85,27 @@ impl TextureQuality {
     }
 }
 
+/// Is how many pixels of the view are drawn, before the rest is blended from them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Resolution {
+    #[default]
+    Full,
+    ThreeQuarters,
+    /// Lets weak graphics cards draw a quarter of all pixels.
+    Half,
+}
+
+impl Resolution {
+    /// Returns how many pixels to draw for a view of this size, or nothing for all of them.
+    pub(crate) fn of(self, size: UVec2) -> Option<UVec2> {
+        match self {
+            Resolution::Full => None,
+            Resolution::ThreeQuarters => Some((size * 3).map(|side| side.div_ceil(4))),
+            Resolution::Half => Some(size.map(|side| side.div_ceil(2))),
+        }
+    }
+}
+
 /// Says what to show and how.
 #[derive(Clone, Debug, PartialEq, Resource)]
 pub(crate) struct Settings {
@@ -121,6 +142,7 @@ pub(crate) struct Settings {
     pub(crate) has_map: bool,
     /// Leaves out what hides the map from outside, such as crowns of trees.
     pub(crate) cuts_trees: bool,
+    pub(crate) resolution: Resolution,
     pub(crate) textures: TextureQuality,
     pub(crate) shadows: Shadows,
     pub(crate) weather: WeatherChoice,
@@ -172,6 +194,7 @@ impl Default for Settings {
             has_trails: true,
             has_map: true,
             cuts_trees: true,
+            resolution: Resolution::default(),
             textures: TextureQuality::default(),
             shadows: Shadows::default(),
             weather: WeatherChoice::default(),
@@ -200,5 +223,20 @@ impl Detail {
             Detail::Medium => 0.125,
             Detail::Fine => 0.0625,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fewer_pixels_still_cover_the_whole_view() {
+        let of = |resolution: Resolution| resolution.of(uvec2(1366, 767));
+        assert_eq!(of(Resolution::Full), None);
+        assert_eq!(of(Resolution::ThreeQuarters), Some(uvec2(1025, 576)));
+        assert_eq!(of(Resolution::Half), Some(uvec2(683, 384)));
+        // Not even the smallest window has nothing to draw.
+        assert_eq!(Resolution::Half.of(UVec2::ONE), Some(UVec2::ONE));
     }
 }

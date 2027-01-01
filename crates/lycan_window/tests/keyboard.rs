@@ -217,7 +217,12 @@ fn keys_arrive_after_every_control_with_the_settings_of_the_view() {
 
 #[test]
 fn keys_arrive_after_every_control_with_the_settings_of_the_graphics() {
-    let expected = [Action::Textures, Action::Edges, Action::Calm];
+    let expected = [
+        Action::Resolution,
+        Action::Textures,
+        Action::Edges,
+        Action::Calm,
+    ];
     keys_arrive_after_every_control(1600, &expected, |typist| show_settings(typist, 1));
 }
 

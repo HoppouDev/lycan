@@ -70,6 +70,8 @@ export enum Action {
     cut,
     // Shows or hides mist.
     mist,
+    // Draws more or fewer pixels of the view.
+    resolution,
     // Shows textures of a quality from the list.
     textures,
     // Shows shadows of a quality from the list.
@@ -380,6 +382,7 @@ export global Show {
     // Is missing for maps without any.
     in property <bool> has-weather;
     in-out property <bool> has-mist;
+    in-out property <int> resolution;
     in-out property <int> textures;
     in-out property <float> shadows;
     in property <string> shadows-text;

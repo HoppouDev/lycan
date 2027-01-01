@@ -22,6 +22,7 @@ Without this, edges in the dark stay jagged.
 No camera lets Bevy clear, tonemap or copy its picture, because each of these is a pass over every pixel.
 `finish.rs` clears it instead, and the last pass writes right into what the user sees, with the noise that hides steps between colors.
 If a view shows nothing but the map, `finish::choose` has `show_map` draw all of it in a single pass.
+`Halved` has how many pixels are drawn, and `edges.rs` blends the whole picture from them, in the last pass unless edges have to be smooth.
 
 ## Voxels
 

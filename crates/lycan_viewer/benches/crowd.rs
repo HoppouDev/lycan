@@ -36,7 +36,7 @@ fn measure(criterion: &mut Criterion, path: &Path) {
     let pictures = env::var_os("PICTURES").map(PathBuf::from);
     let mut scene = CrowdScene::open(path, size());
     println!("{}", scene.card());
-    for quality in [Quality::Lowest, Quality::Default] {
+    for quality in [Quality::Smallest, Quality::Lowest, Quality::Default] {
         let mut group = criterion.benchmark_group(format!("{quality:?}"));
         group
             .sample_size(10)

@@ -46,6 +46,7 @@ With a map, the view is drawn with every refresh of the screen, whatever moves.
 Without one, the camera is off when nobody moves, and nothing in 3D is drawn at all, also while time goes on.
 People then only count as moving once someone in the view got half a pixel farther, which `figures::watch` finds out.
 `Desk::plan` in `interface/frames.rs` then waits until the next frame can look different, instead of drawing with every refresh of the screen.
+`Settings::resolution` draws fewer pixels of the map and of voxels at all times, while names and cards stay sharp.
 While another window has the focus, `Settings::is_calm` keeps every view at 15 frames in a second.
 
 ### Map
@@ -158,7 +159,7 @@ Their last pass goes on with an empty box in `Rays`, because it also draws the m
   New places only count once everything is built again, and that may only take 1 % of the time.
   The old voxels are gone by then, so `Built` only has a weak link to them, and the mouse meets the map until the new ones are there.
 - People always move in the live view, so whatever waits for them to rest never happens there.
-  Voxels must not depend on them, and only a slow camera may lower the resolution.
+  Voxels must not depend on them, and only a slow camera and `Settings::resolution` may lower the resolution.
 - Whatever leaves out captures picks the first one of each `beat` in `lycan_recording`.
   Counting from the shown moment would pick others each time, and lines would tremble.
 - Add a key only to the list in `interface/keys.rs`, which the keyboard, the tooltips and the help share.
@@ -193,7 +194,7 @@ cargo bench -p lycan_viewer --bench render
 Below each case are the average times for the processor and for each pass.
 Both have to stay below 5.5 ms for a screen that shows 180 frames in a second.
 
-This measures frames with 60 people who walk, sit and fish, with the lowest and the default settings, and also the window in front of them:
+This measures frames with 60 people who walk, sit and fish, with the lowest and the default settings, with half of the resolution, and also the window in front of them:
 
 ```sh
 cargo bench -p lycan_viewer --bench crowd

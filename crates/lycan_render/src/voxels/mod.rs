@@ -4,6 +4,7 @@ mod pipelines;
 mod rays;
 pub(crate) mod textures;
 
+use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -201,14 +202,18 @@ pub(crate) fn draw(
         &Look,
         &Rest,
         &mut Layer,
-        (Option<&Backdrop>, &ExtractedCamera),
+        (
+            Option<&Backdrop>,
+            &ExtractedCamera,
+            Has<MainPassResolutionOverride>,
+        ),
     )>,
     pass: Option<Res<Pass>>,
     images: Res<RenderAssets<GpuImage>>,
     sources: Sources,
     mut context: RenderContext,
 ) {
-    let (target, depth, prepass, view, index, look, rest, mut layer, (backdrop, camera)) =
+    let (target, depth, prepass, view, index, look, rest, mut layer, (backdrop, camera, is_small)) =
         view.into_inner();
     let (Some(pass), Some(_)) = (pass, &sources.textures) else {
         return;
@@ -241,6 +246,12 @@ pub(crate) fn draw(
         cache,
     };
 
+    if layer.is_alone && is_small && map.is_some() {
+        // The last pass enlarges this picture.
+        canvas.draw_map(&mut context);
+        rest.tell(cache.waiting_pipelines().next().is_some());
+        return;
+    }
     if layer.is_alone {
         let onto = map.and_then(|_| shown(target, camera, &images));
         let pipeline = cache.get_render_pipeline(pass.show_map);

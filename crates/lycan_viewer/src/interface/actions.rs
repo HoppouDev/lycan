@@ -15,7 +15,9 @@ use crate::interface::parts::Front;
 use crate::interface::parts::objects::{self, Catalog};
 use crate::interface::parts::people::{List, SORTS};
 use crate::interface::parts::player::{End, Hovered, SPEEDS, set_end};
-use crate::interface::parts::voxels::{DETAILS, LOOKS, SHADOWS, TEXTURES, WEATHERS, least};
+use crate::interface::parts::voxels::{
+    DETAILS, LOOKS, RESOLUTIONS, SHADOWS, TEXTURES, WEATHERS, least,
+};
 use crate::objects::Inspector;
 use crate::people::{Chosen, Selection};
 use crate::picture::TakePicture;
@@ -154,6 +156,9 @@ impl Controls<'_> {
             Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
             Action::Mist => self.settings.has_mist = !self.settings.has_mist,
+            Action::Resolution => {
+                self.settings.resolution = RESOLUTIONS[value as usize % RESOLUTIONS.len()];
+            }
             Action::Textures => {
                 self.settings.textures = TEXTURES[value as usize % TEXTURES.len()];
             }

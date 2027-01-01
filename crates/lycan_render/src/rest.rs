@@ -53,7 +53,7 @@ impl Rest {
     }
 }
 
-/// Has half of the size of a camera's image while it draws at half of the resolution.
+/// Has how many pixels of a camera's image are drawn, unless it is all of them.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
 pub struct Halved {
     /// Is for this frame.
