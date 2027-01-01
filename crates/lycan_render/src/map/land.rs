@@ -374,6 +374,11 @@ impl Stock<'_> {
         }
     }
 
+    /// Adds the material of a line, whose shader lets it hang down.
+    pub(super) fn hanging(&mut self, material: &Material) -> MeshMaterial3d<Surface> {
+        MeshMaterial3d(self.surfaces.add(Surface::new(material, &[]).hanging()))
+    }
+
     /// Adds the meshes of a shape.
     fn model(&mut self, shape: Shape) -> Model {
         let space = shape.forms[0].0.get_aabb().unwrap_or_default();

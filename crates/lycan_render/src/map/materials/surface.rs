@@ -192,6 +192,12 @@ impl Surface {
         surface
     }
 
+    /// Lets what it covers hang down by the tag of its mesh, as lines do.
+    pub(crate) fn hanging(mut self) -> Self {
+        self.style.kind = Some("LINE");
+        self
+    }
+
     /// Takes over what only one kind of material has, and returns its name in the shader.
     fn specialize_for(
         &mut self,

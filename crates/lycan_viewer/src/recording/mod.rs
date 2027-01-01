@@ -12,6 +12,7 @@ mod outfits;
 mod sums;
 mod things;
 
+pub(crate) use self::captures::AllCaptures;
 pub(crate) use self::diary::Behavior;
 pub(crate) use self::gear::Kit;
 pub(crate) use self::live::{Guest, Live, Place};

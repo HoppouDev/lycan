@@ -1,6 +1,6 @@
 //! Draws everything on the map but its ground and its water, with ports of the shaders of the game.
 //!
-//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR`, `BANK`, `SKIN`, `FISH` and `UNLIT`, or none.
+//! Each kind of material sets one of `PLANT`, `VARIED`, `FUZZ`, `FUR`, `BANK`, `SKIN`, `FISH`, `LINE` and `UNLIT`, or none.
 
 @if(BINDLESS)
 import bevy_render::bindless::{
@@ -260,6 +260,9 @@ fn vertex(packed: Vertex) -> VertexOutput {
     @if(FISH)
     place = flopped(place, get_tag(packed.instance_index));
     out.world_position = mesh_position_local_to_world(world, vec4<f32>(place, 1.0));
+    // Only what lines share is in their mesh, which is how far the curve of the game hangs down.
+    @if(LINE)
+    out.world_position.y += corner.uv.y * bitcast<f32>(get_tag(packed.instance_index)) * INCH;
     @if(FUR && VERTEX_COLORS)
     let length = select(corner.color.r, linear(corner.color.r), look.strands.w > 0.5);
     @if(FUR && VERTEX_COLORS && SWAYS) {

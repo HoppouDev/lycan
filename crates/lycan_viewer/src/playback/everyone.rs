@@ -7,7 +7,7 @@ use lycan_recording::PlayerId;
 use lycan_recording::format::Entry;
 use lycan_recording::steps::{GAP, JUMP};
 
-use crate::recording::{Motions, Opened};
+use crate::recording::{AllCaptures, Motions, Opened};
 
 /// Is where someone is at a moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,12 +34,23 @@ pub(crate) fn everyone_in(opened: &Opened, motions: &Motions, moment: Duration) 
     })
 }
 
+/// Does the same without their tilts, which take longer to find than everything else.
+pub(crate) fn everyone_upright(opened: &Opened, moment: Duration) -> Vec<Someone> {
+    pairs(opened, moment, |player, entries, share| {
+        between(player, entries, share, Vec2::ZERO)
+    })
+}
+
 /// Returns a player at a moment without their tilt, if they are on the shown map.
 pub(crate) fn someone(opened: &Opened, moment: Duration, player: PlayerId) -> Option<Someone> {
-    let find = |found: PlayerId, entries: [&Entry; 2], share: f32| {
-        (found == player).then(|| between(player, entries, share, Vec2::ZERO))
-    };
-    pairs(opened, moment, find).into_iter().flatten().next()
+    let recording = opened.captures();
+    let (entries, after, share) = around(&recording, opened, moment)?;
+    let index = entries
+        .iter()
+        .position(|entry| entry.player() == Some(player))?;
+    let next = same(after, index, Some(player)).unwrap_or(&entries[index]);
+    let is_known = opened.knows(player);
+    is_known.then(|| between(player, [&entries[index], next], share, Vec2::ZERO))
 }
 
 /// Returns where a player is at a moment, if they are on the shown map.
@@ -47,18 +58,17 @@ pub(crate) fn place(opened: &Opened, moment: Duration, player: PlayerId) -> Opti
     someone(opened, moment, player).map(|someone| someone.place)
 }
 
-/// Calls `f` for everyone on the shown map, with their entries before and after a moment, and how far it is between them.
-fn pairs<T>(
+/// Returns the entries before and after a moment, and how far it is between them, unless nobody was recorded then.
+fn around<'a>(
+    recording: &'a AllCaptures,
     opened: &Opened,
     moment: Duration,
-    f: impl Fn(PlayerId, [&Entry; 2], f32) -> T,
-) -> Vec<T> {
-    let recording = opened.captures();
+) -> Option<(&'a [Entry], &'a [Entry], f32)> {
     let time = opened.begin + moment;
     let index = recording.find(time);
     let (capture, entries) = recording.capture(index);
     if capture.map() != opened.map || time.since(capture.time()) > GAP {
-        return Vec::new();
+        return None;
     }
     let next = (index + 1 < recording.len()).then(|| recording.capture(index + 1));
     let next = next
@@ -71,6 +81,19 @@ fn pairs<T>(
         since.div_duration_f64(step.max(Duration::from_millis(1))) as f32
     });
     let after = next.map_or(&[][..], |(_, entries)| entries);
+    Some((entries, after, share))
+}
+
+/// Calls `f` for everyone on the shown map, with their entries before and after a moment, and how far it is between them.
+fn pairs<T>(
+    opened: &Opened,
+    moment: Duration,
+    f: impl Fn(PlayerId, [&Entry; 2], f32) -> T,
+) -> Vec<T> {
+    let recording = opened.captures();
+    let Some((entries, after, share)) = around(&recording, opened, moment) else {
+        return Vec::new();
+    };
     let someone = |(index, entry): (usize, &Entry)| {
         let next = same(after, index, entry.player()).unwrap_or(entry);
         let player = entry.player()?;

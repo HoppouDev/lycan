@@ -3,6 +3,7 @@
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_recording::PlayerId;
 use lycan_recording::turn::upright;
@@ -10,7 +11,7 @@ use lycan_render::{Object, Objects};
 
 use super::wake::{on_map, turn_on_map};
 use crate::camera::Stir;
-use crate::playback::{Playback, Someone, everyone_in};
+use crate::playback::{Playback, Someone, everyone_upright};
 use crate::recording::{Opened, Something};
 
 /// Starts the names of the seats of swings in recordings.
@@ -38,6 +39,8 @@ pub(crate) struct Swings {
     seats: Vec<(usize, Transform)>,
     /// Has how those who sit on them are turned, with y up.
     riders: Vec<(PlayerId, Quat)>,
+    /// Are the objects with an id in the game, because there are too many to search all of them in each frame.
+    ids: HashMap<u32, Vec<usize>>,
 }
 
 impl Swings {
@@ -69,9 +72,10 @@ pub(crate) fn carry(
     mut stir: ResMut<Stir>,
     mut last: Local<Vec<(usize, Vec3, Quat)>>,
 ) {
-    let Swings { seats, riders } = &mut *swings;
+    let Swings { seats, riders, ids } = &mut *swings;
     if objects.is_changed() {
         *seats = self::seats(objects.all());
+        *ids = self::ids(objects.all());
     }
     riders.clear();
     let mut places = Vec::new();
@@ -81,10 +85,10 @@ pub(crate) fn carry(
         let mut has_seats = false;
         for thing in motions.things.at(now) {
             has_seats |= thing.name.starts_with(SEAT);
-            places.extend(linked(objects.all(), seats, &thing));
+            places.extend(linked(objects.all(), ids, seats, &thing));
         }
         if !has_seats {
-            let look = |moment| everyone_in(&opened, &motions, moment);
+            let look = |moment| everyone_upright(&opened, moment);
             for swung in swing(seats.clone(), playback.moment, look) {
                 places.push((swung.seat, swung.place, swung.turn));
                 // Whoever sits on a swing faces where it does, and turns over with it.
@@ -104,6 +108,7 @@ pub(crate) fn carry(
 /// Returns the object of the map that a recorded thing is, with its place and turn in inches with z up.
 fn linked(
     objects: &[Object],
+    ids: &HashMap<u32, Vec<usize>>,
     seats: &[(usize, Transform)],
     thing: &Something,
 ) -> Option<(usize, Vec3, Quat)> {
@@ -117,12 +122,21 @@ fn linked(
         return Some((*object, place, turn));
     }
     let number = u32::from_str_radix(number, 16).ok()?;
-    let object = objects.iter().position(|object| {
+    let mut same = ids.get(&number)?.iter();
+    let object = same.find(|object| objects[**object].known.name == kind)?;
+    Some((*object, place, turn))
+}
+
+/// Returns the objects with the first part of their id, by which recordings name them.
+fn ids(objects: &[Object]) -> HashMap<u32, Vec<usize>> {
+    let mut all: HashMap<u32, Vec<usize>> = HashMap::default();
+    for (number, object) in objects.iter().enumerate() {
         let id = object.known.ids.as_ref().map(|ids| ids.object);
-        let id = id.and_then(|id| id.first_chunk().copied());
-        object.known.name == kind && id.map(u32::from_le_bytes) == Some(number)
-    });
-    Some((object?, place, turn))
+        if let Some(id) = id.and_then(|id| id.first_chunk().copied()) {
+            all.entry(u32::from_le_bytes(id)).or_default().push(number);
+        }
+    }
+    all
 }
 
 /// Returns the pictures of all seats of swings, which hang on their own place.
@@ -237,7 +251,7 @@ mod tests {
                 place: place(at),
                 turn: upright(turn),
             };
-            linked(objects.all(), &[seat()], &thing)
+            linked(objects.all(), &ids(objects.all()), &[seat()], &thing)
         };
         let turn = Quat::from_rotation_x(1.0);
         let (object, at, turned) = find("shell_1 8c9b7e41", Vec3::X, turn).unwrap();

@@ -99,17 +99,17 @@ pub(crate) fn hold(
         let hand = hand(kit, act, now, rig, &grip, &bones);
         let rest = hand * grip.bobber;
         let tip = rest.translation.into();
-        if let Some(points) = line::points(kit, now, tip) {
-            let place = seen_from(&stand, Affine3A::from_translation(tip));
+        if let Some(new) = line::line(kit, now, tip) {
+            let place = seen_from(&stand, Affine3A::from_translation(tip)) * new.stretch();
             match strings.remove(&owner) {
                 Some((entity, mut line)) => {
-                    line.0 = points;
+                    line.set_if_neq(new);
                     if let Ok(mut old) = bones.places.get_mut(entity) {
                         *old = place;
                     }
                 }
                 None => {
-                    commands.spawn((Line(points), place, ChildOf(owner)));
+                    commands.spawn((new, place, ChildOf(owner)));
                 }
             }
         }

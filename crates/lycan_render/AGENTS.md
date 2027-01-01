@@ -156,6 +156,7 @@ A new `Character::face` only replaces the material of the face, so nothing blink
 `Gaze` says where its eyes look, and reaches `face.wesl` as the `MeshTag` of the face, so all with the same face still share a material.
 Whatever they hold is a `Thing`, which is no part of an outfit, because a new outfit spawns all of its parts again.
 Whoever spawns one also moves it, and `Cast::grip` says where a rod belongs.
+All fishing lines share one straight mesh, which `Line::stretch` turns toward the bobber and the shader lets hang down by its `MeshTag`.
 
 `Moves` on the character, and `Falls`, `Links` and `Swings` on its bones have the physics values of the game.
 They depend on no physics engine, and only `Swings` is used so far, by whoever moves the bones.
