@@ -658,7 +658,7 @@ mod tests {
                 let value = value.map_or(Value::Flag(true), Value::Name);
                 actor.signal(animations, &name, value);
             }
-            Motion::Tilt { .. } => {}
+            Motion::Tilt { .. } | Motion::Limb { .. } | Motion::Hips(_) => {}
         }
     }
 

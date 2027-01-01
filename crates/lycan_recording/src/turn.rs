@@ -20,11 +20,15 @@ pub fn write(turn: Quat) -> [u32; 2] {
 /// Returns the line of the name of a thing and its rotation with y up, unless the change is about something else.
 pub fn read(change: &Change) -> Option<(usize, Quat)> {
     let [name, first, second] = change.value();
+    let turn = unpack([first, second])?;
+    (change.channel() == Some(Channel::ThingTurn)).then(|| (name as usize, upright(turn)))
+}
+
+/// Returns the rotation of the game that two numbers of [`write`] have, unless they are broken.
+pub(crate) fn unpack([first, second]: [u32; 2]) -> Option<Quat> {
     let part = |number: u32| f32::from((number as u16).cast_signed()) / ONE;
     let [x, y, z, w] = [first, first >> 16, second, second >> 16].map(part);
-    let turn = Vec4::new(x, y, z, w).try_normalize()?;
-    (change.channel() == Some(Channel::ThingTurn))
-        .then(|| (name as usize, upright(Quat::from_vec4(turn))))
+    Some(Quat::from_vec4(Vec4::new(x, y, z, w).try_normalize()?))
 }
 
 /// Returns a rotation of the game as it is with y up, which fits to [`place`](crate::place()).

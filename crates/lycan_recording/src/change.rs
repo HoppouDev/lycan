@@ -159,6 +159,12 @@ pub enum Channel {
     /// Then come x, y, z and w of a quaternion with z up, each as an `i16` with 32767 for 1, and the first one in the lower half.
     /// Each name counts on its own, and [`turn`](crate::turn) reads them.
     ThingTurn = 45,
+    /// Has how a limb of a player who lies around as a ragdoll is turned in the world, with the name of its bone as a text first.
+    ///
+    /// Then comes its rotation as in [`Channel::ThingTurn`], and [`Motion`](crate::motion::Motion) reads it.
+    LimbTurn = 46,
+    /// Has where the hips of a ragdoll are in the world, as the bits of x, y and z in inches with z up.
+    HipPlace = 47,
 }
 
 impl Channel {
@@ -173,7 +179,10 @@ impl Channel {
 
     /// Returns whether the first number says what the others are about, so that each one of them counts on its own.
     pub fn is_named(self) -> bool {
-        matches!(self, Channel::Motion | Channel::ThingTurn)
+        matches!(
+            self,
+            Channel::Motion | Channel::ThingTurn | Channel::LimbTurn
+        )
     }
 }
 

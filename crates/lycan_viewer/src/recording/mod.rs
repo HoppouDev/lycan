@@ -15,7 +15,7 @@ mod things;
 pub(crate) use self::diary::Behavior;
 pub(crate) use self::gear::Kit;
 pub(crate) use self::live::{Guest, Live, Place};
-pub(crate) use self::motions::{Motions, Who};
+pub(crate) use self::motions::{Fallen, Motions, Who};
 pub(crate) use self::offers::{Offer, offers, throw_away};
 pub(crate) use self::opened::{MapChoice, Opened};
 pub(crate) use self::outfits::Outfits;

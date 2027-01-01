@@ -9,6 +9,7 @@ mod hooked;
 mod looks;
 mod motions;
 mod moves;
+mod ragdolls;
 mod server;
 mod social;
 mod stored;
@@ -48,7 +49,7 @@ const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 const HIGHEST: usize = 64;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 14] = [
+const GROUPS: [Group; 15] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -118,6 +119,11 @@ const GROUPS: [Group; 14] = [
         name: "fireworks",
         every: 1,
         read: fireworks::read,
+    },
+    Group {
+        name: "ragdolls",
+        every: 1,
+        read: ragdolls::read,
     },
 ];
 
@@ -377,6 +383,7 @@ impl Watch {
             self.calls.forget();
             let _ = things::read(look, &mut facts);
             let _ = fireworks::read(look, &mut facts);
+            let _ = ragdolls::read(look, &mut facts);
             let _ = self.motions.read(look, &mut facts, self.hooked.source());
         }
         (facts.motions, facts.things)

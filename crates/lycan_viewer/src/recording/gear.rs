@@ -27,6 +27,11 @@ impl<T: PartialEq> Since<T> {
         }
     }
 
+    /// Returns the value that counts from the latest time on.
+    pub(crate) fn last(&self) -> Option<&T> {
+        self.0.last().map(|(_, value)| value)
+    }
+
     /// Returns the value at a time since 1970 and how long it was there already, unless it is not known yet.
     pub(crate) fn at(&self, time: Duration) -> Option<(Duration, &T)> {
         let next = self

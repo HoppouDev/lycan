@@ -210,7 +210,7 @@ impl Habits {
                     actor.signal(animations, &name, value);
                 }
                 // Animals turn as a whole.
-                Motion::Tilt { .. } => {}
+                Motion::Tilt { .. } | Motion::Limb { .. } | Motion::Hips(_) => {}
             }
         }
     }

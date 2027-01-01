@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use lycan_map::{Actor, Animations, Event, Pose, STEPS, Species, Value};
-use lycan_recording::motion::{EYES, FACE, Motion, Setting};
+use lycan_map::{Actor, Animations, Bone, Event, Placed, Pose, STEPS, Species, Value};
+use lycan_recording::motion::{EYES, FACE, HIPS, Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
 use lycan_render::{Cast, Character, Gaze, Land, Rig};
 
@@ -14,9 +14,10 @@ use super::Figure;
 use super::animals::chance;
 use super::dandelions::Flights;
 use super::things::Swings;
+use super::wake::{on_map, turn_on_map};
 use crate::playback::guess::{APART, Guess};
 use crate::playback::{Playback, place};
-use crate::recording::{Motions, Opened};
+use crate::recording::{Fallen, Motions, Opened};
 
 /// Is how long before a moment it starts after a jump there, when most of what goes on has begun.
 pub(super) const BEFORE: Duration = Duration::from_secs(8);
@@ -265,7 +266,7 @@ impl Act {
                 self.actor.signal(animations, &name, value);
             }
             // The whole figure tilts instead.
-            Motion::Tilt { .. } => {}
+            Motion::Tilt { .. } | Motion::Limb { .. } | Motion::Hips(_) => {}
         }
     }
 }
@@ -295,6 +296,27 @@ pub(super) fn value(setting: Setting) -> Value {
     }
 }
 
+/// Lays the bones of a pose down as a ragdoll has them, seen from a figure on the map.
+///
+/// All bones that are no limbs keep their place on the one that they hang on.
+fn lay(pose: &mut [Placed], body: &[Bone], figure: Placed, fallen: &Fallen) {
+    let mut whole: Vec<Placed> = Vec::with_capacity(pose.len());
+    for (own, bone) in pose.iter_mut().zip(body) {
+        let above = bone.parent.map_or(figure, |parent| whole[parent]);
+        let back = above.turn.inverse();
+        if let Some(turn) = fallen.turn(&bone.name) {
+            own.turn = back * turn;
+        }
+        if bone.name == HIPS {
+            own.place = back * (fallen.hips - above.place);
+        }
+        whole.push(Placed {
+            place: above.place + above.turn * own.place,
+            turn: above.turn * own.turn,
+        });
+    }
+}
+
 /// Returns how many steps swinging bones go on between two times since 1970, unless they start over.
 pub(super) fn swung(last: Option<Duration>, now: Duration) -> Option<u32> {
     // Both have to be counted from the same start, so that no step gets lost.
@@ -321,7 +343,14 @@ pub(crate) fn act(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
     (cast, land, flights, swings): (Res<Cast>, Res<Land>, Res<Flights>, Res<Swings>),
-    mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character, &mut Gaze)>,
+    mut figures: Query<(
+        Entity,
+        &Figure,
+        Ref<Rig>,
+        &mut Act,
+        &mut Character,
+        &mut Gaze,
+    )>,
     mut bones: Query<&mut Transform>,
 ) {
     let (Some(opened), Some(animations)) = (opened, cast.animations(Species::Mouse)) else {
@@ -338,7 +367,7 @@ pub(crate) fn act(
     };
     figures
         .par_iter_mut()
-        .for_each(|(figure, rig, mut act, ..)| {
+        .for_each(|(_, figure, rig, mut act, ..)| {
             if rig.is_added() {
                 // These may be other animations than before.
                 *act = Act::default();
@@ -346,7 +375,7 @@ pub(crate) fn act(
             act.go_to(playback.moment, figure.0, script);
         });
     let now = opened.begin.since_epoch() + playback.moment;
-    for (figure, rig, act, mut character, mut gaze) in &mut figures {
+    for (entity, figure, rig, act, mut character, mut gaze) in &mut figures {
         if !act.is_new {
             continue;
         }
@@ -355,7 +384,19 @@ pub(crate) fn act(
         if character.face != *act.face {
             (*act.face).clone_into(&mut character.face);
         }
-        put(&act.pose, &rig, &mut bones);
+        let fallen = motions.fallen(figure.0, now);
+        let body = cast.body(Species::Mouse).zip(bones.get(entity).ok());
+        let Some((fallen, (body, stand))) = fallen.zip(body) else {
+            put(&act.pose, &rig, &mut bones);
+            continue;
+        };
+        let stand = Placed {
+            place: on_map(stand.translation),
+            turn: turn_on_map(stand.rotation),
+        };
+        let mut pose = act.pose.clone();
+        lay(&mut pose.bones, &body.bones, stand, &fallen);
+        put(&pose, &rig, &mut bones);
     }
 }
 
@@ -363,8 +404,8 @@ pub(crate) fn act(
 mod tests {
     use std::path::PathBuf;
 
-    use lycan_map::Bone;
     use lycan_recording::MapId;
+    use lycan_recording::motion::RAGDOLL;
     use lycan_recording::samples::recording;
 
     use super::*;
@@ -502,6 +543,58 @@ mod tests {
         turns(&mut act, &waving(5000), [40_010]);
         assert!(act.guess.is_none());
     }
+    #[test]
+    fn a_ragdoll_lies_where_it_was_recorded_whatever_its_figure_does() {
+        let bone = |name: &str, parent, place| Bone {
+            name: name.to_owned(),
+            parent,
+            place,
+            turn: Quat::IDENTITY,
+        };
+        let body = [
+            bone("root", None, Vec3::ZERO),
+            bone(HIPS, Some(0), Vec3::Z * 30.0),
+            bone("spine", Some(1), Vec3::Z * 10.0),
+            bone("head", Some(2), Vec3::Z * 10.0),
+        ];
+        let turn = Quat::from_rotation_y(1.5);
+        let limbs = [(HIPS, turn), ("head", Quat::from_rotation_x(0.7))];
+        let mut motions = Motions::default();
+        let mut found = vec![Motion::Hips(vec3(100.0, 50.0, 5.0)), value(RAGDOLL, 1.0)];
+        found.extend(limbs.map(|(bone, turn)| Motion::Limb {
+            bone: bone.into(),
+            turn,
+        }));
+        motions.add(PlayerId::YOU, UnixTime::from_millis(BEGIN), found);
+        let fallen = motions.fallen(PlayerId::YOU, Duration::from_millis(BEGIN));
+        for stand in [Vec3::ZERO, vec3(90.0, 40.0, -7.0)] {
+            let figure = Placed {
+                place: stand,
+                turn: Quat::from_rotation_z(stand.x),
+            };
+            let mut pose = body.each_ref().map(|bone| Placed {
+                place: bone.place,
+                turn: bone.turn,
+            });
+            lay(&mut pose, &body, figure, fallen.as_ref().unwrap());
+            let mut at = figure;
+            let mut places = Vec::new();
+            for own in pose {
+                at = Placed {
+                    place: at.place + at.turn * own.place,
+                    turn: at.turn * own.turn,
+                };
+                places.push(at);
+            }
+            assert!(places[1].place.distance(vec3(100.0, 50.0, 5.0)) < 1e-3);
+            assert!(places[1].turn.angle_between(turn) < 1e-2);
+            // The spine is no limb, so it goes along with the hips.
+            let spine = vec3(100.0, 50.0, 5.0) + turn * Vec3::Z * 10.0;
+            assert!(places[2].place.distance(spine) < 1e-3);
+            assert!(places[3].turn.angle_between(limbs[1].1) < 1e-2);
+        }
+    }
+
     #[test]
     fn eyes_jump_a_little_but_are_the_same_at_the_same_moment() {
         let places: Vec<Vec2> = (0..1200)

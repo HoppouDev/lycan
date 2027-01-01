@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy::math::Vec2;
+use bevy::math::{Quat, Vec2, Vec3, Vec4};
 use bevy::platform::collections::HashMap;
 use lycan_recording::change::Changes;
 use lycan_recording::gear::Gear;
-use lycan_recording::motion::{Motion, Setting};
+use lycan_recording::motion::{Motion, RAGDOLL, Setting};
 use lycan_recording::{MapId, PlayerId, Recording, UnixTime};
 
 use super::gear::{Gears, Since};
@@ -50,8 +50,31 @@ struct Track {
     moves: Vec<(UnixTime, Motion)>,
     /// Has how far the body was tilted down and to its right since when, in degrees.
     tilts: Since<Vec2>,
+    /// Says since when they are a ragdoll or not.
+    falls: Since<bool>,
+    /// Has how each limb of a ragdoll was turned in the world since when, by the name of its bone.
+    limbs: HashMap<Arc<str>, Since<Vec4>>,
+    /// Has where their hips were as a ragdoll since when.
+    hips: Since<Vec3>,
     /// Has the last value of each name, which spares keeping the same one again.
     last: HashMap<Arc<str>, Setting>,
+}
+
+/// Is how somebody lies around as a ragdoll, in the world of the game with z up.
+#[derive(Debug)]
+pub(crate) struct Fallen<'a> {
+    /// Is where their hips are, in inches.
+    pub(crate) hips: Vec3,
+    limbs: &'a HashMap<Arc<str>, Since<Vec4>>,
+    at: Duration,
+}
+
+impl Fallen<'_> {
+    /// Returns how the limb with a bone is turned, if it is one.
+    pub(crate) fn turn(&self, bone: &str) -> Option<Quat> {
+        let turn = self.limbs.get(bone)?.between(self.at)?;
+        Some(Quat::from_vec4(turn.try_normalize()?))
+    }
 }
 
 impl Motions {
@@ -110,6 +133,10 @@ impl Motions {
         for motion in motions {
             match motion {
                 Motion::Value { name, value } => {
+                    if *name == *RAGDOLL {
+                        track.falls.add(time, value != Setting::Number(0.0));
+                        continue;
+                    }
                     if track.last.get(&name) != Some(&value) {
                         if let Who::Player(player) = who
                             && *name == *HELD
@@ -127,6 +154,14 @@ impl Motions {
                     let tilt = Vec2::new(pitch, roll);
                     track.tilts.add(time, tilt);
                 }
+                Motion::Limb { bone, turn } => {
+                    let limb = track.limbs.entry(bone).or_default();
+                    let turn = Vec4::from(turn);
+                    // Both signs are the same rotation, and the nearer one makes the shorter way.
+                    let last = limb.last().copied().unwrap_or(turn);
+                    limb.add(time, if last.dot(turn) < 0.0 { -turn } else { turn });
+                }
+                Motion::Hips(place) => track.hips.add(time, place),
             }
         }
         signals.sort_by_key(|(time, _)| *time);
@@ -182,6 +217,17 @@ impl Motions {
             .unwrap_or_default()
     }
 
+    /// Returns how someone lies at a time since 1970, if they are a ragdoll then.
+    pub(crate) fn fallen(&self, player: PlayerId, time: Duration) -> Option<Fallen<'_>> {
+        let track = self.tracks.get(&Who::from(player))?;
+        track.falls.at(time).filter(|(_, falls)| **falls)?;
+        Some(Fallen {
+            hips: track.hips.between(time)?,
+            limbs: &track.limbs,
+            at: time,
+        })
+    }
+
     fn moves(&self, who: &Who) -> &[(UnixTime, Motion)] {
         let track = self.tracks.get(who);
         track.map_or(&[], |track| &track.moves)
@@ -193,7 +239,6 @@ pub(crate) mod tests {
     use std::f32::consts::FRAC_PI_2;
     use std::fs;
 
-    use bevy::math::{Quat, Vec3};
     use lycan_recording::change::{Change, Channel};
     use lycan_recording::format::{CHANGES, Entry, TEXTS};
     use lycan_recording::samples::recording;
@@ -253,6 +298,36 @@ pub(crate) mod tests {
         assert!(motions.knows(YOU) && !motions.knows(PlayerId::from(1)));
         assert_eq!(motions.at(PlayerId::from(1), time(9000)), []);
         assert_eq!(motions.between(PlayerId::from(1), time(0), time(9000)), []);
+    }
+
+    #[test]
+    fn a_ragdoll_is_known_between_two_looks_and_only_while_it_lies() {
+        let mut motions = Motions::default();
+        let look = |falls: f32, yaw: f32, x: f32| {
+            let turn = Quat::from_rotation_z(yaw);
+            // The other sign is the same rotation.
+            let turn = if x > 15.0 { -turn } else { turn };
+            let limb = Motion::Limb {
+                bone: "head".into(),
+                turn,
+            };
+            vec![limb, Motion::Hips(Vec3::X * x), value(RAGDOLL, falls)]
+        };
+        motions.add(YOU, time(1000), look(1.0, 0.0, 10.0));
+        motions.add(YOU, time(1050), look(1.0, 1.0, 20.0));
+        motions.add(YOU, time(1100), vec![value(RAGDOLL, 0.0)]);
+        let at = |millis| motions.fallen(YOU, Duration::from_millis(millis));
+        let middle = at(1025).unwrap();
+        assert!((middle.hips.x - 15.0).abs() < 1e-3);
+        let turn = middle.turn("head").unwrap();
+        assert!(turn.angle_between(Quat::from_rotation_z(0.5)) < 0.01);
+        assert!(middle.turn("tail").is_none());
+        assert!(at(999).is_none() && at(1100).is_none());
+        assert_eq!(
+            motions.at(YOU, time(1050)),
+            [],
+            "animations know nothing of it"
+        );
     }
 
     #[test]

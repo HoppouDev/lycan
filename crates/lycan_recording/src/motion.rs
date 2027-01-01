@@ -3,7 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use glam::{Quat, Vec3};
+
 use crate::change::{Change, Channel};
+use crate::turn;
 
 /// Is the value with the name of the face that someone makes, which is empty for their own.
 ///
@@ -14,6 +17,12 @@ pub const FACE: &str = "face";
 ///
 /// The game does not count them as values of its animations either.
 pub const EYES: [&str; 2] = ["eye_x", "eye_y"];
+
+/// Is the value that is 1 while someone lies around as a ragdoll, whose limbs follow no animation.
+pub const RAGDOLL: &str = "ragdolled";
+
+/// Is the bone of the hips, on which all others of a ragdoll hang.
+pub const HIPS: &str = "pelvis";
 
 /// Counts the parts of a degree that a tilt has in a file.
 const TENTHS: f32 = 10.0;
@@ -46,6 +55,15 @@ pub enum Motion {
         /// Is in degrees.
         roll: f32,
     },
+    /// Is how a limb of a ragdoll is turned in the world of the game from now on.
+    Limb {
+        /// Is the name of its bone.
+        bone: Arc<str>,
+        /// Is with z up.
+        turn: Quat,
+    },
+    /// Is where the hips of a ragdoll are in the world from now on, in inches with z up.
+    Hips(Vec3),
 }
 
 /// Is what an animation follows.
@@ -95,7 +113,7 @@ impl Motion {
                 value,
                 ago,
             },
-            tilt @ Motion::Tilt { .. } => tilt,
+            other => other,
         }
     }
 
@@ -125,6 +143,14 @@ impl Motion {
                 let [pitch, roll] =
                     [first, second].map(|angle| angle.cast_signed() as f32 / TENTHS);
                 Some(Motion::Tilt { pitch, roll })
+            }
+            Channel::LimbTurn => Some(Motion::Limb {
+                bone: text(first)?,
+                turn: turn::unpack([second, third])?,
+            }),
+            Channel::HipPlace => {
+                let place = Vec3::from_array(change.value().map(f32::from_bits));
+                place.is_finite().then_some(Motion::Hips(place))
             }
             _ => None,
         }
@@ -161,6 +187,15 @@ impl Motion {
             Motion::Tilt { pitch, roll } => {
                 let tenths = |angle: f32| ((angle * TENTHS).round() as i32).cast_unsigned();
                 (Channel::Tilt, [tenths(*pitch), tenths(*roll), 0])
+            }
+            Motion::Limb { bone, turn } => {
+                let [first, second] = turn::write(*turn);
+                (Channel::LimbTurn, [line(bone)?, first, second])
+            }
+            Motion::Hips(place) => {
+                // Adding 0 turns -0 into the same bits.
+                let place = (*place + Vec3::ZERO).to_array();
+                (Channel::HipPlace, place.map(f32::to_bits))
             }
         })
     }
@@ -217,6 +252,11 @@ mod tests {
                 pitch: -12.5,
                 roll: 3.1,
             },
+            Motion::Limb {
+                bone: HIPS.into(),
+                turn: Quat::IDENTITY,
+            },
+            Motion::Hips(Vec3::new(-3188.7, 0.1, 667.0)),
         ] {
             let mut texts: Vec<Arc<str>> = Vec::new();
             let line = |text: &str| {
@@ -227,7 +267,7 @@ mod tests {
             let change = Change::new(None, channel, numbers);
             assert_eq!(Motion::read(&change, &texts), Some(motion));
             // Half a recording can miss the last text.
-            if channel != Channel::Tilt {
+            if !matches!(channel, Channel::Tilt | Channel::HipPlace) {
                 assert_eq!(Motion::read(&change, &[]), None);
             }
         }
