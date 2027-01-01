@@ -4797,10 +4797,11 @@ pub(crate) fn batch_effects(
         let spawner_index = effects_meta.allocate_spawner(input.gpu_spawner_params);
 
         let texture_layout = extracted_effect.texture_layout.clone();
+        let textures = extracted_effect.textures.iter().map(|h| h.id()).collect();
         let property_key = if let Some(cp) = cached_properties.as_ref() {
-            PropertyBindGroupKey::new(cp, texture_layout)
+            PropertyBindGroupKey::new(cp, texture_layout, textures)
         } else {
-            PropertyBindGroupKey::texture_only(texture_layout)
+            PropertyBindGroupKey::texture_only(texture_layout, textures)
         };
 
         // Create a single-effect batch candidate. It can be merged with the
@@ -6577,7 +6578,14 @@ pub(crate) fn prepare_bind_groups(
     pipelines: PipelineParams,
     gpu_images: Res<RenderAssets<GpuImage>>,
     mut gpu_buffer_operation_queue: ResMut<GpuBufferOperations>,
+    events: Res<EffectAssetEvents>,
 ) {
+    for event in &events.images {
+        if let AssetEvent::Modified { id } | AssetEvent::Removed { id } = event {
+            property_bind_groups.forget_image(*id);
+        }
+    }
+
     // We can't simulate nor render anything without at least the spawner buffer
     if effects_meta.spawner_buffer.is_empty() {
         return;

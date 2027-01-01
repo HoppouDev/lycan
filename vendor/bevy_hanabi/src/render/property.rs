@@ -4,6 +4,7 @@ use std::{
 };
 
 use bevy::{
+    asset::AssetId,
     asset::Handle,
     ecs::{lifecycle::Remove, observer::On, query::Without, system::Commands, world::Mut},
     image::Image,
@@ -808,6 +809,8 @@ pub struct PropertyBindGroupKey {
     pub binding_size: u32,
     /// Texture layout for the material binding points.
     pub texture_layout: TextureLayout,
+    /// Are the images at these points, without which effects with the same layout would share them.
+    pub textures: Vec<AssetId<Image>>,
 }
 
 // Note: use by HashMap to turn a key reference into an owned key when inserting
@@ -820,20 +823,26 @@ impl From<&PropertyBindGroupKey> for PropertyBindGroupKey {
 }
 
 impl PropertyBindGroupKey {
-    pub fn new(properties: &CachedEffectProperties, texture_layout: TextureLayout) -> Self {
+    pub fn new(
+        properties: &CachedEffectProperties,
+        texture_layout: TextureLayout,
+        textures: Vec<AssetId<Image>>,
+    ) -> Self {
         Self {
             buffer_index: properties.buffer_index,
             binding_size: properties.property_layout.min_binding_size().get() as u32,
             texture_layout,
+            textures,
         }
     }
 
     /// Get a key for an effect without property.
-    pub fn texture_only(texture_layout: TextureLayout) -> Self {
+    pub fn texture_only(texture_layout: TextureLayout, textures: Vec<AssetId<Image>>) -> Self {
         Self {
             buffer_index: 0,
             binding_size: 0,
             texture_layout,
+            textures,
         }
     }
 
@@ -870,6 +879,12 @@ impl PropertyBindGroups {
     /// Clear all cached bind groups.
     pub fn clear(&mut self) {
         self.property_bind_groups.clear();
+    }
+
+    /// Clear the cached bind groups with an image that changed or is gone.
+    pub fn forget_image(&mut self, image: AssetId<Image>) {
+        self.property_bind_groups
+            .retain(|key, _| !key.textures.contains(&image));
     }
 
     fn make_bind_group(
