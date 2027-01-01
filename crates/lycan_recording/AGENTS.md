@@ -12,6 +12,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `capture.rs` | Is the only place that puts captures together |
 | `change.rs` | Describes and loads what else changed, with a channel for each kind of thing |
 | `motion.rs` | Turns what animations follow into changes and back |
+| `turn.rs` | Does the same with how things are turned |
 | `gear.rs` | Reads from changes what everyone has for fishing |
 | `time.rs`, `id.rs` | Have the types for times, moments, players and maps |
 | `place.rs` | Turns places of the game into those of the view |

@@ -136,10 +136,12 @@ pub enum Channel {
     /// Then comes 0 for a number, 1 for a text, and 2 for a direction, and then the value itself.
     /// A number has the bits of an `f32`, and a direction has the pitch in its lower and the yaw in its upper half.
     /// Each name counts on its own, and [`Motion`](crate::motion::Motion) reads them.
+    /// Those of an animal have no player, and its name in `things.txt` in front, such as `duck 3f2a91c0/steer`.
     Motion = 40,
     /// Is a signal to the animations of a player, such as the one for a jump.
     ///
     /// First comes how many milliseconds before the capture this was, then its name, and then its value as a text.
+    /// Those of an animal are named as in [`Channel::Motion`].
     Signal = 41,
     /// Has how far the whole body of a player is tilted, first down and then to its right, in tenths of a degree.
     Tilt = 42,
@@ -152,6 +154,11 @@ pub enum Channel {
     ///
     /// Without them, short events can get lost, and those of the player at this computer are missing.
     Hooked = 44,
+    /// Has how a thing is turned, with its name in `things.txt` as a text first.
+    ///
+    /// Then come x, y, z and w of a quaternion with z up, each as an `i16` with 32767 for 1, and the first one in the lower half.
+    /// Each name counts on its own, and [`turn`](crate::turn) reads them.
+    ThingTurn = 45,
 }
 
 impl Channel {
@@ -166,7 +173,7 @@ impl Channel {
 
     /// Returns whether the first number says what the others are about, so that each one of them counts on its own.
     pub fn is_named(self) -> bool {
-        self == Channel::Motion
+        matches!(self, Channel::Motion | Channel::ThingTurn)
     }
 }
 

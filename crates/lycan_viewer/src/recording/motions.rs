@@ -8,9 +8,10 @@ use bevy::platform::collections::HashMap;
 use lycan_recording::change::Changes;
 use lycan_recording::gear::Gear;
 use lycan_recording::motion::{Motion, Setting};
-use lycan_recording::{PlayerId, UnixTime};
+use lycan_recording::{MapId, PlayerId, Recording, UnixTime};
 
 use super::gear::{Gears, Since};
+use super::things::Things;
 
 /// Is the value that says whether somebody wants to have their rod in the hand.
 const HELD: &str = "item_held";
@@ -22,9 +23,25 @@ const LASTING: [&str; 2] = ["action_loop", "action_loop_idle"];
 /// Has what the animations of everyone followed, which older recordings don't know.
 #[derive(Debug, Default)]
 pub(crate) struct Motions {
-    tracks: HashMap<PlayerId, Track>,
+    tracks: HashMap<Who, Track>,
+    /// Has where animals, shells and swings were.
+    pub(crate) things: Things,
     /// Has what they have for fishing.
     pub(crate) gear: Gears,
+}
+
+/// Is somebody with animations.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Who {
+    Player(PlayerId),
+    /// Is an animal with the name that [`Things`] has for it.
+    Animal(Arc<str>),
+}
+
+impl From<PlayerId> for Who {
+    fn from(player: PlayerId) -> Self {
+        Who::Player(player)
+    }
 }
 
 /// Has what the animations of someone followed, in the order of time.
@@ -38,10 +55,13 @@ struct Track {
 }
 
 impl Motions {
-    /// Reads what the changes of a recording say.
-    pub(super) fn read(changes: &Changes) -> Self {
+    /// Reads what the changes of a recording say, and where its things were on a map.
+    pub(super) fn read(changes: &Changes, things: &Recording, map: MapId) -> Self {
         let texts: Vec<Arc<str>> = changes.texts().iter().map(|text| (**text).into()).collect();
-        let mut motions = Motions::default();
+        let mut motions = Motions {
+            things: Things::read(changes, &texts, things, map),
+            ..Motions::default()
+        };
         for index in 0..changes.len() {
             let (capture, changed) = changes.get(index);
             // Those of a player are next to each other.
@@ -50,6 +70,13 @@ impl Motions {
                     .iter()
                     .filter_map(|change| Motion::read(change, &texts));
                 let Some(player) = changed[0].player() else {
+                    let mut animals: HashMap<_, Vec<_>> = HashMap::new();
+                    for (animal, motion) in found.filter_map(Motion::split_thing) {
+                        animals.entry(animal).or_default().push(motion);
+                    }
+                    for (animal, found) in animals {
+                        motions.add(Who::Animal(animal), capture.time(), found);
+                    }
                     continue;
                 };
                 motions.add(player, capture.time(), found.collect());
@@ -66,11 +93,12 @@ impl Motions {
     }
 
     /// Adds what someone's animations follow at the time of a capture, which must not be earlier than the last one.
-    pub(crate) fn add(&mut self, player: PlayerId, time: UnixTime, motions: Vec<Motion>) {
+    pub(crate) fn add(&mut self, who: impl Into<Who>, time: UnixTime, motions: Vec<Motion>) {
         if motions.is_empty() {
             return;
         }
-        let track = self.tracks.entry(player).or_default();
+        let who = who.into();
+        let track = self.tracks.entry(who.clone()).or_default();
         let ago = motions.iter().filter_map(|motion| match motion {
             Motion::Signal { ago, .. } => Some(*ago),
             _ => None,
@@ -83,7 +111,9 @@ impl Motions {
             match motion {
                 Motion::Value { name, value } => {
                     if track.last.get(&name) != Some(&value) {
-                        if *name == *HELD {
+                        if let Who::Player(player) = who
+                            && *name == *HELD
+                        {
                             let is_held = value != Setting::Number(0.0);
                             self.gear.hold(player, changed.max(last), is_held);
                         }
@@ -104,26 +134,26 @@ impl Motions {
     }
 
     /// Returns whether anything is known about someone.
-    pub(crate) fn knows(&self, player: PlayerId) -> bool {
-        self.tracks.contains_key(&player)
+    pub(crate) fn knows(&self, who: impl Into<Who>) -> bool {
+        self.tracks.contains_key(&who.into())
     }
 
     /// Returns what changed after a time and up to another one.
     pub(crate) fn between(
         &self,
-        player: PlayerId,
+        who: impl Into<Who>,
         from: UnixTime,
         to: UnixTime,
     ) -> &[(UnixTime, Motion)] {
-        let moves = self.moves(player);
+        let moves = self.moves(&who.into());
         let place = |time| moves.partition_point(|(at, _)| *at <= time);
         let end = place(to);
         &moves[place(from).min(end)..end]
     }
 
     /// Returns every value that someone had at a time, and the signal of an action that went on.
-    pub(crate) fn at(&self, player: PlayerId, time: UnixTime) -> Vec<Motion> {
-        let moves = self.moves(player);
+    pub(crate) fn at(&self, who: impl Into<Who>, time: UnixTime) -> Vec<Motion> {
+        let moves = self.moves(&who.into());
         let end = moves.partition_point(|(at, _)| *at <= time);
         let mut values: HashMap<&str, &Motion> = HashMap::new();
         let mut action = None;
@@ -146,27 +176,28 @@ impl Motions {
 
     /// Returns how far someone is tilted down and to their right at a time since 1970, in degrees.
     pub(crate) fn tilt(&self, player: PlayerId, time: Duration) -> Vec2 {
-        let track = self.tracks.get(&player);
+        let track = self.tracks.get(&Who::from(player));
         track
             .and_then(|track| track.tilts.between(time))
             .unwrap_or_default()
     }
 
-    fn moves(&self, player: PlayerId) -> &[(UnixTime, Motion)] {
-        let track = self.tracks.get(&player);
+    fn moves(&self, who: &Who) -> &[(UnixTime, Motion)] {
+        let track = self.tracks.get(who);
         track.map_or(&[], |track| &track.moves)
     }
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::f32::consts::FRAC_PI_2;
     use std::fs;
 
-    use bevy::math::Vec3;
-    use lycan_recording::change::Change;
+    use bevy::math::{Quat, Vec3};
+    use lycan_recording::change::{Change, Channel};
     use lycan_recording::format::{CHANGES, Entry, TEXTS};
     use lycan_recording::samples::recording;
-    use lycan_recording::{Captures, MapId};
+    use lycan_recording::{Captures, MapId, turn};
 
     use super::*;
     use crate::recording::live::samples::live;
@@ -219,9 +250,9 @@ pub(crate) mod tests {
         values.sort_by_key(|motion| format!("{motion:?}"));
         assert_eq!(values, [speed(0.0), value("wet", 1.0)]);
         assert!(motions.at(YOU, time(1070)).contains(&speed(200.0)));
-        assert!(motions.knows(YOU) && !motions.knows(1.into()));
-        assert_eq!(motions.at(1.into(), time(9000)), []);
-        assert_eq!(motions.between(1.into(), time(0), time(9000)), []);
+        assert!(motions.knows(YOU) && !motions.knows(PlayerId::from(1)));
+        assert_eq!(motions.at(PlayerId::from(1), time(9000)), []);
+        assert_eq!(motions.between(PlayerId::from(1), time(0), time(9000)), []);
     }
 
     #[test]
@@ -280,23 +311,50 @@ pub(crate) mod tests {
         };
         let clap = signal("action", Some("CLAP"), 20);
         let mut slots = Vec::new();
-        for (player, motion) in [(0, value("wet", 1.0)), (1, clap.clone())] {
+        let duck = "duck 3f2a91c0";
+        for (player, motion) in [
+            (Some(0), value("wet", 1.0)),
+            (Some(1), clap.clone()),
+            (None, value("steer", 0.5).of_thing(duck)),
+            (None, value("steer", 0.25).of_thing("duck 1")),
+        ] {
             let Ok((channel, numbers)) = motion.write(&mut line);
-            slots.push(Entry::from(Change::new(
-                Some(player.into()),
-                channel,
-                numbers,
-            )));
+            let player = player.map(PlayerId::from);
+            slots.push(Entry::from(Change::new(player, channel, numbers)));
         }
+        let lying = Quat::from_rotation_x(1.0);
+        let Ok(name) = line(duck);
+        let [first, second] = turn::write(lying);
+        let turned = Change::new(None, Channel::ThingTurn, [name, first, second]);
+        slots.push(turned.into());
         let mut written = Captures::default();
         written.push(time(1000), MapId::default(), slots);
         fs::write(folder.join(CHANGES), written.as_bytes()).unwrap();
         fs::write(folder.join(TEXTS), texts).unwrap();
-        let motions = Motions::read(&Changes::open(&folder).unwrap());
+        let place = Entry::new(0.into(), Vec3::X, 90.0);
+        let old = Entry::new(1.into(), Vec3::X, 90.0);
+        let mut places = Captures::default();
+        places.push(time(1000), MapId::default(), [place, old]);
+        let names = vec![duck.to_owned(), "duck 1".to_owned()];
+        let things = Recording::new(places, names, Vec::new());
+        let changes = Changes::open(&folder).unwrap();
+        let motions = Motions::read(&changes, &things, MapId::default());
         fs::remove_dir_all(&folder).unwrap();
 
-        let all = |player| motions.between(player, time(0), time(9000));
-        assert_eq!(all(YOU), [(time(1000), value("wet", 1.0))]);
-        assert_eq!(all(1.into()), [(time(980), clap)]);
+        let all = |who| motions.between(who, time(0), time(9000));
+        assert_eq!(all(YOU.into()), [(time(1000), value("wet", 1.0))]);
+        assert_eq!(all(Who::Player(1.into())), [(time(980), clap)]);
+        let steer = [(time(1000), value("steer", 0.5))];
+        assert_eq!(all(Who::Animal(duck.into())), steer);
+
+        // Where no turn was recorded, there is still the direction.
+        for (name, turn) in [
+            (duck, turn::upright(lying)),
+            ("duck 1", Quat::from_rotation_y(FRAC_PI_2)),
+        ] {
+            let mut found = motions.things.at(time(1000).since_epoch());
+            let found = found.find(|found| *found.name == *name).unwrap();
+            assert!(found.turn.angle_between(turn) < 1e-3, "{name}");
+        }
     }
 }

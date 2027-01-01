@@ -5,9 +5,9 @@ use std::io::Write;
 
 use lycan_recording::change::{Change, Channel};
 use lycan_recording::format::{Capture, Entry};
-use lycan_recording::{Captures, MapId, PlayerId};
+use lycan_recording::{Captures, MapId, PlayerId, turn};
 
-use crate::facts::{Facts, Word};
+use crate::facts::{Facts, Thing, Word};
 use crate::ids::{self, Names};
 
 /// Writes only what is different from before, and the texts that this refers to.
@@ -37,11 +37,14 @@ impl<W: Write> Log<W> {
     }
 
     /// Writes what is new at a capture with these players, and returns how many bytes that takes.
+    ///
+    /// The last argument has the things whose turns count.
     pub(super) fn add(
         &mut self,
         capture: &Capture,
         entries: &[Entry],
         facts: &Facts,
+        turned: &[Thing],
     ) -> Result<usize, ids::Error> {
         let players: Vec<PlayerId> = entries.iter().filter_map(Entry::player).collect();
         if self.map != Some(capture.map()) {
@@ -70,6 +73,19 @@ impl<W: Write> Log<W> {
                 motion.write(|text| self.texts.id(text).map(|line| line as u32))?;
             found.push((Some(players[*player]), channel, value));
         }
+        for thing in &facts.things {
+            for motion in &thing.motions {
+                let motion = motion.clone().of_thing(&thing.name);
+                let (channel, value) =
+                    motion.write(|text| self.texts.id(text).map(|line| line as u32))?;
+                found.push((None, channel, value));
+            }
+        }
+        for thing in turned {
+            let name = self.texts.id(&thing.name)? as u32;
+            let [first, second] = turn::write(thing.turn);
+            found.push((None, Channel::ThingTurn, [name, first, second]));
+        }
         found.retain(|(player, channel, value)| {
             let name = if channel.is_named() { value[0] } else { 0 };
             let place = (*player, *channel, name);
@@ -86,6 +102,12 @@ impl<W: Write> Log<W> {
         // A single write keeps the changes whole when the program is stopped.
         self.changes.write_all(self.buffer.as_bytes())?;
         Ok(self.buffer.as_bytes().len())
+    }
+
+    /// Returns the texts that were written.
+    #[cfg(test)]
+    pub(super) fn texts(&self) -> &Names<W> {
+        &self.texts
     }
 }
 
@@ -137,7 +159,7 @@ mod tests {
                 ..Facts::default()
             };
             let (capture, entries) = now.get(0);
-            let size = self.log.add(capture, entries, &facts).unwrap();
+            let size = self.log.add(capture, entries, &facts, &[]).unwrap();
             let bytes = std::mem::take(&mut self.log.changes);
             assert_eq!(bytes.len(), size);
             let numbers = bytes.as_chunks::<4>().0.iter().copied();
@@ -184,7 +206,7 @@ mod tests {
             list: vec![note],
             ..Facts::default()
         };
-        let sizes = [(); 2].map(|()| log.add(capture, entries, &notes).unwrap());
+        let sizes = [(); 2].map(|()| log.add(capture, entries, &notes, &[]).unwrap());
         assert_eq!(sizes, [40; 2]);
     }
 
@@ -206,7 +228,7 @@ mod tests {
                 motions: motions.into(),
                 ..Facts::default()
             };
-            log.add(capture, entries, &facts).unwrap() / size_of::<Change>()
+            log.add(capture, entries, &facts, &[]).unwrap() / size_of::<Change>()
         };
         // The capture itself takes a slot, too.
         assert_eq!(slots(0.0, 0.0), 3);

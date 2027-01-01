@@ -59,7 +59,41 @@ pub enum Setting {
     },
 }
 
+/// Is between the name of an animal and that of what its animations follow.
+const OF: char = '/';
+
 impl Motion {
+    /// Returns this as that of a thing, whose name goes in front.
+    #[must_use]
+    pub fn of_thing(self, thing: &str) -> Self {
+        self.renamed(|name| format!("{thing}{OF}{name}").into())
+    }
+
+    /// Takes the name of the thing off, unless there is none.
+    pub fn split_thing(self) -> Option<(Arc<str>, Self)> {
+        let (Motion::Value { name, .. } | Motion::Signal { name, .. }) = &self else {
+            return None;
+        };
+        let (thing, name) = name.rsplit_once(OF)?;
+        let (thing, name) = (thing.into(), name.into());
+        Some((thing, self.renamed(|_| name)))
+    }
+
+    fn renamed(self, rename: impl FnOnce(&str) -> Arc<str>) -> Self {
+        match self {
+            Motion::Value { name, value } => Motion::Value {
+                name: rename(&name),
+                value,
+            },
+            Motion::Signal { name, value, ago } => Motion::Signal {
+                name: rename(&name),
+                value,
+                ago,
+            },
+            tilt @ Motion::Tilt { .. } => tilt,
+        }
+    }
+
     /// Reads a change of the recording that has these texts, unless it is about something else.
     pub fn read(change: &Change, texts: &[Arc<str>]) -> Option<Self> {
         let text = |line: u32| texts.get(line as usize).cloned();
@@ -132,6 +166,21 @@ mod tests {
     use std::convert::Infallible;
 
     use super::*;
+
+    #[test]
+    fn the_name_of_an_animal_comes_off_again() {
+        let flap = Motion::Signal {
+            name: "action_flap".into(),
+            value: None,
+            ago: Duration::ZERO,
+        };
+        let named = flap.clone().of_thing("duck/1 3f2a91c0");
+        assert_eq!(
+            named.split_thing(),
+            Some(("duck/1 3f2a91c0".into(), flap.clone()))
+        );
+        assert_eq!(flap.split_thing(), None);
+    }
 
     #[test]
     fn motions_come_back_from_a_file() {

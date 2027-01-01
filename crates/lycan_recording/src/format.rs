@@ -8,7 +8,7 @@
 //! - `maps.txt` has the names of maps in the same way.
 //! - `changes.bin` has what else changed or happened, which older recordings lack.
 //! - `texts.txt` has the texts that changes refer to, in the way of `players.txt`.
-//! - `things.bin` has where animals and shells are, which older recordings lack too.
+//! - `things.bin` has where animals, shells and swings are, which older recordings lack too.
 //! - `things.txt` has the names of these things, such as `duck 3f2a91c0`, in the way of `players.txt`.
 //!
 //! `recording.bin` is a list of slots of 20 bytes, with every number in little-endian order.
@@ -19,7 +19,8 @@
 //! Its captures have the time and map of one in `recording.bin`, and are missing where nothing changed.
 //!
 //! `things.bin` is like `recording.bin`, with things in place of players.
-//! It has every fifth of the captures, and none of those without a thing.
+//! It has all things at every capture at which one of them moved or turned, and at no less than every fifth.
+//! It has none of the captures without a thing, and older recordings only have every fifth.
 
 use bytemuck::{Pod, Zeroable, cast_ref};
 use glam::Vec3;
@@ -40,9 +41,9 @@ pub const NAMES: &str = "players.txt";
 pub const CHANGES: &str = "changes.bin";
 /// Is the file with the texts that changes refer to.
 pub const TEXTS: &str = "texts.txt";
-/// Is the file with where animals and shells are.
+/// Is the file with where animals, shells and swings are.
 pub const THINGS: &str = "things.bin";
-/// Is the file with the names of animals and shells.
+/// Is the file with the names of animals, shells and swings.
 pub const THING_NAMES: &str = "things.txt";
 
 /// Tells a [`Capture`] from an [`Entry`], which starts with an id that is never negative.

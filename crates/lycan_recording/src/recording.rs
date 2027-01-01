@@ -5,7 +5,7 @@ use std::{fs, io};
 
 use crate::capture::Captures;
 use crate::error::Error;
-use crate::format::{CAPTURES, Capture, Entry, MAPS, NAMES};
+use crate::format::{CAPTURES, Capture, Entry, MAPS, NAMES, THING_NAMES, THINGS};
 use crate::id::{MapId, PlayerId};
 use crate::time::UnixTime;
 
@@ -30,6 +30,23 @@ impl Recording {
         let captures = Captures::open(&folder.join(CAPTURES))?;
         // A new name is written before its first capture, so all of them are there by now.
         let names = lines(&folder.join(NAMES))?;
+        let maps = lines(&folder.join(MAPS))?;
+        Ok(Recording::new(captures, names, maps))
+    }
+
+    /// Loads where animals, shells and swings were, each with its name, of which older recordings have none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a file can't be read, or is no part of a recording.
+    pub fn open_things(folder: &Path) -> Result<Self, Error> {
+        let captures = match Captures::open(&folder.join(THINGS)) {
+            Err(Error::Read(e)) if e.kind() == io::ErrorKind::NotFound => {
+                return Ok(Recording::default());
+            }
+            captures => captures?,
+        };
+        let names = lines(&folder.join(THING_NAMES))?;
         let maps = lines(&folder.join(MAPS))?;
         Ok(Recording::new(captures, names, maps))
     }

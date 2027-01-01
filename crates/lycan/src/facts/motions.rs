@@ -57,7 +57,7 @@ const LOOK: &str = "look_target";
 const SPEED: &str = "move_speed";
 
 /// Is how exact most numbers are, because finer ones tremble all the time.
-const FINE: f32 = 0.02;
+pub(super) const FINE: f32 = 0.02;
 /// Is how exact angles are.
 const COARSE: f32 = 1.0;
 /// Is how exact speeds are, whose smaller changes can't be seen.
@@ -100,6 +100,16 @@ struct Signal {
     at: Instant,
     /// Is the note or gesture that hooks saw with it, and what that is in the choices of the game.
     fact: Option<(Channel, Option<Arc<str>>)>,
+}
+
+impl From<Signal> for Motion {
+    fn from(signal: Signal) -> Self {
+        Motion::Signal {
+            name: signal.name,
+            value: signal.value,
+            ago: signal.at.elapsed(),
+        }
+    }
 }
 
 impl Default for Motions {
@@ -282,17 +292,18 @@ impl Motions {
             Ok(())
         });
         for signal in mem::take(&mut self.new) {
+            let player = models.iter().find(|(model, _)| *model == signal.model);
+            if let Some((_, player)) = player {
+                self.add_fact(*player, &signal, facts);
+                facts.motions.push((*player, signal.into()));
+            } else if let Some(thing) = facts
+                .things
+                .iter_mut()
+                .find(|thing| thing.model == Some(signal.model))
+            {
+                thing.motions.push(signal.into());
+            }
             // Whoever left has no model any more.
-            let Some((_, player)) = models.iter().find(|(model, _)| *model == signal.model) else {
-                continue;
-            };
-            self.add_fact(*player, &signal, facts);
-            let motion = Motion::Signal {
-                name: signal.name,
-                value: signal.value,
-                ago: signal.at.elapsed(),
-            };
-            facts.motions.push((*player, motion));
         }
         self.present = present;
         self.actions.retain(|_, (_, seen)| seen.elapsed() < PAUSE);
@@ -394,7 +405,7 @@ fn is_used(name: &str) -> bool {
 }
 
 /// Returns a number in whole steps, or 0 for one that is none.
-fn rounded(number: f32, step: f32) -> f32 {
+pub(super) fn rounded(number: f32, step: f32) -> f32 {
     match number.is_finite() {
         true => (number / step).round() * step,
         false => 0.0,
@@ -613,7 +624,7 @@ mod tests {
                 continue;
             };
             let now = Instant::now();
-            let motions = session.motions(&samples);
+            let (motions, _) = session.motions(&samples);
             let seconds = (now - before).as_secs_f32();
             before = now;
             for (player, sample) in samples.iter().enumerate() {

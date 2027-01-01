@@ -8,6 +8,7 @@ use lycan_recording::motion::Motion;
 use mat::{Memory, Process};
 
 use crate::error::Result;
+pub use crate::facts::Thing;
 use crate::facts::{self, Facts, Look, Watch};
 use crate::game::GAME;
 use crate::hooks;
@@ -165,10 +166,10 @@ impl Session {
         })
     }
 
-    /// Reads what the animations of the players that were read last follow, each with their place in the samples.
+    /// Reads what the animations of the players that were read last follow, each with their place in the samples, and all things.
     ///
     /// Without hooks, signals are only noticed during [`Session::wait`], and whoever can't be read right now is missing.
-    pub fn motions(&mut self, samples: &[Sample]) -> Vec<(usize, Motion)> {
+    pub fn motions(&mut self, samples: &[Sample]) -> (Vec<(usize, Motion)>, Vec<Thing>) {
         let (watch, look) = self.look(samples);
         watch.motions(&look)
     }

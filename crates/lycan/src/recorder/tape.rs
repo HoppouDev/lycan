@@ -2,15 +2,24 @@
 //!
 //! [`lycan_recording::format`] describes them.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 
+use glam::{EulerRot, Quat, Vec3};
 use lycan_recording::format::{CAPTURES, CHANGES, Entry, MAPS, NAMES, TEXTS, THING_NAMES, THINGS};
 use lycan_recording::{Captures, PlayerId, UnixTime};
 
 use super::log::Log;
-use crate::facts::Facts;
+use crate::facts::{Facts, Thing};
 use crate::ids::{self, Ids, Names};
 use crate::players::Sample;
+
+/// Is how far in inches something has to move until it is written again.
+const MOVED: f32 = 0.5;
+/// Is how far in radians something has to turn for the same.
+const TURNED: f32 = 0.5_f32.to_radians();
+/// Is after how many captures things are written even if none of them moved.
+const PAUSE: u32 = 5;
 
 /// Writes captures, the names that their ids stand for, what else changed, and where things are.
 #[derive(Debug)]
@@ -21,6 +30,10 @@ pub(crate) struct Tape<W> {
     log: Log<W>,
     things: W,
     thing_names: Names<W>,
+    /// Has where things were and how they were turned when they were written last.
+    last: HashMap<String, (Vec3, Quat)>,
+    /// Counts the captures since then.
+    pause: u32,
     /// Keeps its memory from one capture to the next.
     buffer: Captures,
     /// Counts the bytes of all files but those with names and texts.
@@ -40,6 +53,8 @@ impl<W: Write> Tape<W> {
             log: Log::new(create(CHANGES)?, create(TEXTS)?),
             things: create(THINGS)?,
             thing_names: Names::new(create(THING_NAMES)?),
+            last: HashMap::new(),
+            pause: 0,
             buffer: Captures::default(),
             size: 0,
         })
@@ -55,19 +70,24 @@ impl<W: Write> Tape<W> {
         if samples.is_empty() {
             return Ok(());
         }
+        let found = if self.is_due(&facts.things) {
+            &facts.things[..]
+        } else {
+            &[]
+        };
         self.buffer.clear();
         self.ids.capture(time, samples, &mut self.buffer)?;
         // A single write keeps the capture whole when the program is stopped.
         self.captures.write_all(self.buffer.as_bytes())?;
         let (capture, entries) = self.buffer.get(0);
-        let changes = self.log.add(capture, entries, facts)?;
+        let changes = self.log.add(capture, entries, facts, found)?;
         self.size += (self.buffer.as_bytes().len() + changes) as u64;
 
         let mut things = Vec::new();
-        for thing in &facts.things {
+        for thing in found {
             // A recording can go on without the things that no id is left for.
             if let Some(id) = PlayerId::new(self.thing_names.id(&thing.name)?) {
-                things.push(Entry::new(id, thing.position, thing.yaw));
+                things.push(Entry::new(id, thing.position, yaw(thing.turn)));
             }
         }
         if !things.is_empty() {
@@ -78,6 +98,27 @@ impl<W: Write> Tape<W> {
             self.size += self.buffer.as_bytes().len() as u64;
         }
         Ok(())
+    }
+
+    /// Returns whether things have to be written now, and remembers how they are then.
+    fn is_due(&mut self, things: &[Thing]) -> bool {
+        let is_still = |thing: &Thing| {
+            let last = self.last.get(&thing.name);
+            last.is_some_and(|(position, turn)| {
+                position.distance(thing.position) <= MOVED
+                    && turn.angle_between(thing.turn) <= TURNED
+            })
+        };
+        self.pause += 1;
+        if self.pause < PAUSE && self.last.len() == things.len() && things.iter().all(is_still) {
+            return false;
+        }
+        self.pause = 0;
+        let places = things.iter();
+        self.last = places
+            .map(|thing| (thing.name.clone(), (thing.position, thing.turn)))
+            .collect();
+        true
     }
 
     /// Describes how the recording is going.
@@ -94,11 +135,17 @@ impl<W: Write> Tape<W> {
     }
 }
 
+/// Returns which way something faces, in degrees from -180 to 180 with 0 along +x and 90 along +y.
+fn yaw(turn: Quat) -> f32 {
+    turn.to_euler(EulerRot::ZYX).0.to_degrees()
+}
+
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::FRAC_PI_2;
     use std::time::Duration;
 
-    use glam::Vec3;
+    use lycan_recording::motion::{Motion, Setting};
 
     use super::*;
     use crate::facts::Thing;
@@ -155,7 +202,9 @@ mod tests {
         let thing = |name: &str, x| Thing {
             name: name.to_owned(),
             position: Vec3::new(x, 2.0, 3.0),
-            yaw: 90.0,
+            model: None,
+            turn: Quat::from_rotation_z(FRAC_PI_2),
+            motions: Vec::new(),
         };
         let [shell, duck] = ["shell_1 8c9b7e41", "duck 3f2a91c0"];
         for things in [
@@ -181,6 +230,42 @@ mod tests {
         assert_eq!(floats, [5.0, 2.0, 3.0, 90.0]);
         let names = tape.thing_names.file();
         assert_eq!(names, b"shell_1 8c9b7e41\nduck 3f2a91c0\n");
+    }
+
+    #[test]
+    fn things_are_written_when_they_move() {
+        let mut tape = tape();
+        let mut captures = |x: f32, angle: f32, count: u32| {
+            let before = tape.things.len();
+            for _ in 0..count {
+                let steer = Motion::Value {
+                    name: "steer".into(),
+                    value: Setting::Number(x),
+                };
+                let duck = Thing {
+                    name: "duck 3f2a91c0".to_owned(),
+                    model: None,
+                    position: Vec3::X * x,
+                    turn: Quat::from_rotation_x(angle.to_radians()),
+                    motions: vec![steer],
+                };
+                let facts = Facts {
+                    things: vec![duck],
+                    ..Facts::default()
+                };
+                let samples = [sample("me", "pond")];
+                tape.add(UnixTime::default(), &samples, &facts).unwrap();
+            }
+            (tape.things.len() - before) / (2 * SLOT)
+        };
+        assert_eq!(captures(1.0, 0.0, 1), 1);
+        assert_eq!(captures(1.0, 0.0, 4), 0);
+        assert_eq!(captures(1.0, 0.0, 1), 1);
+        assert_eq!(captures(1.4, 0.4, 1), 0);
+        assert_eq!(captures(2.0, 0.4, 1), 1);
+        assert_eq!(captures(2.0, 1.0, 1), 1);
+        let texts = tape.log.texts().file();
+        assert_eq!(texts, b"duck 3f2a91c0/steer\nduck 3f2a91c0\n");
     }
 
     #[test]

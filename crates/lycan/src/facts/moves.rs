@@ -10,7 +10,8 @@ use crate::objects::Object;
 use crate::types::game_object::GameObject;
 use crate::types::guid::Guid;
 
-const SWING: &str = "package.pom.mouse_fishing!Sandbox.Gameplay.Entities.Swing.SwingSeat";
+pub(super) const SWING: &str =
+    "package.pom.mouse_fishing!Sandbox.Gameplay.Entities.Swing.SwingSeat";
 const DANDELION: &str = "package.pom.mouse_fishing!Sandbox.Movement.Dandelion.Dandelion";
 
 /// Is how exact the direction of the input is in degrees, because a finer one changes all the time.

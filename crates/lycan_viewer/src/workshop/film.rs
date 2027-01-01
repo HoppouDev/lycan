@@ -14,12 +14,13 @@ use lycan::server::Server;
 use lycan::session::Session;
 use lycan_recording::motion::Motion;
 use lycan_recording::steps::GAP;
+use lycan_recording::turn::upright;
 use lycan_recording::{Captures, PlayerId, UnixTime};
 
 use super::News;
 use super::older::read_older;
 use super::summary::Summary;
-use crate::recording::{Guest, Motions, Place};
+use crate::recording::{Guest, Motions, Place, Who};
 
 /// Is for how long all captures are kept, until a summary has them.
 const RECENT: Duration = Duration::from_secs(10);
@@ -137,7 +138,7 @@ impl Film {
 
     /// Adds what the animations of the people in the samples follow, and what they have for fishing.
     fn add_motions(&mut self, now: UnixTime, session: &mut Session, samples: &[Sample]) {
-        let (found, gear) = (session.motions(samples), session.gear(samples));
+        let ((found, things), gear) = (session.motions(samples), session.gear(samples));
         let ids = self.ids.players(samples).unwrap_or_default();
         let mut own: Vec<Vec<Motion>> = vec![Vec::new(); ids.len()];
         for (player, motion) in found {
@@ -153,6 +154,12 @@ impl Film {
         }
         for (player, own) in ids.into_iter().zip(own) {
             motions.add(player, now, own);
+        }
+        for thing in things {
+            let name = thing.name.into();
+            let (place, turn) = (lycan_recording::place(thing.position), upright(thing.turn));
+            motions.things.add(&name, now, place, turn);
+            motions.add(Who::Animal(name), now, thing.motions);
         }
     }
 }

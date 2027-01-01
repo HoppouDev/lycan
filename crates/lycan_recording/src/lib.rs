@@ -20,6 +20,7 @@ mod recording;
 pub mod samples;
 pub mod steps;
 mod time;
+pub mod turn;
 
 pub use crate::capture::Captures;
 pub use crate::error::Error;

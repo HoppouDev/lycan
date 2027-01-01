@@ -25,7 +25,7 @@ use self::hooked::{Hooked, Source};
 pub(crate) use self::looks::outfits;
 use self::motions::Motions;
 use self::talk::Talk;
-pub(crate) use self::things::Thing;
+pub use self::things::Thing;
 use crate::error::{Error, Result};
 use crate::game::{entries, find, text};
 use crate::objects::{Object, Objects};
@@ -109,8 +109,8 @@ const GROUPS: [Group; 13] = [
         read: world::raid,
     },
     Group {
-        name: "animals and shells",
-        every: SECOND / 4,
+        name: "animals, shells and swings",
+        every: 1,
         read: things::read,
     },
 ];
@@ -227,7 +227,7 @@ pub(crate) struct Facts {
     pub(crate) list: Vec<Fact>,
     /// Has what animations follow, with the place of the player in the samples.
     pub(crate) motions: Vec<(usize, Motion)>,
-    /// Has where animals and shells are, which is only read in some looks.
+    /// Has where animals, shells and swings are.
     pub(crate) things: Vec<Thing>,
     /// Has a message for each group that broke.
     pub(crate) broken: Vec<String>,
@@ -361,17 +361,18 @@ impl Watch {
         }
     }
 
-    /// Reads only what animations follow, and leaves out what can't be read right now.
-    pub(crate) fn motions(&mut self, look: &Look) -> Vec<(usize, Motion)> {
+    /// Reads only where things are and what animations follow, and leaves out what can't be read right now.
+    pub(crate) fn motions(&mut self, look: &Look) -> (Vec<(usize, Motion)>, Vec<Thing>) {
         let mut facts = Facts::default();
         if look.is_mouse() {
             // Whatever is missing now most likely comes with the next look.
             let _ = self.hear(look, &mut facts);
             // Whoever only wants motions never asks for calls, which would pile up.
             self.calls.forget();
+            let _ = things::read(look, &mut facts);
             let _ = self.motions.read(look, &mut facts, self.hooked.source());
         }
-        facts.motions
+        (facts.motions, facts.things)
     }
 
     /// Reads only what people have for fishing and whether they slide, and leaves out what can't be read right now.
@@ -478,6 +479,9 @@ mod tests {
                 let facts = session.facts(&samples);
                 assert!(facts.broken.is_empty(), "{:?}", facts.broken);
                 found.extend(facts.list.iter().map(|fact| fact.channel));
+                if things.is_empty() {
+                    println!("{:#?}", facts.things);
+                }
                 things.extend(facts.things.into_iter().map(|thing| thing.name));
                 assert!(!session.outfits(&samples).is_empty());
             }

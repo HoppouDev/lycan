@@ -90,9 +90,12 @@ impl Opened {
         let changes = Changes::open(&folder)
             .inspect_err(|e| warn!("Can't read the changes in {}: {e}", folder.display()))
             .unwrap_or_default();
+        let things = Recording::open_things(&folder)
+            .inspect_err(|e| warn!("Can't read the things in {}: {e}", folder.display()))
+            .unwrap_or_default();
         Ok(Opened {
             outfits: Outfits::read(&changes),
-            motions: Arc::new(Mutex::new(Motions::read(&changes))),
+            motions: Arc::new(Mutex::new(Motions::read(&changes, &things, map))),
             ..Opened::sum_up(folder, recording, map, last)
         })
     }

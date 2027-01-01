@@ -7,9 +7,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use mat::{Addr, Memory, Process};
 
 /// Are the signals that the hooks pass on, and which the game resets by itself.
-pub const SIGNALS: [&str; 7] = [
+pub const SIGNALS: [&str; 11] = [
     ACTION,
+    "action_add_tail_shake",
     "action_camera_take",
+    "action_dip",
+    "action_flap",
+    "action_flip",
     "action_input_1",
     "do_item_action",
     PRESSED,
