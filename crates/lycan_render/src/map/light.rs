@@ -4,6 +4,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::light::cascade::{Cascade, Cascades};
 use bevy::light::{
     CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster,
+    ShadowFilteringMethod,
 };
 use bevy::prelude::*;
 use lycan_recording::METERS;
@@ -55,7 +56,7 @@ pub(super) fn create(mut commands: Commands) {
 pub(super) fn choose(
     mut commands: Commands,
     shadows: Res<Shadows>,
-    views: Query<&MapView>,
+    views: Query<(Entity, &MapView, Option<&ShadowFilteringMethod>)>,
     mut casters: ResMut<Casters>,
     mut size: ResMut<DirectionalLightShadowMap>,
     mut suns: Query<(&mut DirectionalLight, &mut CascadeShadowConfig), With<MapSun>>,
@@ -63,8 +64,18 @@ pub(super) fn choose(
     mut last: Local<Option<Shadows>>,
 ) {
     // From above, no distance to the camera could limit anything.
-    let is_above = views.iter().any(|view| !view.has_perspective());
+    let is_above = views.iter().any(|(_, view, _)| !view.has_perspective());
     let shadows = if is_above { Shadows::Whole } else { *shadows };
+    // Bevy tells shaders which filter a camera has, so this picks the short one for the lowest level.
+    let filter = match shadows {
+        Shadows::Low => ShadowFilteringMethod::Hardware2x2,
+        _ => ShadowFilteringMethod::default(),
+    };
+    for (view, _, last) in &views {
+        if last != Some(&filter) {
+            commands.entity(view).insert(filter);
+        }
+    }
     let is_other = *last != Some(shadows);
     for (plant, leafy) in &plants {
         if leafy.is_added() || is_other {

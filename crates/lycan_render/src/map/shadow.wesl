@@ -31,6 +31,8 @@ fn softness() -> u32 {
 
 /// Returns whether shadows in the depth of the picture also count, which the lowest level leaves out.
 fn has_contact_shadows() -> bool {
+    @if(SHADOW_FILTER_METHOD_HARDWARE_2X2)
+    return false;
     return is_whole() || softness() > 0u;
 }
 
@@ -115,8 +117,21 @@ fn sun_past(place: vec3<f32>, normal: vec3<f32>, soft: u32) -> f32 {
     return light + left;
 }
 
+/// Returns how much of the sun arrives at a surface at the lowest level, which has a single part.
+@if(SHADOW_FILTER_METHOD_HARDWARE_2X2)
+fn lowest_sun(place: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let away = away_in(0u, place);
+    if away >= 1.0 {
+        return 1.0;
+    }
+    return mix(light_in(0u, place, normal, 0u), 1.0, smoothstep(FADE, 1.0, away));
+}
+
 /// Returns how much of the sun arrives at a surface that is this far ahead in meters, below 0.
 fn sun_on(place: vec3<f32>, normal: vec3<f32>, ahead: f32, pixel: vec2<f32>) -> f32 {
+    // The camera of the map only has this filter at the lowest level, which spares a shader for all levels.
+    @if(SHADOW_FILTER_METHOD_HARDWARE_2X2)
+    return lowest_sun(place, normal);
     if is_whole() {
         return fetch_directional_shadow(0u, vec4<f32>(place, 1.0), normal, ahead, pixel);
     }

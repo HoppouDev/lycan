@@ -57,6 +57,7 @@ Mist near them gets light from their blurriest level, blended with the same rank
 `cascades.rs` splits the shadows of the sun into parts like the game, and `shadow.wesl` reads them like its shaders.
 All but the last part only know what is up to 4,096 inches nearer to the sun, so high trees shade a place from far away that is sunny from nearby.
 Nothing beyond the last part is in the shade, and a copy throws no shadow if the map turns that off.
+The lowest level has a short shader of its own, which `light::choose` picks with the filter of Bevy for the camera, so no material changes.
 `Shadows` has the levels of the game, and `Shadows::Whole`, with which everything toward the sun throws a shadow.
 The view from above always has that one, because it has no distance that could limit anything.
 Bevy only knows its own parts, so `light.rs` replaces them in each frame, and `clip_shadow` cuts off what is nearer to the sun than a part begins.
@@ -109,6 +110,7 @@ They are in the prepass too, which lets them throw contact shadows, and vanish p
 
 `surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, `water.wesl` that for water and `glass.wesl` that for glass.
 `surface.rs` picks the variant for each `Kind` of material, and only that needs its textures.
+Nearly everywhere, only two layers of the ground meet, so `ground.wesl` blends those without the arrays that more of them need.
 Footprints are hollows that `prints.wesl` presses into the ground before any light falls on it, like the decals of the game.
 `map/prints.rs` packs all of them into one buffer with a grid, so that each pixel only looks at those near it.
 That buffer always has the same size, because the material would be prepared again otherwise.
