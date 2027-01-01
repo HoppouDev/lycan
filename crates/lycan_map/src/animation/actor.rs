@@ -8,12 +8,17 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 
-use super::graph::{Axis, Comparison, Exit, Fade, Layer, Mask, Measure, Node, State, Stay, Value};
+use super::graph::{
+    Aim, Axis, Comparison, Exit, Fade, Layer, Mask, Measure, Node, State, Stay, Value,
+};
+use super::graph::{Easing, Operation, Side};
 use super::pose::{Blended, Pose};
 use super::{Animations, clip::Clip, clip::Event};
 
 /// Is the least share of an animation that counts, because less can't be seen.
 const LEAST: f32 = 1e-6;
+/// Is how near to its target a number is there that moves over to it.
+const NEAR: f32 = 0.01;
 
 /// Is what one character does at a moment.
 ///
@@ -32,7 +37,7 @@ pub struct Actor {
 #[derive(Clone, Debug, Default)]
 struct Memory {
     clock: Clock,
-    /// Are the seconds since a state began.
+    /// Are the seconds since a state began, or since a number moves over to another one.
     since: f32,
     /// Is the state of a machine, or the pose that was picked.
     chosen: usize,
@@ -40,6 +45,8 @@ struct Memory {
     /// Is where a spring or a switch is, unless it still has to start.
     place: Option<f32>,
     speed: f32,
+    /// Is between which numbers something moves over.
+    way: [f32; 2],
     has_begun: bool,
 }
 
@@ -274,11 +281,6 @@ impl<'a> Step<'a> {
             Node::Happened(events) => {
                 Value::Flag(events.iter().any(|event| self.events.contains(&**event)))
             }
-            Node::Spring { input, hertz } => {
-                let target = self.number(*input);
-                Value::Number(self.spring(node, target, *hertz))
-            }
-            Node::Scaled { input, by } => Value::Number(self.number(*input) * by),
             Node::Angle { input, axis } => {
                 let Value::Way(way) = self.value(*input) else {
                     return Value::Number(0.0);
@@ -289,22 +291,113 @@ impl<'a> Step<'a> {
                 };
                 Value::Number(angle.to_degrees())
             }
-            _ => Value::Flag(false),
+            _ => self
+                .calculate(node)
+                .map_or(Value::Flag(false), Value::Number),
         }
     }
 
-    /// Follows a number like a spring that never swings over.
-    fn spring(&mut self, node: usize, target: f32, hertz: f32) -> f32 {
+    /// Returns the number that a node works out from others.
+    fn calculate(&mut self, node: usize) -> Option<f32> {
+        let number = match self.node(node) {
+            Node::Spring {
+                input,
+                hertz,
+                damping,
+            } => {
+                let target = self.number(*input);
+                self.spring(node, target, *hertz, *damping)
+            }
+            Node::Clamped { input, least, most } => self.number(*input).min(*most).max(*least),
+            Node::Eased {
+                input,
+                seconds,
+                easing,
+            } => {
+                let target = self.number(*input);
+                self.ease(node, target, *seconds, *easing)
+            }
+            Node::Picked { options, otherwise } => {
+                // All are asked, because springs below them have to move on.
+                let met = options.iter().filter(|(condition, _)| self.is(*condition));
+                let met: Vec<_> = met.map(|(_, number)| *number).collect();
+                met.first().copied().unwrap_or(*otherwise)
+            }
+            Node::Math {
+                kind,
+                input,
+                other,
+                is_absolute,
+                is_negated,
+            } => {
+                let (one, other) = (self.number(*input), self.side(*other));
+                let number = match kind {
+                    Operation::Add => one + other,
+                    Operation::Subtract => one - other,
+                    Operation::Multiply => one * other,
+                    Operation::Divide if other == 0.0 => 0.0,
+                    Operation::Divide => one / other,
+                };
+                let number = if *is_absolute { number.abs() } else { number };
+                if *is_negated { -number } else { number }
+            }
+            _ => return None,
+        };
+        Some(number)
+    }
+
+    /// Follows a number like a spring, which swings over if its damping is less than 1.
+    fn spring(&mut self, node: usize, target: f32, hertz: f32, damping: f32) -> f32 {
         let memory = &mut self.memories[node];
         let place = memory.place.unwrap_or(target);
         let rate = TAU * hertz;
         let away = place - target;
+        if damping < 1.0 {
+            let swing = rate * (1.0 - damping * damping).sqrt();
+            let slowing = damping * rate;
+            let pull = (memory.speed + slowing * away) / swing.max(LEAST);
+            let (sin, cos) = (swing * self.seconds).sin_cos();
+            let left = (-slowing * self.seconds).exp();
+            let place = target + left * (away * cos + pull * sin);
+            memory.speed = left
+                * ((pull * swing - slowing * away) * cos - (away * swing + slowing * pull) * sin);
+            memory.place = Some(place);
+            return place;
+        }
         let pull = memory.speed + rate * away;
         let left = (-rate * self.seconds).exp();
         let place = target + (away + pull * self.seconds) * left;
         memory.speed = (memory.speed - rate * pull * self.seconds) * left;
         memory.place = Some(place);
         place
+    }
+
+    /// Moves over to a number, and starts again from where it is whenever that changes.
+    fn ease(&mut self, node: usize, target: f32, seconds: f32, easing: Easing) -> f32 {
+        let memory = &mut self.memories[node];
+        let place = memory.place.unwrap_or(target);
+        if (place - target).abs() < NEAR || seconds <= 0.0 {
+            memory.way = [target; 2];
+            memory.since = 0.0;
+            memory.place = Some(target);
+            return target;
+        }
+        if memory.way[1] != target {
+            memory.way = [place, target];
+            memory.since = 0.0;
+        }
+        memory.since += self.seconds;
+        let [from, to] = memory.way;
+        let place = from + (to - from) * easing.at((memory.since / seconds).min(1.0));
+        memory.place = Some(place);
+        place
+    }
+
+    fn side(&mut self, side: Side) -> f32 {
+        match side {
+            Side::Node(node) => self.number(node),
+            Side::Number(number) => number,
+        }
     }
 
     fn is(&mut self, node: usize) -> bool {
@@ -370,7 +463,7 @@ impl<'a> Step<'a> {
                 Clock { share, seconds }
             }
             Node::Row { by, inputs, .. } => {
-                if matches!(self.node(*by), Node::Spring { .. }) {
+                if matches!(self.node(*by), Node::Spring { .. } | Node::Eased { .. }) {
                     // A row starts where its number is now, without the way there.
                     self.memories[*by] = Memory::default();
                     self.known[*by] = None;
@@ -421,16 +514,24 @@ impl<'a> Step<'a> {
     /// Poses that are mixed get the share from the one above them, so that their feet stay together.
     fn advance(&mut self, node: usize, share: Option<f32>) -> Shown {
         match self.node(node) {
-            Node::Clip { clip, loops, .. } => {
+            Node::Clip {
+                clip,
+                loops,
+                backward,
+                ..
+            } => {
                 let from = self.memories[node].clock.share;
                 let share = self.tick(node, *loops, share);
                 self.pass_events(*clip, from, share);
+                let is_backward = backward.is_some_and(|backward| self.is(backward));
+                let share = if is_backward { 1.0 - share } else { share };
                 Shown::full(Blended::Clip { clip: *clip, share })
             }
             Node::Still { clip, share } => Shown::full(Blended::Clip {
                 clip: *clip,
-                share: *share,
+                share: self.side(*share),
             }),
+            Node::Rest(pose) => Shown::full(Blended::Held(Arc::clone(pose))),
             Node::Zero => Shown::full(Blended::Zero),
             Node::Row {
                 by,
@@ -499,24 +600,26 @@ impl<'a> Step<'a> {
                     ..shown
                 }
             }
-            Node::Aim(aim) => {
-                let mut shown = self.pass(node, aim.pose, share);
-                let weight = self.number(aim.weight).min(1.0);
-                let [pitch, yaw] = [aim.pitch, aim.yaw].map(|angle| self.number(angle));
-                if weight > 0.0 {
-                    shown.pose = shown.pose.map(|below| Blended::Aimed {
-                        below: Box::new(below),
-                        node,
-                        pitch,
-                        yaw,
-                        weight,
-                    });
-                }
-                shown
-            }
+            Node::Aim(aim) => self.aim(node, aim, share),
             Node::Passed(Some(pose)) => self.pass(node, *pose, share),
             _ => Shown::NOTHING,
         }
+    }
+
+    fn aim(&mut self, node: usize, aim: &Aim, share: Option<f32>) -> Shown {
+        let mut shown = self.pass(node, aim.pose, share);
+        let weight = self.number(aim.weight).min(1.0);
+        let [pitch, yaw] = [aim.pitch, aim.yaw].map(|angle| self.number(angle));
+        if weight > 0.0 {
+            shown.pose = shown.pose.map(|below| Blended::Aimed {
+                below: Box::new(below),
+                node,
+                pitch,
+                yaw,
+                weight,
+            });
+        }
+        shown
     }
 
     /// Moves the pose below a node on, whose clock is also the one of the node.
@@ -969,6 +1072,122 @@ mod tests {
         // A quarter of the way to the longer one, both take one and a half seconds.
         actor.step(&animations, 0.75);
         assert_near(height(&actor, &animations), 0.5);
+    }
+
+    /// Returns the heights of a pose that gets higher with a number, which the flag `up` sets to 1, after some steps.
+    fn heights(mut number: Json, seconds: f32, steps: usize) -> Vec<f32> {
+        number["m_inputValueNodeIdx"] = json!(0);
+        let still = json!({
+            "_class": "CAnimationPoseNode", "m_dataSlotIdx": 0, "m_poseTimeValueNodeIdx": 2,
+            "m_inputTimeRemapRange": { "m_begin": 0.0, "m_end": 1.0 },
+        });
+        // A pose can't be higher than the end of its animation, so there is room above 1.
+        let half = json!({
+            "_class": "CFloatMathNode", "m_operator": 2, "m_inputValueNodeIdxA": 1, "m_valueB": 0.5,
+        });
+        let animations = animations(
+            &["up"],
+            &[number, half, still],
+            vec![rising(1.0, [0.0, 2.0])],
+        );
+        let mut actor = Actor::new(&animations);
+        actor.step(&animations, seconds);
+        actor.set(&animations, "up", Value::Flag(true));
+        let steps = (0..steps).map(|_| {
+            actor.step(&animations, seconds);
+            height(&actor, &animations)
+        });
+        steps.collect()
+    }
+
+    #[test]
+    fn an_ease_takes_its_time_in_each_way() {
+        let ease =
+            |easing| json!({ "_class": "CFloatEaseNode", "m_easeTime": 1.0, "m_easingOp": easing });
+        for (easing, expected) in [
+            (0, [0.25, 0.5, 0.75, 1.0]),
+            (1, [0.0625, 0.25, 0.5625, 1.0]),
+            (2, [0.4375, 0.75, 0.9375, 1.0]),
+            (3, [0.125, 0.5, 0.875, 1.0]),
+        ] {
+            let heights = heights(ease(easing), 0.25, 5);
+            for (found, expected) in heights.iter().zip(expected.into_iter().chain([1.0])) {
+                assert_near(*found, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_loose_spring_swings_over() {
+        let spring = |damping| json!({ "_class": "CFloatSpringNode", "m_hertz": 1.0, "m_dampingRatio": damping });
+        let highest = |damping| {
+            let heights = heights(spring(damping), 0.01, 300);
+            assert_near(heights[299], 1.0);
+            heights.into_iter().fold(0.0, f32::max)
+        };
+        assert_near(highest(1.0), 1.0);
+        // This is by how much such a spring swings over.
+        assert_near(
+            highest(0.7),
+            1.0 + (-TAU / 2.0 * 0.7 / 0.51_f32.sqrt()).exp(),
+        );
+        // The size of the steps does not matter.
+        let [fine, coarse] = [(0.01, 20), (0.1, 2)].map(|(seconds, steps)| {
+            let heights = heights(spring(0.7), seconds, steps);
+            heights[steps - 1]
+        });
+        assert_near(fine, coarse);
+    }
+
+    #[test]
+    fn a_clip_can_play_backward() {
+        let mut clip = clip(0, false);
+        clip["m_playInReverseValueNodeIdx"] = json!(0);
+        let animations = animations(&["back"], &[clip], vec![rising(1.0, [0.0, 4.0])]);
+        let mut actor = Actor::new(&animations);
+        actor.step(&animations, 0.25);
+        assert_near(height(&actor, &animations), 1.0);
+        actor.set(&animations, "back", Value::Flag(true));
+        actor.step(&animations, 0.25);
+        assert_near(height(&actor, &animations), 2.0);
+        actor.step(&animations, 0.25);
+        assert_near(height(&actor, &animations), 1.0);
+    }
+
+    #[test]
+    fn numbers_are_picked_clamped_and_calculated() {
+        let constant = |value: f32| json!({ "_class": "CConstFloatNode", "m_value": value });
+        let math = |kind, one, other| {
+            json!({
+                "_class": "CFloatMathNode", "m_operator": kind,
+                "m_inputValueNodeIdxA": one, "m_inputValueNodeIdxB": other,
+            })
+        };
+        let mut less = math(1, 2, 3);
+        less["m_returnNegatedResult"] = json!(true);
+        let nodes = [
+            json!({
+                "_class": "CFloatSelectorNode", "m_conditionNodeIndices": [0], "m_values": [0.25],
+                "m_defaultValue": 7.0, "m_easingOp": 22,
+            }),
+            json!({
+                "_class": "CFloatClampNode", "m_inputValueNodeIdx": 1,
+                "m_clampMin": 0.0, "m_clampMax": 1.0,
+            }),
+            constant(1.5),
+            less,
+            json!({
+                "_class": "CAnimationPoseNode", "m_dataSlotIdx": 0, "m_poseTimeValueNodeIdx": 4,
+                "m_inputTimeRemapRange": { "m_begin": 0.0, "m_end": 1.0 },
+            }),
+        ];
+        let animations = animations(&["low"], &nodes, vec![rising(1.0, [0.0, 2.0])]);
+        let mut actor = Actor::new(&animations);
+        actor.step(&animations, 0.1);
+        assert_near(height(&actor, &animations), 1.0);
+        actor.set(&animations, "low", Value::Flag(true));
+        actor.step(&animations, 0.1);
+        assert_near(height(&actor, &animations), 2.0);
     }
 
     /// Is a body in the pose of the game that someone has after some steps of 0.05 seconds.

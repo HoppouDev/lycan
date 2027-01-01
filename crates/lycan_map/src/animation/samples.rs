@@ -32,6 +32,7 @@ impl Animations {
             clip,
             loops: false,
             speed: 1.0,
+            backward: None,
         };
         let state = |pose| {
             Node::State(State {

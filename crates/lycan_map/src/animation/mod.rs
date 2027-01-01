@@ -20,9 +20,6 @@ use crate::folders::Folders;
 use crate::kv3::{self, list, real};
 use crate::model::bones::Bone;
 
-/// Is the graph of all players.
-const GRAPH: &str = "models/player/mouse_base.ag";
-
 /// Has all animations of the body, and says when they play.
 #[derive(Clone, Debug)]
 pub struct Animations {
@@ -42,13 +39,14 @@ struct Skeleton {
 }
 
 impl Animations {
-    /// Reads the graph and the animations that it names, for a body with these bones.
+    /// Reads a graph and the animations that it names, for a body with these bones.
     pub(crate) fn read(
         folders: &Folders,
+        graph: &str,
         body: &[Bone],
         problems: &mut Vec<String>,
     ) -> Result<Self, Error> {
-        let file = folders.open(GRAPH, "animation graph")?;
+        let file = folders.open(graph, "animation graph")?;
         let data = kv3::read(file.block("DATA")?)?;
         let skeleton = kv3::path(&data, "m_skeleton").ok_or(Error::Missing("skeleton"))?;
         let skeleton = Skeleton::read(folders, skeleton, body)?;
@@ -133,7 +131,7 @@ pub(crate) mod tests {
         let skeleton = json!({ "m_boneIDs": ["arm", "root"], "m_maskDefinitions": [] });
         let frames = [(clip::tests::NONE, 0), (clip::tests::QUARTER, u16::MAX)];
         vec![
-            (GRAPH, wrap(&graph)),
+            (crate::character::GRAPH, wrap(&graph)),
             ("body.skel", wrap(&skeleton)),
             ("wave.anim", clip::tests::compile(&frames, false)),
         ]

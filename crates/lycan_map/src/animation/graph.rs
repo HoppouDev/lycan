@@ -9,7 +9,7 @@ use std::sync::Arc;
 use glam::{Mat2, Quat, Vec2, Vec3};
 use heatel::kv3::Value as Data;
 
-use super::Skeleton;
+use super::{Placed, Skeleton};
 use crate::error::Error;
 use crate::json;
 use crate::kv3::{float, list, number, numbers, real};
@@ -19,6 +19,8 @@ use crate::model::bones::{Bone, find};
 const DEEPEST: usize = 100;
 /// Is the bit of a fade whose target starts later than at its beginning.
 const STARTS_LATER: u64 = 256;
+/// Is the number of the easing that takes no time.
+const NO_EASING: usize = 22;
 
 /// Has the share by which each bone of the body follows.
 pub(super) type Mask = Arc<[f32]>;
@@ -85,10 +87,32 @@ pub(super) enum Node {
     Spring {
         input: usize,
         hertz: f32,
+        /// Is 1 if it never swings over, and less if it does.
+        damping: f32,
     },
-    Scaled {
+    /// Keeps a number between two others.
+    Clamped {
         input: usize,
-        by: f32,
+        least: f32,
+        most: f32,
+    },
+    /// Takes the same time for each way to a new number.
+    Eased {
+        input: usize,
+        seconds: f32,
+        easing: Easing,
+    },
+    /// Is the number of the first condition that is met, with the condition first.
+    Picked {
+        options: Vec<(usize, f32)>,
+        otherwise: f32,
+    },
+    Math {
+        kind: Operation,
+        input: usize,
+        other: Side,
+        is_absolute: bool,
+        is_negated: bool,
     },
     /// Is an angle of a direction in degrees.
     Angle {
@@ -108,12 +132,16 @@ pub(super) enum Node {
         clip: usize,
         loops: bool,
         speed: f32,
+        /// Says whether it plays from its end to its start.
+        backward: Option<usize>,
     },
     /// Is a pose of an animation that does not play.
     Still {
         clip: usize,
-        share: f32,
+        share: Side,
     },
+    /// Is the pose in which the body was modeled.
+    Rest(Arc<[Placed]>),
     /// Moves no bone, so that nothing is added.
     Zero,
     /// Mixes two neighbors of a row by a number.
@@ -147,6 +175,30 @@ pub(super) enum Node {
     Aim(Aim),
     /// Is a node that lycan does not know, which leaves the pose below it as it is.
     Passed(Option<usize>),
+}
+
+/// Is a number that may come from another node.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Side {
+    Node(usize),
+    Number(f32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Operation {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+/// Says how fast something starts and ends.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Easing {
+    Linear,
+    SlowStart,
+    SlowEnd,
+    SlowEnds,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -374,10 +426,17 @@ impl Node {
             | Node::Named { input, .. }
             | Node::Compared { input, .. }
             | Node::Spring { input, .. }
-            | Node::Scaled { input, .. }
+            | Node::Clamped { input, .. }
+            | Node::Eased { input, .. }
             | Node::Angle { input, .. } => vec![*input],
             Node::All(inputs) | Node::Any(inputs) => inputs.clone(),
             Node::Switch { input, on, off, .. } => vec![*input, *on, *off],
+            Node::Picked { options, .. } => {
+                options.iter().map(|(condition, _)| *condition).collect()
+            }
+            Node::Math { input, other, .. } => iter::once(*input).chain(other.node()).collect(),
+            Node::Clip { backward, .. } => backward.iter().copied().collect(),
+            Node::Still { share, .. } => share.node().into_iter().collect(),
             Node::Row { by, .. } => vec![*by],
             Node::Plane { by, .. } => by.to_vec(),
             Node::Choice(options) => options.iter().map(|(condition, _)| *condition).collect(),
@@ -395,6 +454,28 @@ impl Node {
             }
             Node::Aim(aim) => vec![aim.pitch, aim.yaw, aim.weight],
             _ => Vec::new(),
+        }
+    }
+}
+
+impl Side {
+    fn node(self) -> Option<usize> {
+        match self {
+            Side::Node(node) => Some(node),
+            Side::Number(_) => None,
+        }
+    }
+}
+
+impl Easing {
+    /// Returns how far something is after a share of its time.
+    pub(super) fn at(self, share: f32) -> f32 {
+        match self {
+            Easing::Linear => share,
+            Easing::SlowStart => share * share,
+            Easing::SlowEnd => share * (2.0 - share),
+            Easing::SlowEnds if share < 0.5 => 2.0 * share * share,
+            Easing::SlowEnds => 1.0 - 2.0 * (1.0 - share).powi(2),
         }
     }
 }
@@ -429,17 +510,6 @@ impl Fields<'_> {
                 let events = events.filter_map(|event| event.get("m_eventID")?.as_str());
                 Ok(Node::Happened(events.map(str::to_owned).collect()))
             }
-            "CFloatSpringNode" => Ok(Node::Spring {
-                input: self.input("m_inputValueNodeIdx")?,
-                hertz: self.float("m_hertz")?.max(0.0),
-            }),
-            "CFloatMathNode" => match number(self.node, "m_operator") {
-                Some(2) => Ok(Node::Scaled {
-                    input: self.input("m_inputValueNodeIdxA")?,
-                    by: self.float("m_valueB")?,
-                }),
-                _ => Err(Error::Unknown("operator")),
-            },
             "CVectorInfoNode" => Ok(Node::Angle {
                 input: self.input("m_inputValueNodeIdx")?,
                 axis: match number(self.node, "m_desiredInfo") {
@@ -465,6 +535,64 @@ impl Fields<'_> {
                 off: self.input("m_falseMaskNodeIdx")?,
                 seconds: self.float("m_blendTime")?,
             }),
+            _ => self.calculated(),
+        }
+    }
+
+    /// Reads a node that works out a number from others.
+    fn calculated(&self) -> Result<Node, Error> {
+        match self.text("_class")? {
+            "CFloatSpringNode" => Ok(Node::Spring {
+                input: self.input("m_inputValueNodeIdx")?,
+                hertz: self.float("m_hertz")?.max(0.0),
+                damping: self.float("m_dampingRatio")?.clamp(0.0, 1.0),
+            }),
+            "CFloatClampNode" => Ok(Node::Clamped {
+                input: self.input("m_inputValueNodeIdx")?,
+                least: self.float("m_clampMin")?,
+                most: self.float("m_clampMax")?,
+            }),
+            "CFloatEaseNode" => Ok(Node::Eased {
+                input: self.input("m_inputValueNodeIdx")?,
+                seconds: self.float("m_easeTime")?,
+                easing: match number(self.node, "m_easingOp") {
+                    Some(0) => Easing::Linear,
+                    Some(1) => Easing::SlowStart,
+                    Some(2) => Easing::SlowEnd,
+                    Some(3) => Easing::SlowEnds,
+                    _ => return Err(Error::Unknown("easing")),
+                },
+            }),
+            "CFloatSelectorNode" => {
+                let conditions = self.inputs("m_conditionNodeIndices")?;
+                let values = list(self.node, "m_values").iter().filter_map(real);
+                let options: Vec<_> = conditions.iter().copied().zip(values).collect();
+                // All of them jump at once in the game.
+                let jumps = number(self.node, "m_easingOp") == Some(NO_EASING);
+                match jumps && options.len() == conditions.len() {
+                    true => Ok(Node::Picked {
+                        options,
+                        otherwise: self.float("m_defaultValue")?,
+                    }),
+                    false => Err(Error::Unknown("easing")),
+                }
+            }
+            "CFloatMathNode" => Ok(Node::Math {
+                kind: match number(self.node, "m_operator") {
+                    Some(0) => Operation::Add,
+                    Some(1) => Operation::Subtract,
+                    Some(2) => Operation::Multiply,
+                    Some(3) => Operation::Divide,
+                    _ => return Err(Error::Unknown("operator")),
+                },
+                input: self.input("m_inputValueNodeIdxA")?,
+                other: match self.index("m_inputValueNodeIdxB") {
+                    Some(node) => Side::Node(node),
+                    None => Side::Number(self.float("m_valueB")?),
+                },
+                is_absolute: self.is("m_returnAbsoluteResult"),
+                is_negated: self.is("m_returnNegatedResult"),
+            }),
             _ => self.pose(),
         }
     }
@@ -475,11 +603,10 @@ impl Fields<'_> {
                 clip: self.clip()?,
                 loops: self.is("m_allowLooping"),
                 speed: self.float("m_speedMultiplier")?,
+                backward: self.index("m_playInReverseValueNodeIdx"),
             }),
-            "CAnimationPoseNode" => Ok(Node::Still {
-                clip: self.clip()?,
-                share: self.float("m_userSpecifiedTime")?,
-            }),
+            "CAnimationPoseNode" => self.still(),
+            "CReferencePoseNode" => Ok(Node::Rest(self.skeleton.rest.as_slice().into())),
             "CZeroPoseNode" => Ok(Node::Zero),
             "CBlend1DNode" => self.row(),
             "CBlend2DNode" => self.plane(),
@@ -515,6 +642,32 @@ impl Fields<'_> {
             }
             "CLookAtChainNode" => self.aim(),
             _ => Err(Error::Unknown("node")),
+        }
+    }
+
+    fn still(&self) -> Result<Node, Error> {
+        let clip = self.clip()?;
+        if let Some(node) = self.index("m_poseTimeValueNodeIdx") {
+            let range = self.node.get("m_inputTimeRemapRange");
+            let range =
+                range.and_then(|range| Some([float(range, "m_begin")?, float(range, "m_end")?]));
+            // Every animation of the game leaves the time as it is.
+            return match range {
+                Some([0.0, 1.0]) => Ok(Node::Still {
+                    clip,
+                    share: Side::Node(node),
+                }),
+                _ => Err(Error::Unknown("time")),
+            };
+        }
+        let share = self.float("m_userSpecifiedTime")?;
+        // The first frame is the only one that the game asks for by its number.
+        match self.is("m_useFramesAsInput") && share != 0.0 {
+            true => Err(Error::Unknown("frame")),
+            false => Ok(Node::Still {
+                clip,
+                share: Side::Number(share),
+            }),
         }
     }
 

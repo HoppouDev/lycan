@@ -33,6 +33,8 @@ use crate::texture::{self as textures, Content, Texture};
 
 /// Is the prefab from which the game makes all players.
 const PLAYER: &str = "prefabs/mouseplayer.prefab";
+/// Is the animation graph of all players.
+pub(crate) const GRAPH: &str = "models/player/mouse_base.ag";
 /// Is the surface of everything that names no other.
 const SURFACE: &str = "surfaces/default.surface";
 
@@ -223,7 +225,7 @@ impl Wardrobe {
         let surface = check(&mut problems, SURFACE, surface);
         let ragdoll = physics::read(&model, &body.model.bones, surface, &mut problems);
         let ragdoll = check(&mut problems, "ragdoll", ragdoll);
-        let animations = Animations::read(folders, &body.model.bones, &mut problems);
+        let animations = Animations::read(folders, GRAPH, &body.model.bones, &mut problems);
         let animations = check(&mut problems, "animations", animations.map(Some));
         let physique = Physique::read(&player, surface);
         let physique = check(&mut problems, "physique", physique.map(Some));
