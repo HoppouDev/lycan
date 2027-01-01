@@ -145,8 +145,11 @@ Water and wind follow the clock of Bevy (`globals.time` in shaders), which count
 A thread turns a wardrobe into `Costumes`, and `Cast::show` gives it to all characters of its species with the next update.
 Players, shopkeepers and animals are all characters, but only players have things to hold, a grip and pictures for effects.
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
-Its `Rig` then has an entity for each bone, and turning those is all that a pose needs, for which `Cast::animations` has the animations.
-Bones stay in inches with z up, like all their values from the game, because an entity between them and the character turns and scales everything.
+Its `Skeleton` then has all bones in one list, and `Skeleton::pose` turns them, for which `Cast::animations` has the animations.
+Whoever changes a pose also calls `settle`, or `swing` for hair, ears and skirts, and the list then knows where each bone is on the map.
+Each bone has an entity too, but without a `Transform`, because Bevy would take longer to go through thousands of them than everything else here.
+`skeleton::publish` only gives those entities the finished places, which the meshes follow.
+Bones stay in inches with z up, like all their values from the game, and the root between them and the character turns and scales everything.
 Those with morphs also have `MorphWeights` on their entity, which are 0 until somebody sets them.
 Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
 A new outfit replaces the clothes with those bones, so the pose stays.
@@ -158,8 +161,8 @@ Whatever they hold is a `Thing`, which is no part of an outfit, because a new ou
 Whoever spawns one also moves it, and `Cast::grip` says where a rod belongs.
 All fishing lines share one straight mesh, which `Line::stretch` turns toward the bobber and the shader lets hang down by its `MeshTag`.
 
-`Moves` on the character, and `Falls`, `Links` and `Swings` on its bones have the physics values of the game.
-They depend on no physics engine, and only `Swings` is used so far, by whoever moves the bones.
+`Moves` on the character, and `Falls` and `Links` on the entities of its bones have the physics values of the game.
+They depend on no physics engine, and nothing uses them so far.
 
 `Objects` has the things on the map that someone can move, turn, resize and hide.
 Each `Part` keeps the place that the map gave it, and its new place is always worked out from that, so nothing drifts and a reset is exact.
@@ -192,6 +195,7 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/contact/` | Finds shadows of what is too thin or too close for those of the sun |
+| `map/skeleton.rs` | Keeps the bones of characters, moves them, and lets some of them swing |
 | `map/forms.rs` | Shows characters with fewer triangles when they are small |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/blur/` | Makes the picture that glass and water show of what is behind them |

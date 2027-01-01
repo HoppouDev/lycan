@@ -25,6 +25,7 @@ pub(crate) mod repaint;
 #[cfg(any(test, feature = "samples"))]
 mod samples;
 pub(crate) mod shadows;
+pub(crate) mod skeleton;
 pub(crate) mod sprites;
 pub(crate) mod things;
 
@@ -165,7 +166,10 @@ impl Plugin for MapPlugin {
                 rain::fill.after(EffectSystems::TickSpawners),
                 contact::grow.after(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
-                (characters::notice, forms::simplify).after(TransformSystems::Propagate),
+                (skeleton::publish, characters::notice)
+                    .chain()
+                    .after(TransformSystems::Propagate),
+                forms::simplify.after(TransformSystems::Propagate),
                 (light::shine, dew::follow)
                     .before(TransformSystems::Propagate)
                     .before(VisibilitySystems::VisibilityPropagate),

@@ -35,9 +35,7 @@ use self::map::{blur, contact};
 
 pub use self::map::camera::{Backdrop, MapView, add_camera};
 pub use self::map::cascades::Shadows;
-pub use self::map::characters::{
-    Cast, Character, Costumes, Falls, Gaze, Links, Moves, Rig, Swings,
-};
+pub use self::map::characters::{Cast, Character, Costumes, Falls, Gaze, Links, Moves, Rig};
 pub use self::map::dew::{Touch, Touched};
 pub use self::map::land::{Land, Terrain};
 pub use self::map::light::SUN;
@@ -45,6 +43,7 @@ pub use self::map::line::Line;
 pub use self::map::objects::{Object, Objects};
 pub use self::map::ready::Ready;
 pub use self::map::repaint::Repaint;
+pub use self::map::skeleton::Skeleton;
 pub use self::map::sprites::effects::{Effect, EffectKind, Effects, Rocket};
 pub use self::map::things::{Flops, Thing, Way};
 pub use self::map::{CurrentWeather, HasMist, MapSystems, Scenery};

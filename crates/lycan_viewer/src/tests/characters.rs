@@ -15,7 +15,7 @@ use bevy::render::RenderApp;
 use lycan_map::{Bind, Bone, Corners, Kind, Light, Mesh, Piece, Skinned, Species, Wardrobe, Wings};
 use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{METERS, MapId, PlayerId, UnixTime};
-use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
+use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig, Skeleton};
 
 use super::{
     color_at, difference, draw, largest_difference, open_with_someone_at, put_camera, run_until,
@@ -368,11 +368,13 @@ fn a_turned_arm_moves_the_hand_the_sleeve_and_the_shadow() {
     let [at_east, at_north] = [east, north].map(|places| [&places[..], &[empty]].concat());
     check(&shoot(&|_| {}, eye, &at_east), true, true);
     let turn = |world: &mut World| {
-        let mut bones = world.query::<(&Name, &mut Transform)>();
         // The people of the recording are characters too.
-        let arms = (bones.iter_mut(world)).filter(|(name, _)| &***name == "arm");
-        for (_, mut arm) in arms {
-            arm.rotation = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        let mut bodies = world.query::<(&Transform, &mut Skeleton)>();
+        for (stand, mut body) in bodies.iter_mut(world) {
+            let mut pose = [0, 1].map(|bone| body.place(bone).unwrap());
+            pose[1].turn = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+            body.pose(&pose);
+            body.settle(stand);
         }
     };
     check(&shoot(&turn, eye, &at_north), true, true);
@@ -576,11 +578,17 @@ fn people_are_characters_once_there_is_a_wardrobe() {
 
     let hand = |stage: &mut Stage| {
         let world = stage.world();
-        let mut rigs = world.query::<(&Figure, &Rig)>();
-        let mut rigs = rigs.iter(world);
-        let (_, rig) = rigs.find(|(figure, _)| figure.0 == PlayerId::YOU).unwrap();
-        let hand = world.get::<Transform>(rig.bones[2]).unwrap();
-        hand.rotation.to_euler(EulerRot::ZYX).0.to_degrees()
+        let mut bodies = world.query::<(&Figure, &Skeleton)>();
+        let mut bodies = bodies.iter(world);
+        let (_, body) = bodies
+            .find(|(figure, _)| figure.0 == PlayerId::YOU)
+            .unwrap();
+        body.place(2)
+            .unwrap()
+            .turn
+            .to_euler(EulerRot::ZYX)
+            .0
+            .to_degrees()
     };
     assert_eq!(hand(&mut stage), 0.0);
     // Waving began two seconds ago, and new clothes don't end it.
@@ -651,10 +659,12 @@ fn a_name_goes_where_the_head_of_someone_who_sits_is() {
         "{standing}"
     );
     let world = stage.world();
-    let mut rigs = world.query_filtered::<&Rig, With<Figure>>();
-    let heads: Vec<Entity> = rigs.iter(world).map(|rig| rig.bones[1]).collect();
-    for head in heads {
-        world.get_mut::<Transform>(head).unwrap().translation.z = 0.7 / METERS;
+    let mut bodies = world.query_filtered::<(&Transform, &mut Skeleton), With<Figure>>();
+    for (stand, mut body) in bodies.iter_mut(world) {
+        let mut pose = [0, 1].map(|bone| body.place(bone).unwrap());
+        pose[1].place.z = 0.7 / METERS;
+        body.pose(&pose);
+        body.settle(stand);
     }
     let sitting = head(&mut stage);
     assert!(sitting.distance(place + Vec3::Y * 0.7) < 1e-3, "{sitting}");

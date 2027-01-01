@@ -10,10 +10,9 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use lycan_map::{Grip, Placed};
 use lycan_recording::METERS;
-use lycan_render::{Cast, Flops, Line, Rig, Thing};
+use lycan_render::{Cast, Flops, Line, Skeleton, Thing};
 
 use super::act::Act;
-use super::swing::Bones;
 use super::{Figure, fish, line};
 use crate::playback::Playback;
 use crate::recording::{Kit, Opened};
@@ -64,8 +63,8 @@ pub(crate) fn hold(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
     cast: Res<Cast>,
-    figures: Query<(Entity, &Figure, &Rig, &Act)>,
-    mut bones: Bones,
+    figures: Query<(Entity, &Figure, &Skeleton, &Act)>,
+    mut places: Query<&mut Transform>,
     mut spawned: Spawned,
 ) {
     let (Some(opened), Some(grip)) = (opened, cast.grip()) else {
@@ -83,7 +82,7 @@ pub(crate) fn hold(
         .iter_mut()
         .map(|(entity, on, line)| (on.parent(), (entity, line)))
         .collect();
-    for (owner, figure, rig, act) in &figures {
+    for (owner, figure, skeleton, act) in &figures {
         if !act.is_new {
             // Nothing moved, so everything stays where it is.
             old.retain(|(on, _), _| *on != owner);
@@ -93,10 +92,15 @@ pub(crate) fn hold(
         let Some(kit) = motions.gear.kit(figure.0) else {
             continue;
         };
-        let Ok(stand) = bones.places.get(owner).copied() else {
+        let Ok(stand) = places.get(owner).copied() else {
             continue;
         };
-        let hand = hand(kit, act, now, rig, &grip, &bones);
+        let (Some(hand), Some(palm)) = (
+            hand(kit, act, now, skeleton, &grip),
+            skeleton.on_map(grip.fish).map(affine),
+        ) else {
+            continue;
+        };
         let rest = hand * grip.bobber;
         let tip = rest.translation.into();
         if let Some(new) = line::line(kit, now, tip) {
@@ -104,7 +108,7 @@ pub(crate) fn hold(
             match strings.remove(&owner) {
                 Some((entity, mut line)) => {
                     line.set_if_neq(new);
-                    if let Ok(mut old) = bones.places.get_mut(entity) {
+                    if let Ok(mut old) = places.get_mut(entity) {
                         *old = place;
                     }
                 }
@@ -113,7 +117,6 @@ pub(crate) fn hold(
                 }
             }
         }
-        let palm = affine(bones.on_map(rig.bones[grip.fish]));
         let caught = fish::caught(kit, act, now, &cast, palm);
         let shown = fish::shown(kit, act, now, &cast, palm);
         let fish = caught.into_iter().chain(shown);
@@ -128,7 +131,7 @@ pub(crate) fn hold(
                     if (*flops, *glitter) != (held.flops, held.glitter) {
                         commands.entity(entity).insert((held.flops, held.glitter));
                     }
-                    if let Ok(mut old) = bones.places.get_mut(entity) {
+                    if let Ok(mut old) = places.get_mut(entity) {
                         *old = place;
                     }
                 }
@@ -149,11 +152,11 @@ pub(crate) fn hold(
 }
 
 /// Returns where the hand is that holds a rod, or would be if it is on the back.
-fn hand(kit: &Kit, act: &Act, now: Duration, rig: &Rig, grip: &Grip, bones: &Bones) -> Affine3A {
-    match is_in_hand(kit, act, now) {
-        true => affine(bones.on_map(rig.bones[grip.hand])),
-        false => affine(bones.on_map(rig.attachments[grip.back])) * grip.stowed,
-    }
+fn hand(kit: &Kit, act: &Act, now: Duration, body: &Skeleton, grip: &Grip) -> Option<Affine3A> {
+    Some(match is_in_hand(kit, act, now) {
+        true => affine(body.on_map(grip.hand)?),
+        false => affine(body.on_map(body.attachment(grip.back))?) * grip.stowed,
+    })
 }
 
 /// Returns everything that somebody has, with where the hand and the bobber of their rod belong.

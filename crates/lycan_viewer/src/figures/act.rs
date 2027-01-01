@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use lycan_map::{Actor, Animations, Bone, Event, Placed, Pose, STEPS, Species, Value};
 use lycan_recording::motion::{EYES, FACE, HIPS, Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
-use lycan_render::{Cast, Character, Gaze, Land, Rig};
+use lycan_render::{Cast, Character, Gaze, Land, Rig, Skeleton};
 
 use super::Figure;
 use super::animals::chance;
@@ -324,15 +324,6 @@ pub(super) fn swung(last: Option<Duration>, now: Duration) -> Option<u32> {
     u32::try_from(steps(now).checked_sub(steps(last?))?).ok()
 }
 
-/// Puts the bones of a character where a pose has them.
-pub(super) fn put(pose: &Pose, rig: &Rig, bones: &mut Query<&mut Transform>) {
-    for (bone, placed) in rig.bones.iter().zip(&pose.bones) {
-        if let Ok(mut bone) = bones.get_mut(*bone) {
-            *bone = Transform::from_translation(placed.place).with_rotation(placed.turn);
-        }
-    }
-}
-
 /// Returns a time since 1970 in whole milliseconds, as recordings have it.
 pub(super) fn time(since_epoch: Duration) -> UnixTime {
     UnixTime::default() + since_epoch
@@ -344,14 +335,14 @@ pub(crate) fn act(
     opened: Option<Res<Opened>>,
     (cast, land, flights, swings): (Res<Cast>, Res<Land>, Res<Flights>, Res<Swings>),
     mut figures: Query<(
-        Entity,
         &Figure,
+        &Transform,
         Ref<Rig>,
+        &mut Skeleton,
         &mut Act,
         &mut Character,
         &mut Gaze,
     )>,
-    mut bones: Query<&mut Transform>,
 ) {
     let (Some(opened), Some(animations)) = (opened, cast.animations(Species::Mouse)) else {
         return;
@@ -365,17 +356,35 @@ pub(crate) fn act(
         flights: &flights,
         swings: &swings,
     };
+    let body = cast.body(Species::Mouse);
+    let now = opened.begin.since_epoch() + playback.moment;
     figures
         .par_iter_mut()
-        .for_each(|(_, figure, rig, mut act, ..)| {
+        .for_each(|(figure, stand, rig, mut skeleton, mut act, ..)| {
             if rig.is_added() {
                 // These may be other animations than before.
                 *act = Act::default();
             }
             act.go_to(playback.moment, figure.0, script);
+            if !act.is_new {
+                return;
+            }
+            match script.motions.fallen(figure.0, now).zip(body) {
+                Some((fallen, body)) => {
+                    let place = Placed {
+                        place: on_map(stand.translation),
+                        turn: turn_on_map(stand.rotation),
+                    };
+                    let mut pose = act.pose.clone();
+                    lay(&mut pose.bones, &body.bones, place, &fallen);
+                    skeleton.pose(&pose.bones);
+                }
+                None => skeleton.pose(&act.pose.bones),
+            }
+            // Shopkeepers look at heads before anything swings.
+            skeleton.settle(stand);
         });
-    let now = opened.begin.since_epoch() + playback.moment;
-    for (entity, figure, rig, act, mut character, mut gaze) in &mut figures {
+    for (figure, .., act, mut character, mut gaze) in &mut figures {
         if !act.is_new {
             continue;
         }
@@ -384,19 +393,6 @@ pub(crate) fn act(
         if character.face != *act.face {
             (*act.face).clone_into(&mut character.face);
         }
-        let fallen = motions.fallen(figure.0, now);
-        let body = cast.body(Species::Mouse).zip(bones.get(entity).ok());
-        let Some((fallen, (body, stand))) = fallen.zip(body) else {
-            put(&act.pose, &rig, &mut bones);
-            continue;
-        };
-        let stand = Placed {
-            place: on_map(stand.translation),
-            turn: turn_on_map(stand.rotation),
-        };
-        let mut pose = act.pose.clone();
-        lay(&mut pose.bones, &body.bones, stand, &fallen);
-        put(&pose, &rig, &mut bones);
     }
 }
 

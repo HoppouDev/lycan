@@ -7,13 +7,12 @@ use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_recording::UnixTime;
 use lycan_recording::motion::{Motion, Setting};
-use lycan_render::{Cast, Effect, EffectKind, Rig, Rocket, Thing};
+use lycan_render::{Cast, Effect, EffectKind, Rocket, Skeleton, Thing};
 
 use super::Figure;
 use super::act::time;
 use super::animals::hash;
 use super::gear::seen_from;
-use super::swing::Bones;
 use super::wake::{on_map, turn_on_map};
 use crate::playback::Playback;
 use crate::recording::{Motions, Opened, Stay, Who};
@@ -36,8 +35,8 @@ pub(crate) fn hold(
     playback: Res<Playback>,
     (opened, settings, cast): (Option<Res<Opened>>, Res<Settings>, Res<Cast>),
     launchers: Query<Entity, With<Launcher>>,
-    figures: Query<&Rig, With<Figure>>,
-    mut bones: Bones,
+    figures: Query<&Skeleton, With<Figure>>,
+    mut known: Query<&mut Transform>,
 ) {
     let mut places = Vec::new();
     if let Some(opened) = opened.filter(|_| settings.has_people) {
@@ -47,8 +46,8 @@ pub(crate) fn hold(
             let (is_held, size) = state(&motions, name, now);
             // Shortcut: whoever is nearest holds it, record the holder if that is ever somebody else.
             let hand = cast.grip().filter(|_| is_held).and_then(|grip| {
-                let hands = figures.iter().filter_map(|rig| {
-                    let hand = bones.on_map(*rig.bones.get(grip.hand)?);
+                let hands = figures.iter().filter_map(|body| {
+                    let hand = body.on_map(grip.hand)?;
                     let hand = Affine3A::from_rotation_translation(hand.turn, hand.place);
                     Some(hand * grip.launcher)
                 });
@@ -67,7 +66,7 @@ pub(crate) fn hold(
     for place in places {
         match old.next() {
             Some(launcher) => {
-                if let Ok(mut known) = bones.places.get_mut(launcher) {
+                if let Ok(mut known) = known.get_mut(launcher) {
                     known.set_if_neq(place);
                 }
             }

@@ -26,12 +26,11 @@ use bevy::prelude::*;
 use lycan_map::Species;
 use lycan_recording::{METERS, PlayerId};
 use lycan_render::colors::color;
-use lycan_render::{Cast, Character, Land, Rig};
+use lycan_render::{Cast, Character, Land, Skeleton};
 
 use self::act::Act;
 use self::keepers::Attendant;
 use self::reel::Reel;
-use self::swing::Bones;
 use self::things::Swings;
 use self::wake::Wake;
 use crate::camera::{Followed, Stir};
@@ -56,16 +55,16 @@ pub(crate) struct Figure(pub(crate) PlayerId);
 #[derive(SystemParam)]
 pub(crate) struct Heads<'w, 's> {
     cast: Res<'w, Cast>,
-    figures: Query<'w, 's, (&'static Figure, &'static Rig)>,
-    bones: Bones<'w, 's>,
+    figures: Query<'w, 's, (&'static Figure, &'static Skeleton)>,
 }
 
 impl Heads<'_, '_> {
     /// Returns where the bone of someone's head is in the world, if they have a body.
     pub(crate) fn find(&self, player: PlayerId) -> Option<Vec3> {
         let bone = self.bone()?;
-        let (_, rig) = self.figures.iter().find(|(figure, _)| figure.0 == player)?;
-        self.place(rig, bone)
+        let mut figures = self.figures.iter();
+        let (_, skeleton) = figures.find(|(figure, _)| figure.0 == player)?;
+        skeleton.in_world(bone)
     }
 
     /// Returns the same for everyone at once, which spares looking for each of them.
@@ -74,7 +73,8 @@ impl Heads<'_, '_> {
             return HashMap::default();
         };
         let figures = self.figures.iter();
-        let heads = figures.filter_map(|(figure, rig)| Some((figure.0, self.place(rig, bone)?)));
+        let heads =
+            figures.filter_map(|(figure, skeleton)| Some((figure.0, skeleton.in_world(bone)?)));
         heads.collect()
     }
 
@@ -82,10 +82,6 @@ impl Heads<'_, '_> {
     fn bone(&self) -> Option<usize> {
         let body = self.cast.body(Species::Mouse)?;
         body.bones.iter().position(|bone| bone.name == "head")
-    }
-
-    fn place(&self, rig: &Rig, bone: usize) -> Option<Vec3> {
-        Some(self.bones.in_world(*rig.bones.get(bone)?).translation)
     }
 }
 

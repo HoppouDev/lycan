@@ -5,9 +5,9 @@ use std::time::Duration;
 use bevy::mesh::morph::MorphWeights;
 use bevy::prelude::*;
 use lycan_map::{Actor, Animations, Pose};
-use lycan_render::Rig;
+use lycan_render::Skeleton;
 
-use super::act::{BEFORE, STEP, put, swung};
+use super::act::{BEFORE, STEP, swung};
 
 /// Is what the character of somebody does who is no player.
 #[derive(Component, Debug, Default)]
@@ -81,15 +81,12 @@ impl Reel {
 }
 
 /// Puts the bones and morphs of all who are no players where they are at the shown moment.
-pub(crate) fn play(
-    mut reels: Query<(&Rig, &Reel, Option<&mut MorphWeights>)>,
-    mut bones: Query<&mut Transform>,
-) {
-    for (rig, reel, weights) in &mut reels {
+pub(crate) fn play(mut reels: Query<(&mut Skeleton, &Reel, Option<&mut MorphWeights>)>) {
+    for (mut skeleton, reel, weights) in &mut reels {
         if !reel.is_new {
             continue;
         }
-        put(&reel.pose, rig, &mut bones);
+        skeleton.pose(&reel.pose.bones);
         if let Some(mut weights) = weights {
             let weights = weights.weights_mut().iter_mut();
             for (weight, shown) in weights.zip(&reel.pose.morphs) {

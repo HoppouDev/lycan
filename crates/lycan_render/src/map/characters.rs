@@ -16,7 +16,7 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use lycan_map::{
     Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Skinned, Species, Sprite,
-    Swing, Wardrobe, Weight,
+    Wardrobe,
 };
 use lycan_recording::METERS;
 
@@ -27,6 +27,7 @@ use super::objects::Objects;
 use super::ready::{image, packed, unpacked};
 use super::repaint::Repaint;
 use super::shadows::Casters;
+use super::skeleton::Skeleton;
 use super::things::{self, Things};
 
 /// Is someone who looks as in the game, and stands on the place of this entity.
@@ -49,15 +50,11 @@ pub struct Character {
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
 pub struct Gaze(pub Vec2);
 
-/// Has the bones of a character, which are in inches with z up, and keep their pose in a new outfit.
+/// Is the body of a character, whose bones are in its [`Skeleton`] and keep their pose in a new outfit.
 ///
-/// Each has its [`Name`], hangs on its parent, and has the physics values that belong to it.
+/// Each bone also has an entity with its [`Name`] and the physics values that belong to it.
 #[derive(Component, Debug)]
 pub struct Rig {
-    /// Are the bones of the body, in the order of the wardrobe.
-    pub bones: Vec<Entity>,
-    /// Are the named places on the body, in the order of the wardrobe.
-    pub attachments: Vec<Entity>,
     /// Has everything of the character below it.
     root: Entity,
     /// Is what they wear now.
@@ -87,20 +84,7 @@ pub struct Links {
     pub bones: [Entity; 2],
 }
 
-/// Says how a bone swings while the character moves.
-#[derive(Clone, Component, Debug)]
-pub struct Swings {
-    /// Has its values, in which bones are only numbers.
-    pub swing: Swing,
-    /// Are the bones of both legs with which it turns, if it does.
-    pub legs: Option<[Entity; 2]>,
-    /// Is where the bone is while it does not swing, seen from the one that it hangs on.
-    pub rest: Placed,
-    /// Is missing until the bone starts to swing.
-    pub weight: Option<Weight>,
-}
-
-/// Marks bones that move meshes, and things that move.
+/// Marks things that move.
 #[derive(Component, Debug, Default)]
 pub(super) struct Moving;
 
@@ -352,18 +336,22 @@ impl Shared {
     }
 
     /// Spawns the bones of a body, with everything that belongs to them.
-    fn rig(&self, commands: &mut Commands, character: Entity, body: &Piece) -> Rig {
+    fn rig(&self, commands: &mut Commands, character: Entity, body: &Piece) -> (Rig, Skeleton) {
         let turn = Quat::from_rotation_x(-FRAC_PI_2);
         let place = Transform::from_rotation(turn).with_scale(Vec3::splat(METERS))
             * Transform::from_matrix(self.wardrobe.place.into());
         let root = (place, Visibility::default(), ChildOf(character));
         let root = commands.spawn(root).id();
-        let bones = hang(commands, &body.bones, root, |_| None);
-        let attachments = self.wardrobe.attachments.iter().map(|place| {
-            let on = place.parent.map_or(root, |bone| bones[bone]);
-            commands.spawn(hanging(place, on)).id()
-        });
-        let attachments = attachments.collect();
+        let mut skeleton = Skeleton::new(place);
+        let bones = hang(commands, &mut skeleton, &body.bones, root, |_| None);
+        for swing in &body.swings {
+            skeleton.let_swing(*swing, &bones);
+        }
+        for place in &self.wardrobe.attachments {
+            let above = place.parent.map(|bone| bones[bone]);
+            spawn_joint(commands, &mut skeleton, place, root, above);
+        }
+        skeleton.keep(bones.len());
         if let Some(physique) = &self.wardrobe.physique {
             commands.entity(character).insert(Moves(physique.clone()));
         }
@@ -375,27 +363,28 @@ impl Shared {
         let limbs = &self.wardrobe.ragdoll.limbs;
         for limb in limbs {
             let fall = Falls(limb.body.clone());
-            commands.entity(bones[limb.bone]).insert(fall);
+            let bone = skeleton.entity(bones[limb.bone]);
+            commands.entity(bone).insert(fall);
         }
         for joint in &self.wardrobe.ragdoll.joints {
-            let ends = joint.limbs.map(|limb| bones[limbs[limb].bone]);
+            let ends = joint
+                .limbs
+                .map(|limb| skeleton.entity(bones[limbs[limb].bone]));
             let place = Transform::from_translation(joint.places[0]).with_rotation(joint.turns[0]);
             let link = Links {
                 joint: *joint,
                 bones: ends,
             };
-            commands.spawn((link, place, Visibility::default(), ChildOf(ends[0])));
+            commands.spawn((link, place, ChildOf(ends[0])));
         }
-        swing(commands, body, &bones);
-        Rig {
-            bones,
-            attachments,
+        let rig = Rig {
             root,
             outfit: String::new(),
             worn: Vec::new(),
             faces: Vec::new(),
             form: 0,
-        }
+        };
+        (rig, skeleton)
     }
 
     /// Puts an outfit on, in place of the one before.
@@ -403,12 +392,13 @@ impl Shared {
         &self,
         commands: &mut Commands,
         stock: &mut Stock,
-        rig: &mut Rig,
+        (rig, skeleton): (&mut Rig, &mut Skeleton),
         body: &Piece,
         (entity, character): (Entity, &Character),
     ) {
-        let known = body.bones.iter().zip(&rig.bones);
-        let known: HashMap<_, _> = known.map(|(bone, on)| (&*bone.name, *on)).collect();
+        skeleton.undress();
+        let known = body.bones.iter().enumerate();
+        let known: HashMap<_, _> = known.map(|(number, bone)| (&*bone.name, number)).collect();
         let outfit = self.wardrobe.dress(&character.outfit, &character.face);
         for problem in &outfit.problems {
             warn!("A part of an outfit is missing: {problem}");
@@ -416,16 +406,20 @@ impl Shared {
         let (mut worn, mut faces) = (Vec::new(), Vec::new());
         for one in outfit.worn {
             let piece = &self.wardrobe.pieces[one.piece];
-            let bones = hang(commands, &piece.bones, rig.root, |name| {
+            let bones = hang(commands, skeleton, &piece.bones, rig.root, |name| {
                 known.get(name).copied()
             });
-            worn.extend(bones.iter().filter(|bone| !rig.bones.contains(bone)));
+            let new = bones.iter().filter(|bone| **bone >= body.bones.len());
+            worn.extend(new.map(|bone| skeleton.entity(*bone)));
             if one.piece > 0 {
-                swing(commands, piece, &bones);
+                for swing in &piece.swings {
+                    skeleton.let_swing(*swing, &bones);
+                }
             }
             let mut materials = one.materials.iter();
             for (skin, from) in self.pieces[one.piece].iter().zip(&piece.meshes) {
-                let joints: Vec<_> = from.binds.iter().map(|bind| bones[bind.bone]).collect();
+                let joints = from.binds.iter().map(|bind| bones[bind.bone]);
+                let joints: Vec<_> = joints.map(|bone| skeleton.entity(bone)).collect();
                 for (cut, material) in skin.iter().zip(&mut materials) {
                     let forms = Forms(cut.forms.clone());
                     let mut part = commands.spawn((
@@ -499,49 +493,45 @@ pub(super) fn cover(part: &mut EntityCommands, coat: Coat) {
     };
 }
 
-/// Returns what a bone or a place on one needs, which hangs on this entity.
-fn hanging(bone: &Bone, on: Entity) -> impl Bundle {
-    (
+/// Adds a bone or a named place to a skeleton, with an entity that gets its place in the world.
+fn spawn_joint(
+    commands: &mut Commands,
+    skeleton: &mut Skeleton,
+    bone: &Bone,
+    root: Entity,
+    above: Option<usize>,
+) -> usize {
+    let on = above.map_or(root, |above| skeleton.entity(above));
+    // Without a `Transform`, Bevy leaves the place alone that the skeleton calculates.
+    let joint = (
         Name::new(bone.name.clone()),
-        Transform::from_translation(bone.place).with_rotation(bone.turn),
-        Visibility::default(),
+        GlobalTransform::default(),
         ChildOf(on),
-    )
+    );
+    let place = Placed {
+        place: bone.place,
+        turn: bone.turn,
+    };
+    skeleton.hang(commands.spawn(joint).id(), above, place)
 }
 
-/// Spawns all bones that are not `known` by their names, and returns all of them.
+/// Adds all bones that are not `known` by their names, and returns the numbers of all of them.
 fn hang(
     commands: &mut Commands,
+    skeleton: &mut Skeleton,
     bones: &[Bone],
     root: Entity,
-    known: impl Fn(&str) -> Option<Entity>,
-) -> Vec<Entity> {
-    let mut all: Vec<Entity> = Vec::with_capacity(bones.len());
+    known: impl Fn(&str) -> Option<usize>,
+) -> Vec<usize> {
+    let mut all: Vec<usize> = Vec::with_capacity(bones.len());
     for bone in bones {
-        let entity = known(&bone.name).unwrap_or_else(|| {
-            let on = bone.parent.map_or(root, |parent| all[parent]);
-            commands.spawn((hanging(bone, on), Moving)).id()
+        let number = known(&bone.name).unwrap_or_else(|| {
+            let above = bone.parent.map(|parent| all[parent]);
+            spawn_joint(commands, skeleton, bone, root, above)
         });
-        all.push(entity);
+        all.push(number);
     }
     all
-}
-
-/// Tells the bones of a piece how they swing.
-fn swing(commands: &mut Commands, piece: &Piece, bones: &[Entity]) {
-    for swing in &piece.swings {
-        let legs = swing.lean.map(|lean| lean.legs.map(|leg| bones[leg]));
-        let swing = Swings {
-            swing: *swing,
-            legs,
-            rest: Placed {
-                place: piece.bones[swing.bone].place,
-                turn: piece.bones[swing.bone].turn,
-            },
-            weight: None,
-        };
-        commands.entity(bones[swing.swing.bone]).insert(swing);
-    }
 }
 
 /// Spawns new characters, and gives others a new outfit.
@@ -550,7 +540,7 @@ pub(super) fn dress(
     mut cast: ResMut<Cast>,
     mut stock: Stock,
     mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-    mut characters: Query<(Entity, Ref<Character>, Option<&mut Rig>)>,
+    mut characters: Query<(Entity, Ref<Character>, Option<(&mut Rig, &mut Skeleton)>)>,
 ) {
     let next = mem::take(&mut cast.bypass_change_detection().next);
     let mut new = Vec::new();
@@ -567,16 +557,16 @@ pub(super) fn dress(
         let Some((shared, body)) =
             shared.and_then(|shared| Some((shared, shared.wardrobe.pieces.first()?)))
         else {
-            if let Some(rig) = rig {
+            if let Some((rig, _)) = rig {
                 commands.entity(rig.root).despawn();
                 commands
                     .entity(entity)
-                    .remove::<(Rig, Moves, MorphWeights)>();
+                    .remove::<(Rig, Skeleton, Moves, MorphWeights)>();
             }
             continue;
         };
         match rig {
-            Some(mut rig) if !new.contains(&character.species) => {
+            Some((mut rig, mut skeleton)) if !new.contains(&character.species) => {
                 if !character.is_changed() {
                     continue;
                 }
@@ -588,25 +578,25 @@ pub(super) fn dress(
                 shared.dress(
                     &mut commands,
                     &mut stock,
-                    &mut rig,
+                    (&mut rig, &mut skeleton),
                     body,
                     (entity, &character),
                 );
             }
             old => {
                 is_dressed = true;
-                if let Some(old) = old {
+                if let Some((old, _)) = old {
                     commands.entity(old.root).despawn();
                 }
-                let mut rig = shared.rig(&mut commands, entity, body);
+                let (mut rig, mut skeleton) = shared.rig(&mut commands, entity, body);
                 shared.dress(
                     &mut commands,
                     &mut stock,
-                    &mut rig,
+                    (&mut rig, &mut skeleton),
                     body,
                     (entity, &character),
                 );
-                commands.entity(entity).insert(rig);
+                commands.entity(entity).insert((rig, skeleton));
             }
         }
     }
@@ -633,31 +623,47 @@ pub(super) fn look(
 }
 
 /// Lets shadows follow characters that came, moved, dressed or left, and carried objects.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(super) fn notice(
     mut cast: ResMut<Cast>,
     mut casters: ResMut<Casters>,
     objects: Res<Objects>,
-    bones: Query<(&GlobalTransform, &InheritedVisibility), With<Moving>>,
+    bodies: Query<(&Skeleton, &InheritedVisibility)>,
+    things: Query<(&GlobalTransform, &InheritedVisibility), With<Moving>>,
     moved: Query<
         (),
         Or<(
+            Changed<Skeleton>,
             (With<Moving>, Changed<GlobalTransform>),
             Changed<MorphWeights>,
         )>,
     >,
-    shown: Query<(), (With<Moving>, Changed<InheritedVisibility>)>,
-    mut left: RemovedComponents<Moving>,
+    shown: Query<
+        (),
+        (
+            Or<(With<Skeleton>, With<Moving>)>,
+            Changed<InheritedVisibility>,
+        ),
+    >,
+    mut left: (RemovedComponents<Skeleton>, RemovedComponents<Moving>),
 ) {
-    if left.read().count() > 0 || cast.fresh > 0 || !shown.is_empty() {
+    let count = left.0.read().count() + left.1.read().count();
+    if count > 0 || cast.fresh > 0 || !shown.is_empty() {
         casters.looks += 1;
         cast.fresh = cast.fresh.saturating_sub(1);
     }
     if !moved.is_empty() {
         casters.moves += 1;
     }
-    let bones = bones.iter().filter(|(_, visibility)| visibility.get());
-    let bones = bones.map(|(place, _)| place.translation());
-    casters.bones = bones.chain(objects.carried_corners()).collect();
+    let bodies = bodies.iter().filter(|(_, visibility)| visibility.get());
+    let bones = bodies.flat_map(|(skeleton, _)| skeleton.places());
+    let things = things.iter().filter(|(_, visibility)| visibility.get());
+    let things = things.map(|(place, _)| place.translation());
+    let all = bones.chain(things).chain(objects.carried_corners());
+    casters.bones = all.collect();
 }
 
 #[cfg(test)]
@@ -730,7 +736,8 @@ mod tests {
         assert_eq!(world.get::<ChildOf>(hold).unwrap().0, hand);
         // Clothes hang on the bones of the body.
         assert_eq!(world.get::<ChildOf>(cuff).unwrap().0, arm);
-        assert!(world.get::<Swings>(cuff).is_some());
+        let mut skeletons = world.query::<&Skeleton>();
+        assert!(skeletons.single(world).unwrap().has_new_swings());
     }
 
     #[test]
@@ -850,8 +857,10 @@ mod tests {
         let count = app.world().entities().count_spawned();
 
         let arm = named(&mut app, "arm").unwrap();
-        let pose = Transform::from_rotation(Quat::from_rotation_z(1.0));
-        *app.world_mut().get_mut(arm).unwrap() = pose;
+        let mut skeleton = app.world_mut().get_mut::<Skeleton>(character).unwrap();
+        let mut pose = [0, 1].map(|bone| skeleton.place(bone).unwrap());
+        pose[1].turn = Quat::from_rotation_z(1.0);
+        skeleton.pose(&pose);
         for (outfit, has_cuff) in [("top=sleeve", true), ("", false)] {
             outfit.clone_into(
                 &mut app
@@ -862,7 +871,11 @@ mod tests {
             );
             app.update();
             assert_eq!(named(&mut app, "arm"), Some(arm));
-            assert_eq!(app.world().get(arm), Some(&pose));
+            let skeleton = app.world().get::<Skeleton>(character).unwrap();
+            assert_eq!(
+                (skeleton.entity(1), skeleton.place(1)),
+                (arm, Some(pose[1]))
+            );
             assert_eq!(named(&mut app, "cuff").is_some(), has_cuff);
         }
         assert_eq!(app.world().entities().count_spawned(), count);
