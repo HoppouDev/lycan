@@ -279,12 +279,13 @@ impl Motions {
             self.signals = Some(signals(look)?);
         }
         let mut models = Vec::new();
-        let mut present = HashSet::new();
+        let (mut everyone, mut read) = (HashSet::new(), HashSet::new());
         let result = look.each(|player, mouse| {
+            let id: Guid = mouse.get("_id._a")?;
+            everyone.insert(id);
             let animation = look.follow(mouse, "PlayerAnimationController")?;
             let model = look.follow(&animation, "PlayerModel")?;
             models.push((model.get::<Guid>("_id._a")?, player));
-            let id: Guid = mouse.get("_id._a")?;
             let values = self.values(look, mouse, &animation, &model)?;
             let values = values.into_iter().map(|(name, value)| Motion::Value {
                 name: name.into(),
@@ -303,7 +304,7 @@ impl Motions {
                 };
                 facts.motions.push((player, signal));
             }
-            present.insert(id);
+            read.insert(id);
             Ok(())
         });
         for signal in mem::take(&mut self.new) {
@@ -324,9 +325,16 @@ impl Motions {
             }
             // Whoever left has no model any more.
         }
-        self.present = present;
+        self.meet(&everyone, read);
         self.actions.retain(|_, (_, seen)| seen.elapsed() < PAUSE);
         mem::replace(&mut self.result, Ok(())).and(result)
+    }
+
+    /// Notes who is there, of whom some could not be read this time.
+    fn meet(&mut self, everyone: &HashSet<Guid>, read: HashSet<Guid>) {
+        // Whoever was there before is not new only because of that.
+        self.present.retain(|id| everyone.contains(id));
+        self.present.extend(read);
     }
 
     /// Returns the action that a model is in the middle of, whose signal is long gone.
@@ -573,6 +581,17 @@ mod tests {
             assert_eq!(result.is_err(), is_broken);
         }
         assert_eq!(added, signals);
+    }
+
+    #[test]
+    fn whoever_cannot_be_read_for_a_moment_is_not_new_after_that() {
+        let [one, other] = [1, 2].map(|id| Guid([id; 16]));
+        let mut motions = Motions::default();
+        motions.meet(&[one].into(), [one].into());
+        motions.meet(&[one, other].into(), HashSet::new());
+        assert_eq!(motions.present, [one].into());
+        motions.meet(&[other].into(), [other].into());
+        assert_eq!(motions.present, [other].into());
     }
 
     #[test]
