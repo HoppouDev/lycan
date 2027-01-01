@@ -16,6 +16,8 @@ use crate::resource::{Resource, list_at, read_at};
 const BLOCK: u32 = 4;
 /// Is the most pixels on a side of a PNG file, which has no smaller sizes.
 const LARGEST_PNG: u32 = 2048;
+/// Is the most pixels on a side of a texture that has no smaller sizes, so that a broken file can't take all of the memory.
+const LARGEST: u32 = 4096;
 /// Is the most pixels on a side of what surrounds everything, because haze and reflections count its sizes.
 const LARGEST_CUBE: u32 = 1024;
 
@@ -355,6 +357,9 @@ fn pictures<'a>(
     let is_small = |level: &u32| pixels.size_at(*level).iter().all(|side| *side <= most);
     let first = (0..pixels.levels).find(is_small);
     let first = first.unwrap_or(pixels.levels - 1);
+    if pixels.size_at(first).iter().any(|side| *side > LARGEST) {
+        return Err(Error::Unknown("texture"));
+    }
     let mut pictures = Vec::new();
     // The smallest size comes first in the file.
     for level in (first..pixels.levels).rev() {
@@ -491,6 +496,16 @@ pub(crate) mod tests {
         let pixels = texture.pixels;
         assert_eq!((pixels.size, pixels.levels), ([1024, 1024], 3));
         assert_eq!(texture.data[0], 2);
+    }
+
+    #[test]
+    fn rejects_a_large_texture_without_smaller_sizes() {
+        for (side, is_fine) in [(4096, true), (4100, false)] {
+            let pixels = vec![0; Format::Bc1.length([side; 2])];
+            let side = side as u16;
+            let found = read(compile(head(side, Format::Bc1), &[pixels]));
+            assert_eq!(found.is_ok(), is_fine, "{side}");
+        }
     }
 
     /// Writes a texture that says it has this size, and has a PNG file with 2 x 1 pixels.
