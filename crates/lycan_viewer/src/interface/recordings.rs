@@ -26,7 +26,7 @@ impl Desk {
                 is_open: match opening {
                     Some(opening) => opening == offer,
                     None => opened.is_some_and(|opened| {
-                        opened.folder.file_name() == offer.folder.file_name()
+                        opened.path.file_name() == offer.path.file_name()
                             && offer.map == MapChoice::One(opened.map)
                     }),
                 },
@@ -42,7 +42,7 @@ impl Desk {
     pub(super) fn open(&self, index: i32) {
         let offers = self.offers.borrow();
         if let Some(offer) = offers.get(index as usize) {
-            self.tell(Open(Source::Folder(offer.folder.clone(), offer.map)));
+            self.tell(Open(Source::File(offer.path.clone(), offer.map)));
         }
     }
 
@@ -66,16 +66,16 @@ impl Desk {
     /// Deletes a recording from the list, and shows what is left.
     pub(super) fn delete(&self, window: &MainWindow, index: i32) {
         let offer = self.offers.borrow().get(index as usize).cloned();
-        let Some(Offer { folder, .. }) = offer else {
+        let Some(Offer { path, .. }) = offer else {
             return;
         };
-        if let Err(e) = throw_away(&folder) {
+        if let Err(e) = throw_away(&path) {
             self.say(Status::Problem(format!("Can't delete the recording: {e}")));
             return;
         }
         let mut stage = self.stage.borrow_mut();
         let opened = stage.world().get_resource::<Opened>();
-        let is_open = opened.is_some_and(|opened| opened.folder.file_name() == folder.file_name());
+        let is_open = opened.is_some_and(|opened| opened.path.file_name() == path.file_name());
         let Some(newest) = offers().into_iter().next() else {
             if is_open {
                 close(stage.world());
@@ -86,7 +86,7 @@ impl Desk {
         };
         drop(stage);
         if is_open {
-            let source = Source::Folder(newest.folder.clone(), newest.map);
+            let source = Source::File(newest.path.clone(), newest.map);
             self.tell(Open(source));
         }
         // Whoever deletes one often deletes more.

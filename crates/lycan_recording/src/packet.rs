@@ -219,3 +219,71 @@ fn lines(text: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(text);
     text.lines().map(str::to_owned).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::samples::captures;
+
+    /// Takes numbers from the start of some bytes, as another program would read them.
+    fn take<const COUNT: usize>(bytes: &mut &[u8]) -> [u32; COUNT] {
+        let (numbers, rest) = bytes.split_at(4 * COUNT);
+        *bytes = rest;
+        std::array::from_fn(|index| {
+            let number = &numbers[4 * index..4 * index + 4];
+            u32::from_le_bytes(number.try_into().unwrap())
+        })
+    }
+
+    #[test]
+    fn a_packet_has_the_documented_bytes() {
+        let here = [(0, glam::Vec3::ZERO), (1, glam::Vec3::ZERO)];
+        let places = Part {
+            captures: captures(&[(1_798_227_518_123, 0, &here)]),
+            first: 5,
+            names: vec!["me".to_owned(), "you".to_owned()],
+        };
+        let changes = Part {
+            captures: places.captures.clone(),
+            ..Part::default()
+        };
+        let maps = ["pond".to_owned()];
+        let packet = pack(&maps, [&places, &changes, &Part::default()]).unwrap();
+
+        let mut rest = &packet[..];
+        let mark = rest.split_off(..8).unwrap();
+        assert_eq!(mark, [0x8b, 0x4c, 0x59, 0x43, 0x4e, 0x0d, 0x0a, 0x1a]);
+        let time = [0xaeb6_62ab, 0x1a2];
+        assert_eq!(take::<4>(&mut rest), [time[0], time[1], time[0], time[1]]);
+        let [check] = take(&mut rest);
+        let mut without = packet.clone();
+        without[24..28].fill(0);
+        assert_eq!(check, crc32fast::hash(&without));
+        let [names, first, second, third] = take(&mut rest);
+        assert_eq!((names, take(&mut rest)), (5, [3, 3, 0]));
+        assert_eq!(rest.split_off(..5), Some(&b"pond\n"[..]));
+        let lists = [first, second, third].map(|size| {
+            let packed = rest.split_off(..size as usize).unwrap();
+            let mut list = Vec::new();
+            DeflateDecoder::new(packed).read_to_end(&mut list).unwrap();
+            list
+        });
+        assert_eq!((take(&mut rest), rest.len()), ([packet.len() as u32], 0));
+
+        let mut list = &lists[0][..];
+        assert_eq!(take(&mut list), [5, 7]);
+        assert_eq!(list.split_off(..7), Some(&b"me\nyou\n"[..]));
+        assert_eq!(take(&mut list), [1]);
+        assert_eq!(take(&mut list), time);
+        assert_eq!(take(&mut list), [0, 0]);
+        // The numbers 3, 0 and 1 are for two people, and have the steps 3, -3 and 1.
+        assert_eq!(take(&mut list), [3]);
+        let people = list.split_off(..3 * 8).unwrap();
+        assert_eq!(people[..6], [3, 0xfd, 1, 0, 0xff, 0]);
+        // Both have four numbers of 4 bytes.
+        assert_eq!(list.len(), 2 * 4 * 4);
+        let mut list = &lists[1][8..];
+        assert_eq!(take(&mut list), [u32::MAX, time[0], time[1], 2, 0]);
+        assert_eq!(list.len(), 2 * 20);
+    }
+}

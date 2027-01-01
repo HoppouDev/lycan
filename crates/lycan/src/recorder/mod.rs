@@ -1,6 +1,6 @@
 //! Records where every player is and what they do, for many hours if need be.
 //!
-//! [`lycan_recording::format`] describes the files.
+//! [`lycan_recording::format`] describes the file.
 
 pub mod background;
 pub mod control;
@@ -12,14 +12,12 @@ use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
 use std::ops::ControlFlow;
 use std::panic::resume_unwind;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread::{sleep, spawn};
 use std::time::Instant;
 
-use lycan_recording::UnixTime;
-use lycan_recording::format::RECORDINGS;
+use lycan_recording::{UnixTime, folder};
 use thiserror::Error;
 
 use self::tape::Tape;
@@ -46,10 +44,10 @@ pub enum Error {
     /// Means that the game can't be read.
     #[error(transparent)]
     Game(#[from] crate::Error),
-    /// Means that no files can be created for the recording.
+    /// Means that the file of the recording can't be written.
     #[error(transparent)]
-    Create(#[from] io::Error),
-    /// Means that a capture can't be written.
+    Write(#[from] io::Error),
+    /// Means that a capture can't be added.
     #[error(transparent)]
     Add(#[from] ids::Error),
 }
@@ -162,17 +160,15 @@ fn show(status: &str) {
     }
 }
 
-/// Creates the folder and the empty files of a recording.
+/// Creates the file of a recording.
 fn create(started: UnixTime) -> io::Result<Tape<File>> {
-    let folder = Path::new(RECORDINGS).join(started.since_epoch().as_secs().to_string());
-    fs::create_dir_all(&folder)?;
-    let tape = Tape::new(started, |name| {
-        let file = File::create_new(folder.join(name))?;
-        // The viewer doesn't delete a recording as long as its captures are locked.
-        file.lock()?;
-        Ok(file)
-    })?;
+    fs::create_dir_all(folder::root()?)?;
+    let path = folder::path(started)?;
+    let file = File::create_new(&path)?;
+    // The viewer doesn't delete a recording as long as it is locked.
+    file.lock()?;
+    let tape = Tape::new(started, file)?;
     show("");
-    eprintln!("recording to {}, stop with Ctrl+C", folder.display());
+    eprintln!("recording to {}, stop with Ctrl+C", path.display());
     Ok(tape)
 }

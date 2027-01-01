@@ -1,21 +1,19 @@
-//! Writes what changes about players and the world into the files of a recording.
+//! Finds what changes about players and the world in a recording.
 
 use std::collections::HashMap;
-use std::io::Write;
 
 use lycan_recording::change::{Change, Channel};
 use lycan_recording::format::{Capture, Entry};
-use lycan_recording::{Captures, MapId, PlayerId, turn};
+use lycan_recording::{Added, Captures, MapId, PlayerId, turn};
 
 use crate::facts::{Facts, Thing, Word};
-use crate::ids::{self, Names};
+use crate::ids::Names;
 
-/// Writes only what is different from before, and the texts that this refers to.
-#[derive(Debug)]
-pub(super) struct Log<W> {
-    changes: W,
-    texts: Names<W>,
-    /// Has what was written last, with nobody as the player for the world.
+/// Keeps only what is different from before, and the texts that this refers to.
+#[derive(Debug, Default)]
+pub(super) struct Log {
+    texts: Names,
+    /// Has what was found last, with nobody as the player for the world.
     ///
     /// The number is that of the name, for a channel whose names count on their own.
     known: HashMap<(Option<PlayerId>, Channel, u32), [u32; 3]>,
@@ -25,18 +23,8 @@ pub(super) struct Log<W> {
     buffer: Captures,
 }
 
-impl<W: Write> Log<W> {
-    pub(super) fn new(changes: W, texts: W) -> Self {
-        Log {
-            changes,
-            texts: Names::new(texts),
-            known: HashMap::new(),
-            map: None,
-            buffer: Captures::default(),
-        }
-    }
-
-    /// Writes what is new at a capture with these players, and returns how many bytes that takes.
+impl Log {
+    /// Returns what is new at a capture with these players, which is a capture of changes or none, and all texts until now.
     ///
     /// The last argument has the things whose turns count.
     pub(super) fn add(
@@ -45,7 +33,7 @@ impl<W: Write> Log<W> {
         entries: &[Entry],
         facts: &Facts,
         turned: &[Thing],
-    ) -> Result<usize, ids::Error> {
+    ) -> Added<'_> {
         let players: Vec<PlayerId> = entries.iter().filter_map(Entry::player).collect();
         if self.map != Some(capture.map()) {
             self.map = Some(capture.map());
@@ -62,27 +50,25 @@ impl<W: Write> Log<W> {
             for (number, word) in value.iter_mut().zip(&fact.value) {
                 *number = match word {
                     Word::Number(number) => *number,
-                    Word::Text(text) => self.texts.id(text)? as u32,
+                    Word::Text(text) => self.texts.id(text) as u32,
                     Word::Player(index) => players[*index].index() as u32,
                 };
             }
             found.push((player, fact.channel, value));
         }
         for (player, motion) in &facts.motions {
-            let (channel, value) =
-                motion.write(|text| self.texts.id(text).map(|line| line as u32))?;
+            let (channel, value) = motion.write(|text| self.texts.id(text) as u32);
             found.push((Some(players[*player]), channel, value));
         }
         for thing in &facts.things {
             for motion in &thing.motions {
                 let motion = motion.clone().of_thing(&thing.name);
-                let (channel, value) =
-                    motion.write(|text| self.texts.id(text).map(|line| line as u32))?;
+                let (channel, value) = motion.write(|text| self.texts.id(text) as u32);
                 found.push((None, channel, value));
             }
         }
         for thing in turned {
-            let name = self.texts.id(&thing.name)? as u32;
+            let name = self.texts.id(&thing.name) as u32;
             let [first, second] = turn::write(thing.turn);
             found.push((None, Channel::ThingTurn, [name, first, second]));
         }
@@ -91,23 +77,17 @@ impl<W: Write> Log<W> {
             let place = (*player, *channel, name);
             channel.is_event() || self.known.insert(place, *value) != Some(*value)
         });
-        if found.is_empty() {
-            return Ok(0);
-        }
         self.buffer.clear();
-        let slots = found.into_iter();
-        let slots =
-            slots.map(|(player, channel, value)| Change::new(player, channel, value).into());
-        self.buffer.push(capture.time(), capture.map(), slots);
-        // A single write keeps the changes whole when the program is stopped.
-        self.changes.write_all(self.buffer.as_bytes())?;
-        Ok(self.buffer.as_bytes().len())
-    }
-
-    /// Returns the texts that were written.
-    #[cfg(test)]
-    pub(super) fn texts(&self) -> &Names<W> {
-        &self.texts
+        if !found.is_empty() {
+            let slots = found.into_iter();
+            let slots =
+                slots.map(|(player, channel, value)| Change::new(player, channel, value).into());
+            self.buffer.push(capture.time(), capture.map(), slots);
+        }
+        Added {
+            captures: &self.buffer,
+            names: self.texts.all(),
+        }
     }
 }
 
@@ -121,20 +101,14 @@ mod tests {
     use crate::ids::Ids;
     use crate::players::tests::sample;
 
-    /// Writes changes from looks at players, and returns the slots of each look as other programs see them.
+    /// Finds changes from looks at players, and returns the slots of each look as other programs see them.
+    #[derive(Default)]
     struct Looks {
-        ids: Ids<std::io::Sink>,
-        log: Log<Vec<u8>>,
+        ids: Ids,
+        log: Log,
     }
 
     impl Looks {
-        fn new() -> Self {
-            Looks {
-                ids: Ids::default(),
-                log: Log::new(Vec::new(), Vec::new()),
-            }
-        }
-
         /// Looks at players with these names, whose pings are given, on a server with a name.
         fn add(&mut self, scene: &str, pings: &[(&str, u32)], server: &str) -> Vec<[i32; 5]> {
             let samples: Vec<_> = pings.iter().map(|(name, _)| sample(name, scene)).collect();
@@ -159,9 +133,11 @@ mod tests {
                 ..Facts::default()
             };
             let (capture, entries) = now.get(0);
-            let size = self.log.add(capture, entries, &facts, &[]).unwrap();
-            let bytes = std::mem::take(&mut self.log.changes);
-            assert_eq!(bytes.len(), size);
+            let bytes = self
+                .log
+                .add(capture, entries, &facts, &[])
+                .captures
+                .as_bytes();
             let numbers = bytes.as_chunks::<4>().0.iter().copied();
             let numbers: Vec<i32> = numbers.map(i32::from_le_bytes).collect();
             numbers.as_chunks().0.to_vec()
@@ -170,7 +146,7 @@ mod tests {
 
     #[test]
     fn only_what_is_new_gets_written() {
-        let mut looks = Looks::new();
+        let mut looks = Looks::default();
         let first = looks.add("pond", &[("me", 30), ("you", 40)], "frogs");
         assert_eq!(first[0], [-1, 7, 0, 3, 0]);
         assert_eq!(
@@ -184,12 +160,12 @@ mod tests {
         );
         let later = looks.add("pond", &[("me", 30), ("you", 41)], "toads");
         assert_eq!(later[1..], [[-2, 3, 1, 0, 0], [1, 1, 41, 0, 0]]);
-        assert_eq!(looks.log.texts.file(), b"frogs\ntoads\n");
+        assert_eq!(looks.log.texts.all(), ["frogs", "toads"]);
     }
 
     #[test]
     fn an_event_is_written_each_time() {
-        let mut log = Log::new(Vec::new(), Vec::new());
+        let mut log = Log::default();
         let mut now = Captures::default();
         let samples = [sample("me", "pond")];
         let mut ids = Ids::default();
@@ -206,13 +182,18 @@ mod tests {
             list: vec![note],
             ..Facts::default()
         };
-        let sizes = [(); 2].map(|()| log.add(capture, entries, &notes, &[]).unwrap());
+        let sizes = [(); 2].map(|()| {
+            log.add(capture, entries, &notes, &[])
+                .captures
+                .as_bytes()
+                .len()
+        });
         assert_eq!(sizes, [40; 2]);
     }
 
     #[test]
     fn each_name_of_a_motion_counts_on_its_own() {
-        let mut log = Log::new(Vec::new(), Vec::new());
+        let mut log = Log::default();
         let mut now = Captures::default();
         let mut ids = Ids::default();
         ids.capture(UnixTime::default(), &[sample("me", "pond")], &mut now)
@@ -228,7 +209,8 @@ mod tests {
                 motions: motions.into(),
                 ..Facts::default()
             };
-            log.add(capture, entries, &facts, &[]).unwrap() / size_of::<Change>()
+            let changes = log.add(capture, entries, &facts, &[]).captures;
+            changes.as_bytes().len() / size_of::<Change>()
         };
         // The capture itself takes a slot, too.
         assert_eq!(slots(0.0, 0.0), 3);
@@ -239,7 +221,7 @@ mod tests {
 
     #[test]
     fn everything_is_new_again_after_returning_and_on_another_map() {
-        let mut looks = Looks::new();
+        let mut looks = Looks::default();
         looks.add("pond", &[("me", 30), ("you", 40)], "frogs");
         assert_eq!(looks.add("pond", &[("me", 30)], "frogs").len(), 0);
         let returned = looks.add("pond", &[("me", 30), ("you", 40)], "frogs");

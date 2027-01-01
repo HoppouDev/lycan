@@ -1,8 +1,8 @@
 //! Shows the running game and recordings of it in 3D.
 //!
 //! People move, and voxels stand for the time that they spent somewhere.
-//! Started with the folder of a recording, it opens that one.
-//! Without it, it shows the running game, or else the newest recording in `positions`.
+//! Started with the file of a recording, it opens that one.
+//! Without it, it shows the running game, or else the newest recording.
 //! Started with `record`, it has no window and only records.
 
 #![forbid(unsafe_code)]
@@ -72,7 +72,7 @@ pub fn run() -> Result<(), Error> {
     if argument.as_deref() == Some(OsStr::new(background::RECORD)) {
         return Ok(recorder::record()?);
     }
-    let source = argument.map(|folder| Source::Folder(PathBuf::from(folder), MapChoice::Longest));
+    let source = argument.map(|path| Source::File(PathBuf::from(path), MapChoice::Longest));
     let stage = Stage::new(ViewerPlugin {
         source: source.or_else(first),
     });

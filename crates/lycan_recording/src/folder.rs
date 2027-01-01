@@ -4,32 +4,51 @@ use std::cmp::Reverse;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-
-use bytemuck::allocation::zeroed_vec;
-use bytemuck::cast_slice_mut;
+use std::time::Duration;
 
 use crate::error::Error;
-use crate::format::{CAPTURES, Capture, Entry, START};
+use crate::format::{ENDING, START};
 use crate::packet::{HEAD, Packet, TAIL, find_all};
 use crate::stored::check_start;
 use crate::time::UnixTime;
 
-/// Is more than any server has, so that this many slots always contain a capture.
-const MOST_PLAYERS: u64 = 1024;
-
-/// Returns the folders of all recordings in `root`, the newest first.
-pub fn all(root: &Path) -> Vec<PathBuf> {
-    let started = |path: &Path| path.file_name()?.to_str()?.parse::<u64>().ok();
-    let entries = fs::read_dir(root).into_iter().flatten().flatten();
-    let mut folders: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
-    folders.retain(|path| started(path).is_some());
-    folders.sort_by_key(|path| Reverse(started(path)));
-    folders
+/// Returns the folder with all recordings, which may not be there yet.
+///
+/// # Errors
+///
+/// Fails when nobody knows where programs of the user keep their data.
+pub fn root() -> io::Result<PathBuf> {
+    let data = dirs::data_dir().ok_or_else(|| io::Error::other("there is no home folder"))?;
+    Ok(data.join("lycan").join("recordings"))
 }
 
-/// Returns the folder with all recordings, unless nobody knows where programs keep their data.
-pub fn root() -> Option<PathBuf> {
-    Some(dirs::data_dir()?.join("lycan").join("recordings"))
+/// Returns the path of a recording that starts at a time.
+///
+/// # Errors
+///
+/// Fails when nobody knows where programs of the user keep their data.
+pub fn path(started: UnixTime) -> io::Result<PathBuf> {
+    let name = started.since_epoch().as_secs().to_string();
+    Ok(root()?.join(name).with_extension(ENDING))
+}
+
+/// Returns when the recording in a file was started, or nothing for other files.
+pub fn started(path: &Path) -> Option<UnixTime> {
+    let seconds = path.file_stem()?.to_str()?.parse().ok()?;
+    (path.extension()? == ENDING).then(|| Duration::from_secs(seconds).into())
+}
+
+/// Returns the files of all recordings, the newest first.
+pub fn all() -> Vec<PathBuf> {
+    root().map(|root| all_in(&root)).unwrap_or_default()
+}
+
+fn all_in(root: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(root).into_iter().flatten().flatten();
+    let mut paths: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    paths.retain(|path| started(path).is_some());
+    paths.sort_by_key(|path| Reverse(started(path)));
+    paths
 }
 
 /// Tells about a recording without its captures.
@@ -94,33 +113,13 @@ fn part(file: &mut File, at: u64, count: usize, size: u64) -> io::Result<Vec<u8>
     Ok(bytes)
 }
 
-/// Returns when the first and the last capture of the recording in `folder` were taken.
-///
-/// # Errors
-///
-/// Fails when the file can't be read, or has no capture at its start.
-pub fn times(folder: &Path) -> Result<[UnixTime; 2], Error> {
-    let mut file = File::open(folder.join(CAPTURES))?;
-    let size = size_of::<Entry>() as u64;
-    let count = file.metadata()?.len() / size;
-    let time = |slot: &Entry| Capture::starting(slot).map(Capture::time);
-    let mut slots: Vec<Entry> = zeroed_vec(count.min(MOST_PLAYERS) as usize);
-    file.read_exact(cast_slice_mut(&mut slots))?;
-    let first = slots.first().and_then(time);
-    file.seek(SeekFrom::Start((count - slots.len() as u64) * size))?;
-    file.read_exact(cast_slice_mut(&mut slots))?;
-    let last = slots.iter().rev().find_map(time);
-    let times = first.zip(last).map(|(first, last)| [first, last]);
-    times.ok_or(Error::Empty)
-}
-
-/// Returns whether a recorder still writes to the recording in `folder`, which locks its captures.
+/// Returns whether a recorder still writes to a recording, which it locks.
 ///
 /// # Errors
 ///
 /// Fails when the file can't be read or locked.
-pub fn is_running(folder: &Path) -> io::Result<bool> {
-    match File::open(folder.join(CAPTURES))?.try_lock_shared() {
+pub fn is_running(path: &Path) -> io::Result<bool> {
+    match File::open(path)?.try_lock_shared() {
         Ok(()) => Ok(false),
         Err(TryLockError::WouldBlock) => Ok(true),
         Err(TryLockError::Error(e)) => Err(e),
@@ -132,14 +131,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_newest_folder_comes_first_and_others_are_no_recordings() {
-        let root = std::env::temp_dir().join(format!("lycan-folders-{}", std::process::id()));
-        for name in ["9", "10", "notes", "8"] {
-            fs::create_dir_all(root.join(name)).unwrap();
+    fn the_newest_file_comes_first_and_others_are_no_recordings() {
+        let root = std::env::temp_dir().join(format!("lycan-files-{}", std::process::id()));
+        fs::create_dir_all(root.join("7")).unwrap();
+        for name in ["9.lycan", "10.lycan", "notes.lycan", "11.part", "8.lycan"] {
+            fs::write(root.join(name), "").unwrap();
         }
-        let found = all(&root);
+        let found = all_in(&root);
         fs::remove_dir_all(&root).unwrap();
-        assert_eq!(found, ["10", "9", "8"].map(|name| root.join(name)));
-        assert_eq!(all(&root), Vec::<PathBuf>::new());
+        let names = ["10.lycan", "9.lycan", "8.lycan"];
+        assert_eq!(found, names.map(|name| root.join(name)));
+        assert_eq!(all_in(&root), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_recording_runs_while_it_is_locked() {
+        let path = std::env::temp_dir().join(format!("lycan-running-{}", std::process::id()));
+        let recorder = File::create(&path).unwrap();
+        recorder.lock().unwrap();
+        assert!(is_running(&path).unwrap());
+        drop(recorder);
+        assert!(!is_running(&path).unwrap());
+        fs::remove_file(&path).unwrap();
     }
 }

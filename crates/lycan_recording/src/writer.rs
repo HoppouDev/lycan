@@ -41,7 +41,7 @@ impl Cut for Cursor<Vec<u8>> {
 pub struct Added<'a> {
     /// Are the new captures, which are mostly one or none.
     pub captures: &'a Captures,
-    /// Are all names until now, of which the recording takes the new ones.
+    /// Are all names until now without any line breaks, of which the recording takes the new ones.
     pub names: &'a [String],
 }
 
@@ -134,8 +134,9 @@ impl<F: Cut> Writer<F> {
         self.size
     }
 
-    #[cfg(test)]
-    pub(crate) fn file(&self) -> &F {
+    /// Returns the file, as it would be if the recorder was stopped now.
+    #[cfg(any(test, feature = "samples"))]
+    pub fn file(&self) -> &F {
         &self.file
     }
 

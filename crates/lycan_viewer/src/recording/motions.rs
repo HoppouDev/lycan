@@ -237,10 +237,9 @@ impl Motions {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::f32::consts::FRAC_PI_2;
-    use std::fs;
 
     use lycan_recording::change::{Change, Channel};
-    use lycan_recording::format::{CHANGES, Entry, TEXTS};
+    use lycan_recording::format::Entry;
     use lycan_recording::samples::recording;
     use lycan_recording::{Captures, MapId, turn};
 
@@ -374,15 +373,10 @@ pub(crate) mod tests {
 
     #[test]
     fn motions_are_read_from_a_recording() {
-        let folder = std::env::temp_dir().join(format!("lycan-motions-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let mut texts = String::new();
-        let mut lines = 0;
+        let mut texts = Vec::new();
         let mut line = |text: &str| {
-            texts.push_str(text);
-            texts.push('\n');
-            lines += 1;
-            Ok::<_, std::convert::Infallible>(lines - 1)
+            texts.push(text.to_owned());
+            texts.len() as u32 - 1
         };
         let clap = signal("action", Some("CLAP"), 20);
         let mut slots = Vec::new();
@@ -393,28 +387,25 @@ pub(crate) mod tests {
             (None, value("steer", 0.5).of_thing(duck)),
             (None, value("steer", 0.25).of_thing("duck 1")),
         ] {
-            let Ok((channel, numbers)) = motion.write(&mut line);
+            let (channel, numbers) = motion.write(&mut line);
             let player = player.map(PlayerId::from);
             slots.push(Entry::from(Change::new(player, channel, numbers)));
         }
         let lying = Quat::from_rotation_x(1.0);
-        let Ok(name) = line(duck);
+        let name = line(duck);
         let [first, second] = turn::write(lying);
         let turned = Change::new(None, Channel::ThingTurn, [name, first, second]);
         slots.push(turned.into());
         let mut written = Captures::default();
         written.push(time(1000), MapId::default(), slots);
-        fs::write(folder.join(CHANGES), written.as_bytes()).unwrap();
-        fs::write(folder.join(TEXTS), texts).unwrap();
         let place = Entry::new(0.into(), Vec3::X, 90.0);
         let old = Entry::new(1.into(), Vec3::X, 90.0);
         let mut places = Captures::default();
         places.push(time(1000), MapId::default(), [place, old]);
         let names = vec![duck.to_owned(), "duck 1".to_owned()];
         let things = Recording::new(places, names, Vec::new());
-        let changes = Changes::open(&folder).unwrap();
+        let changes = Changes::new(written, texts);
         let motions = Motions::read(&changes, &things, MapId::default());
-        fs::remove_dir_all(&folder).unwrap();
 
         let all = |who| motions.between(who, time(0), time(9000));
         assert_eq!(all(YOU.into()), [(time(1000), value("wet", 1.0))]);

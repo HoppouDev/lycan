@@ -24,8 +24,8 @@ impl Desk {
         recorder.stop();
         match recorder.state() {
             State::Saved(progress) => {
-                let folder = progress.folder.display();
-                self.say(Status::Done(format!("Saved the recording to {folder}")));
+                let path = progress.path.display();
+                self.say(Status::Done(format!("Saved the recording to {path}")));
             }
             State::Failed { reason, .. } => {
                 self.say(Status::Problem(format!(

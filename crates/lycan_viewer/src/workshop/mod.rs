@@ -40,8 +40,8 @@ pub(crate) struct Order {
 /// Is where a recording comes from.
 #[derive(Clone, Debug)]
 pub(crate) enum Source {
-    /// Is the folder of a recording and one of its maps.
-    Folder(PathBuf, MapChoice),
+    /// Is the file of a recording and one of its maps.
+    File(PathBuf, MapChoice),
     /// Is the running game.
     Live,
     /// Is a recording in memory, and one of its maps.
@@ -177,8 +177,8 @@ impl Workshop {
 fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 'static) {
     let opened = match source {
         Source::Live => return follow::follow(tell),
-        Source::Folder(folder, map) => Opened::open(folder, map),
-        Source::Map(folder, recording, map) => Opened::new(folder, recording, map),
+        Source::File(path, map) => Opened::open(path, map),
+        Source::Map(path, recording, map) => Opened::new(path, recording, map),
     };
     // Nobody has to listen, because this is all.
     let _ = tell(match opened {

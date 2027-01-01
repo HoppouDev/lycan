@@ -141,7 +141,7 @@ impl Control {
             return;
         }
         if let State::Running(last) = &self.state {
-            // The folder is known by now, so this works without the process.
+            // The file is known by now, so this works without the process.
             self.state = State::Saved(recorder.progress().unwrap_or_else(|| last.clone()));
         } else {
             self.state = State::Off;

@@ -1,18 +1,13 @@
 //! Puts captures together, and finds them again.
 
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
-
-use bytemuck::allocation::zeroed_vec;
-use bytemuck::{cast, cast_ref, cast_slice, cast_slice_mut};
+use bytemuck::{cast, cast_ref, cast_slice};
 
 use crate::error::Error;
 use crate::format::{Capture, Entry};
 use crate::id::MapId;
 use crate::time::UnixTime;
 
-/// Has whole captures in the order of time, in the way that a file has them.
+/// Has whole captures in the order of time, as slots of the same size.
 #[derive(Clone, Debug, Default)]
 pub struct Captures {
     /// Has captures and entries one after the other, because both have the same size.
@@ -22,20 +17,7 @@ pub struct Captures {
 }
 
 impl Captures {
-    /// Loads the captures of a file, without half a one at the end.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the file can't be read, or when a capture does not start where the one before it ends.
-    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
-        let mut file = File::open(path)?;
-        let count = file.metadata()?.len() as usize / size_of::<Entry>();
-        let mut slots: Vec<Entry> = zeroed_vec(count);
-        file.read_exact(cast_slice_mut(&mut slots))?;
-        Captures::read(slots)
-    }
-
-    /// Finds the captures in the slots of a file, without half a one at the end.
+    /// Finds the captures in some slots, without half a one at the end.
     ///
     /// # Errors
     ///
@@ -134,7 +116,7 @@ impl Captures {
         self.starts.partition_point(is_before).saturating_sub(1)
     }
 
-    /// Returns the bytes that a file has for these captures.
+    /// Returns the bytes of all slots.
     pub fn as_bytes(&self) -> &[u8] {
         cast_slice(&self.slots)
     }

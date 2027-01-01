@@ -1,17 +1,16 @@
-//! Writes where players and things are into the files of a recording.
-//!
-//! [`lycan_recording::format`] describes them.
+//! Writes where players and things are into a recording.
 
 use std::collections::HashMap;
-use std::io::{self, Write};
+use std::io;
 
 use glam::{EulerRot, Quat, Vec3};
-use lycan_recording::format::{CAPTURES, CHANGES, Entry, MAPS, NAMES, TEXTS, THING_NAMES, THINGS};
-use lycan_recording::{Captures, PlayerId, UnixTime};
+use lycan_recording::format::Entry;
+use lycan_recording::{Added, Captures, Cut, Look, PlayerId, UnixTime, Writer};
 
+use super::Error;
 use super::log::Log;
 use crate::facts::{Facts, Thing};
-use crate::ids::{self, Ids, Names};
+use crate::ids::{Ids, Names};
 use crate::players::Sample;
 
 /// Is how far in inches something has to move until it is written again.
@@ -23,40 +22,34 @@ const PAUSE: u32 = 5;
 
 /// Writes captures, the names that their ids stand for, what else changed, and where things are.
 #[derive(Debug)]
-pub(crate) struct Tape<W> {
+pub(crate) struct Tape<F> {
     started: UnixTime,
-    captures: W,
-    ids: Ids<W>,
-    log: Log<W>,
-    things: W,
-    thing_names: Names<W>,
+    file: Writer<F>,
+    ids: Ids,
+    log: Log,
+    thing_names: Names,
     /// Has where things were and how they were turned when they were written last.
     last: HashMap<String, (Vec3, Quat)>,
     /// Counts the captures since then.
     pause: u32,
-    /// Keeps its memory from one capture to the next.
-    buffer: Captures,
-    /// Counts the bytes of all files but those with names and texts.
-    size: u64,
+    /// Keeps its memory from one capture to the next, like the other one.
+    places: Captures,
+    things: Captures,
 }
 
-impl<W: Write> Tape<W> {
-    /// Starts a recording, for which `create` creates the file with each name.
-    pub(crate) fn new(
-        started: UnixTime,
-        create: impl Fn(&str) -> io::Result<W>,
-    ) -> io::Result<Self> {
+impl<F: Cut> Tape<F> {
+    /// Starts a recording in an empty file.
+    pub(crate) fn new(started: UnixTime, file: F) -> io::Result<Self> {
         Ok(Tape {
             started,
-            captures: create(CAPTURES)?,
-            ids: Ids::new(create(NAMES)?, create(MAPS)?),
-            log: Log::new(create(CHANGES)?, create(TEXTS)?),
-            things: create(THINGS)?,
-            thing_names: Names::new(create(THING_NAMES)?),
+            file: Writer::new(file)?,
+            ids: Ids::default(),
+            log: Log::default(),
+            thing_names: Names::default(),
             last: HashMap::new(),
             pause: 0,
-            buffer: Captures::default(),
-            size: 0,
+            places: Captures::default(),
+            things: Captures::default(),
         })
     }
 
@@ -66,7 +59,7 @@ impl<W: Write> Tape<W> {
         time: UnixTime,
         samples: &[Sample],
         facts: &Facts,
-    ) -> Result<(), ids::Error> {
+    ) -> Result<(), Error> {
         if samples.is_empty() {
             return Ok(());
         }
@@ -75,28 +68,34 @@ impl<W: Write> Tape<W> {
         } else {
             &[]
         };
-        self.buffer.clear();
-        self.ids.capture(time, samples, &mut self.buffer)?;
-        // A single write keeps the capture whole when the program is stopped.
-        self.captures.write_all(self.buffer.as_bytes())?;
-        let (capture, entries) = self.buffer.get(0);
-        let changes = self.log.add(capture, entries, facts, found)?;
-        self.size += (self.buffer.as_bytes().len() + changes) as u64;
+        self.places.clear();
+        self.ids.capture(time, samples, &mut self.places)?;
+        let (capture, entries) = self.places.get(0);
+        let changes = self.log.add(capture, entries, facts, found);
 
         let mut things = Vec::new();
         for thing in found {
             // A recording can go on without the things that no id is left for.
-            if let Some(id) = PlayerId::new(self.thing_names.id(&thing.name)?) {
+            if let Some(id) = PlayerId::new(self.thing_names.id(&thing.name)) {
                 things.push(Entry::new(id, thing.position, yaw(thing.turn)));
             }
         }
+        self.things.clear();
         if !things.is_empty() {
-            let map = capture.map();
-            self.buffer.clear();
-            self.buffer.push(time, map, things);
-            self.things.write_all(self.buffer.as_bytes())?;
-            self.size += self.buffer.as_bytes().len() as u64;
+            self.things.push(time, capture.map(), things);
         }
+        self.file.add(Look {
+            maps: self.ids.maps(),
+            places: Added {
+                captures: &self.places,
+                names: self.ids.names(),
+            },
+            changes,
+            things: Added {
+                captures: &self.things,
+                names: self.thing_names.all(),
+            },
+        })?;
         Ok(())
     }
 
@@ -130,7 +129,7 @@ impl<W: Write> Tape<W> {
             seconds / 60 % 60,
             seconds % 60,
             self.ids.names().len(),
-            self.size as f64 / 1e6,
+            self.file.size() as f64 / 1e6,
         )
     }
 }
@@ -143,57 +142,57 @@ fn yaw(turn: Quat) -> f32 {
 #[cfg(test)]
 mod tests {
     use std::f32::consts::FRAC_PI_2;
+    use std::io::Cursor;
     use std::time::Duration;
 
     use lycan_recording::motion::{Motion, Setting};
+    use lycan_recording::{Recording, Stored, place};
 
     use super::*;
     use crate::facts::Thing;
     use crate::players::tests::sample;
 
-    /// Is the size of a slot that programs which read recordings rely on.
-    const SLOT: usize = 20;
-
-    fn tape() -> Tape<Vec<u8>> {
-        Tape::new(UnixTime::default(), |_| Ok(Vec::new())).unwrap()
+    fn tape() -> Tape<Cursor<Vec<u8>>> {
+        Tape::new(UnixTime::default(), Cursor::default()).unwrap()
     }
 
-    /// Returns the number at a place in a slot, as another program would read it.
-    fn int(bytes: &[u8], slot: usize, at: usize) -> i32 {
-        let at = slot * SLOT + at;
-        i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+    /// Opens what was written so far, as if the recorder was stopped now.
+    fn open(tape: &Tape<Cursor<Vec<u8>>>) -> Stored {
+        Stored::new(tape.file.file().get_ref().clone()).unwrap()
     }
 
-    #[test]
-    fn a_capture_has_the_documented_bytes() {
-        let mut tape = tape();
-        let time = UnixTime::from_millis(1_798_227_518_123);
-        let samples = [sample("me", "pond"), sample("you", "pond")];
-        tape.add(time, &samples, &Facts::default()).unwrap();
-
-        let bytes = tape.captures.as_slice();
-        assert_eq!(bytes.len(), 3 * SLOT);
-        assert_eq!(int(bytes, 0, 0), -1);
-        let unix_ms = u64::from_le_bytes(bytes[4..12].try_into().unwrap());
-        assert_eq!(unix_ms, 1_798_227_518_123);
-        assert_eq!((int(bytes, 0, 12), int(bytes, 0, 16)), (2, 0));
-
-        assert_eq!((int(bytes, 1, 0), int(bytes, 2, 0)), (0, 1));
-        let floats = [4, 8, 12, 16].map(|at| f32::from_bits(int(bytes, 2, at) as u32));
-        assert_eq!(floats, [1.0, 2.0, 3.0, -90.0]);
+    /// Returns the map, the ids and the places of each capture.
+    fn captures(recording: &Recording) -> Vec<(usize, Vec<usize>, Vec<Vec3>)> {
+        let all = (0..recording.len()).map(|index| recording.capture(index));
+        let ids = |entries: &[Entry]| entries.iter().filter_map(Entry::player).collect::<Vec<_>>();
+        all.map(|(capture, entries)| {
+            let ids = ids(entries).into_iter().map(PlayerId::index).collect();
+            let places = entries.iter().map(Entry::place).collect();
+            (capture.map().index(), ids, places)
+        })
+        .collect()
     }
 
     #[test]
-    fn captures_follow_each_other_without_a_gap() {
+    fn a_recorder_can_be_stopped_after_each_capture() {
         let mut tape = tape();
-        for names in [&["me", "you"][..], &[], &["me"], &["me", "new", "you"]] {
+        let looks = [&["me", "you"][..], &[], &["me"], &["me", "new", "you"]];
+        let ids = [vec![0, 1], vec![0], vec![0, 2, 1]];
+        for (names, count) in looks.iter().zip([1, 1, 2, 3]) {
             let samples: Vec<Sample> = names.iter().map(|name| sample(name, "pond")).collect();
-            tape.add(UnixTime::default(), &samples, &Facts::default())
+            tape.add(UnixTime::from_millis(7), &samples, &Facts::default())
                 .unwrap();
+            let recording = open(&tape).recording().unwrap();
+            let found = captures(&recording).into_iter().map(|(_, ids, _)| ids);
+            assert_eq!(found.collect::<Vec<_>>(), ids[..count]);
         }
-        let slots = 0..tape.captures.len() / SLOT;
-        let ids: Vec<i32> = slots.map(|slot| int(&tape.captures, slot, 0)).collect();
-        assert_eq!(ids, [-1, 0, 1, -1, 0, -1, 0, 2, 1]);
+        let recording = open(&tape).recording().unwrap();
+        assert_eq!(recording.names(), ["me", "you", "new"]);
+        assert_eq!(recording.maps(), ["pond"]);
+        let (capture, entries) = recording.capture(0);
+        assert_eq!(capture.time(), UnixTime::from_millis(7));
+        assert_eq!(entries[1].place(), place(Vec3::new(1.0, 2.0, 3.0)));
+        assert_eq!(entries[1].yaw(), -90.0);
     }
 
     #[test]
@@ -220,23 +219,21 @@ mod tests {
             tape.add(UnixTime::from_millis(7), &samples, &facts)
                 .unwrap();
         }
-        let bytes = tape.things.as_slice();
-        assert_eq!(bytes.len(), 5 * SLOT);
-        let ids = [0, 1, 2, 3, 4].map(|slot| int(bytes, slot, 0));
-        assert_eq!(ids, [-1, 0, 1, -1, 1]);
-        let numbers = [4, 12, 16].map(|at| int(bytes, 3, at));
-        assert_eq!(numbers, [7, 1, 0]);
-        let floats = [4, 8, 12, 16].map(|at| f32::from_bits(int(bytes, 4, at) as u32));
-        assert_eq!(floats, [5.0, 2.0, 3.0, 90.0]);
-        let names = tape.thing_names.file();
-        assert_eq!(names, b"shell_1 8c9b7e41\nduck 3f2a91c0\n");
+        let things = open(&tape).things().unwrap();
+        assert_eq!(things.names(), [shell, duck]);
+        let at = |x| place(Vec3::new(x, 2.0, 3.0));
+        let found = captures(&things);
+        assert_eq!(found[0], (0, vec![0, 1], vec![at(1.0), at(4.0)]));
+        assert_eq!(found[1], (0, vec![1], vec![at(5.0)]));
+        assert_eq!(found.len(), 2);
+        assert_eq!(things.capture(1).1[0].yaw(), 90.0);
     }
 
     #[test]
     fn things_are_written_when_they_move() {
         let mut tape = tape();
         let mut captures = |x: f32, angle: f32, count: u32| {
-            let before = tape.things.len();
+            let before = open(&tape).things().unwrap().len();
             for _ in 0..count {
                 let steer = Motion::Value {
                     name: "steer".into(),
@@ -256,7 +253,7 @@ mod tests {
                 let samples = [sample("me", "pond")];
                 tape.add(UnixTime::default(), &samples, &facts).unwrap();
             }
-            (tape.things.len() - before) / (2 * SLOT)
+            open(&tape).things().unwrap().len() - before
         };
         assert_eq!(captures(1.0, 0.0, 1), 1);
         assert_eq!(captures(1.0, 0.0, 4), 0);
@@ -264,8 +261,8 @@ mod tests {
         assert_eq!(captures(1.4, 0.4, 1), 0);
         assert_eq!(captures(2.0, 0.4, 1), 1);
         assert_eq!(captures(2.0, 1.0, 1), 1);
-        let texts = tape.log.texts().file();
-        assert_eq!(texts, b"duck 3f2a91c0/steer\nduck 3f2a91c0\n");
+        let changes = open(&tape).changes().unwrap();
+        assert_eq!(changes.texts(), ["duck 3f2a91c0/steer", "duck 3f2a91c0"]);
     }
 
     #[test]

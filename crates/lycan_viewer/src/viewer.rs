@@ -1,13 +1,10 @@
 //! Shows a recording in 3D, and changes with the settings and the moment.
 
-use std::path::Path;
-
 use bevy::camera_controller::pan_orbit_camera::controller::MinimalPanOrbitCameraPlugin;
 use bevy::camera_controller::pan_orbit_camera::prelude::PanOrbitCamera;
 use bevy::prelude::*;
 use lycan::session::Session;
 use lycan_recording::folder;
-use lycan_recording::format::RECORDINGS;
 use lycan_render::{MapSystems, RenderPlugin};
 
 use crate::camera::{self, Click, Drive, Flight, Middle, Motion, Move, Pilot, Room, Stir, Touch};
@@ -47,9 +44,8 @@ pub(crate) fn first() -> Option<Source> {
     if Session::find().is_ok() {
         return Some(Source::Live);
     }
-    let folders = folder::all(Path::new(RECORDINGS));
-    let newest = folders.into_iter().next()?;
-    Some(Source::Folder(newest, MapChoice::Longest))
+    let newest = folder::all().into_iter().next()?;
+    Some(Source::File(newest, MapChoice::Longest))
 }
 
 /// Adds everything that systems share.

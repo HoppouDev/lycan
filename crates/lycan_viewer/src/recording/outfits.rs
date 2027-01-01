@@ -53,19 +53,15 @@ impl Outfits {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use lycan_recording::change::Change;
-    use lycan_recording::format::{CHANGES, Entry, TEXTS};
+    use lycan_recording::format::Entry;
     use lycan_recording::{Captures, MapId};
 
     use super::*;
 
     #[test]
     fn people_wear_what_they_last_changed_to() {
-        let folder = std::env::temp_dir().join(format!("lycan-outfits-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let unknown = Outfits::read(&Changes::open(&folder).unwrap());
+        let unknown = Outfits::read(&Changes::default());
 
         let change = |channel, line| Change::new(Some(1.into()), channel, [line, 0, 0]);
         let ping = change(Channel::Ping, 2);
@@ -78,10 +74,8 @@ mod tests {
             let slots = changes.iter().map(|change| Entry::from(*change));
             written.push(UnixTime::from_millis(time), MapId::default(), slots);
         }
-        fs::write(folder.join(CHANGES), written.as_bytes()).unwrap();
-        fs::write(folder.join(TEXTS), "top=sleeve\npond\ntop=dress\n").unwrap();
-        let outfits = Outfits::read(&Changes::open(&folder).unwrap());
-        fs::remove_dir_all(&folder).unwrap();
+        let texts = ["top=sleeve", "pond", "top=dress"].map(str::to_owned);
+        let outfits = Outfits::read(&Changes::new(written, texts.into()));
 
         for (time, outfit) in [
             (0, "top=sleeve"),

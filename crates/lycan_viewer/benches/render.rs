@@ -1,7 +1,7 @@
 //! Measures how long the graphics card takes for voxels and for weather.
 //!
 //! `cargo bench -p lycan_viewer --bench render` runs it.
-//! `RECORDING` can name the folder of a recording, which is only read. Without it, people walk
+//! `RECORDING` can name the file of a recording, which is only read. Without it, people walk
 //! around on a map that is made up, which has no weather. `WGPU_ADAPTER_NAME` picks the graphics
 //! card.
 //!
@@ -18,7 +18,7 @@ use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion, SamplingMode, criterion_group, criterion_main};
 use glam::vec3;
 use lycan_recording::format::Entry;
-use lycan_recording::{Captures, MapId, Recording, UnixTime};
+use lycan_recording::{Captures, MapId, Recording, Stored, UnixTime};
 use lycan_viewer::scene::{Look, Place, Scene, WeatherChoice};
 
 /// Is how many people walk around.
@@ -97,8 +97,9 @@ fn begin<'a>(criterion: &'a mut Criterion, name: &str) -> BenchmarkGroup<'a, Wal
 
 fn render(criterion: &mut Criterion) {
     let recording = match env::var_os("RECORDING") {
-        Some(folder) => Recording::open(Path::new(&folder))
-            .expect("RECORDING should be the folder of a recording"),
+        Some(path) => Stored::open(Path::new(&path))
+            .and_then(|stored| stored.recording())
+            .expect("RECORDING should be the file of a recording"),
         None => made_up(),
     };
     let mut scene = Scene::new(recording);

@@ -186,6 +186,6 @@ This measures how long the graphics card takes for a frame, so run it before and
 cargo bench -p lycan_viewer --bench render
 ```
 
-`RECORDING` can name the folder of a real recording, and `WGPU_ADAPTER_NAME` the graphics card.
+`RECORDING` can name the file of a real recording, and `WGPU_ADAPTER_NAME` the graphics card.
 Below each case are the average times for the processor and for each pass.
 Both have to stay below 5.5 ms for a screen that shows 180 frames in a second.

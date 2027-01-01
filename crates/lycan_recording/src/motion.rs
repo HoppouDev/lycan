@@ -157,21 +157,14 @@ impl Motion {
     }
 
     /// Returns its channel and the numbers that this has there, where `line` returns the line of a text.
-    ///
-    /// # Errors
-    ///
-    /// Fails when `line` does.
-    pub fn write<E>(
-        &self,
-        mut line: impl FnMut(&str) -> Result<u32, E>,
-    ) -> Result<(Channel, [u32; 3]), E> {
-        Ok(match self {
+    pub fn write(&self, mut line: impl FnMut(&str) -> u32) -> (Channel, [u32; 3]) {
+        match self {
             Motion::Value { name, value } => {
-                let name = line(name)?;
+                let name = line(name);
                 let [kind, number] = match value {
                     // Adding 0 turns -0 into the same bits.
                     Setting::Number(number) => [0, (number + 0.0).to_bits()],
-                    Setting::Text(text) => [1, line(text)?],
+                    Setting::Text(text) => [1, line(text)],
                     Setting::Way { pitch, yaw } => {
                         let [pitch, yaw] = [pitch, yaw].map(|angle| u32::from(*angle as u16));
                         [2, pitch | yaw << 16]
@@ -180,8 +173,8 @@ impl Motion {
                 (Channel::Motion, [name, kind, number])
             }
             Motion::Signal { name, value, ago } => {
-                let name = line(name)?;
-                let value = line(value.as_deref().unwrap_or_default())?;
+                let name = line(name);
+                let value = line(value.as_deref().unwrap_or_default());
                 (Channel::Signal, [ago.as_millis() as u32, name, value])
             }
             Motion::Tilt { pitch, roll } => {
@@ -190,20 +183,19 @@ impl Motion {
             }
             Motion::Limb { bone, turn } => {
                 let [first, second] = turn::write(*turn);
-                (Channel::LimbTurn, [line(bone)?, first, second])
+                (Channel::LimbTurn, [line(bone), first, second])
             }
             Motion::Hips(place) => {
                 // Adding 0 turns -0 into the same bits.
                 let place = (*place + Vec3::ZERO).to_array();
                 (Channel::HipPlace, place.map(f32::to_bits))
             }
-        })
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::convert::Infallible;
 
     use super::*;
 
@@ -261,9 +253,9 @@ mod tests {
             let mut texts: Vec<Arc<str>> = Vec::new();
             let line = |text: &str| {
                 texts.push(text.into());
-                Ok::<_, Infallible>(texts.len() as u32 - 1)
+                texts.len() as u32 - 1
             };
-            let Ok((channel, numbers)) = motion.write(line);
+            let (channel, numbers) = motion.write(line);
             let change = Change::new(None, channel, numbers);
             assert_eq!(Motion::read(&change, &texts), Some(motion));
             // Half a recording can miss the last text.

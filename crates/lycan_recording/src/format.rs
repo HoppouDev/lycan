@@ -38,27 +38,12 @@
 //! Those of places start again for each id, and have their sign in the lowest bit.
 //! All first bytes of a list come first, then all second ones, and so on.
 //!
-//! Older recordings are a folder in `positions`, named after the unix time at which it started.
-//! Its files only ever grow, so one that was cut off is still good up to its last capture:
-//!
-//! - `recording.bin` has the captures, each with every player at one moment.
-//! - `players.txt` has a player's name on each line, and the line's number from 0 is their id.
-//! - `maps.txt` has the names of maps in the same way.
-//! - `changes.bin` has what else changed or happened, which older recordings lack.
-//! - `texts.txt` has the texts that changes refer to, in the way of `players.txt`.
-//! - `things.bin` has where animals, shells, swings and parts of fireworks are, which older recordings lack too.
-//! - `things.txt` has the names of these things, such as `duck 3f2a91c0`, in the way of `players.txt`.
-//!
-//! `recording.bin` is a list of slots of 20 bytes, with every number in little-endian order.
-//! A capture is a [`Capture`] and then an [`Entry`] for each player.
 //! While nobody is in a game there are no captures, which leaves a gap in the times.
+//! Changes have the time and the map of a capture, and none where nothing changed.
 //!
-//! `changes.bin` has the same slots, with a [`Change`](crate::change::Change) in place of each entry.
-//! Its captures have the time and map of one in `recording.bin`, and are missing where nothing changed.
-//!
-//! `things.bin` is like `recording.bin`, with things in place of players.
-//! It has all things at every capture at which one of them moved or turned, and at no less than every fifth.
-//! It has none of the captures without a thing, and older recordings only have every fifth.
+//! Things are animals, shells, swings and parts of fireworks, with names such as `duck 3f2a91c0`.
+//! All of them are there at every capture at which one moved or turned, and at no less than every fifth.
+//! Captures without a thing are left out.
 
 use bytemuck::{Pod, Zeroable, cast_ref};
 use glam::Vec3;
@@ -69,23 +54,8 @@ use crate::time::UnixTime;
 
 /// Starts each recording, with the version of the format in the last two bytes.
 pub(crate) const START: [u8; 8] = *b"lycan\0\x02\0";
-/// Is the folder with all recordings.
-pub const RECORDINGS: &str = "positions";
-/// Is the file with the captures.
-pub const CAPTURES: &str = "recording.bin";
-/// Is the file with the names of maps.
-pub const MAPS: &str = "maps.txt";
-/// Is the file with the names of players.
-pub const NAMES: &str = "players.txt";
-/// Is the file with what else changed.
-pub const CHANGES: &str = "changes.bin";
-/// Is the file with the texts that changes refer to.
-pub const TEXTS: &str = "texts.txt";
-/// Is the file with where animals, shells, swings and parts of fireworks are.
-pub const THINGS: &str = "things.bin";
-/// Is the file with the names of all these things.
-pub const THING_NAMES: &str = "things.txt";
-
+/// Is the ending of the file of a recording.
+pub(crate) const ENDING: &str = "lycan";
 /// Tells a [`Capture`] from an [`Entry`], which starts with an id that is never negative.
 const MARKER: i32 = -1;
 
@@ -101,7 +71,7 @@ pub struct Capture {
     unix_ms: u64,
     /// Counts the entries that follow.
     players: u32,
-    /// Is the map's line in `maps.txt`.
+    /// Is the map's number among the maps.
     map: u32,
 }
 
@@ -145,7 +115,7 @@ impl Capture {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Entry {
-    /// Is the player's line in `players.txt`, which is 0 for the player at this computer.
+    /// Is the player's number among the names, which is 0 for the player at this computer.
     player: i32,
     /// Is at the player's feet in game units, which are inches.
     x: f32,

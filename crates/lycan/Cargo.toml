@@ -13,6 +13,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 lycan_map.workspace = true
+lycan_recording = { workspace = true, features = ["samples"] }
 
 [lints]
 workspace = true

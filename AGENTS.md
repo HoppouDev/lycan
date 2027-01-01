@@ -27,9 +27,11 @@ No crate may depend on `lycan_viewer`.
 These folders are no source code of this project:
 
 - `decompiled` has the code of the game, to look up its classes.
-- `positions` has the recordings of the user, and `pictures` the pictures they saved.
+- `pictures` has the pictures that the user saved.
 - `sbox` has the game itself.
 - `vendor` has the crates of others with our changes, which the `CHANGES.md` of each one lists.
+
+The recordings of the user are in `lycan/recordings` of their data folder, which is `~/.local/share` or `XDG_DATA_HOME`.
 
 ## Commands
 
@@ -37,7 +39,7 @@ These folders are no source code of this project:
 | --- | --- |
 | `cargo build --release` | Builds the program and the hooks, which `cargo run` alone leaves out, so run it before the others |
 | `cargo run --release` | Shows the running game, or else the newest recording |
-| `cargo run --release -- positions/<time>` | Opens a recording |
+| `cargo run --release -- <time>.lycan` | Opens a recording, for which it needs the path of the file |
 | `cargo run --profile dist` | Is the same as the first with 6 % less work for the processor, but takes 5 minutes to build after each change, and needs `cargo build --profile dist` for the hooks |
 | `cargo run --release -- record` | Records without a window until it is stopped |
 | `cargo install --locked --git https://github.com/HoppouDev/clrhook.git clrhook_cli` | Installs the command that loads the hooks, without which lycan only reads the game and misses short events |
@@ -69,8 +71,8 @@ Messages follow [Conventional Commits](https://www.conventionalcommits.org), suc
 
 ## Rules for the whole project
 
-- Never write to `positions` or delete anything in it, because nobody can record the same hours again.
-- Try out recording in another folder, because recordings go to `positions` in the current one.
+- Never write to the recordings of the user or delete any of them, because nobody can record the same hours again.
+- Try out recording with another `XDG_DATA_HOME`, because recordings go to the data folder of the user.
 - Never stop a recorder that you did not start.
 - Versions of dependencies are only in the main `Cargo.toml` as workspace dependencies.
 - Update the `AGENTS.md` of a module in the same change that makes it wrong, and add a new module to the table above.

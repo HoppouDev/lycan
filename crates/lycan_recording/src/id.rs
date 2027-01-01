@@ -1,6 +1,6 @@
 //! Tells players and maps apart.
 
-/// Is a player's line in `players.txt`, counted from 0.
+/// Is a player's number among the names of a recording, counted from 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PlayerId(u16);
 
@@ -30,7 +30,7 @@ impl From<u16> for PlayerId {
     }
 }
 
-/// Is a map's line in `maps.txt`, counted from 0.
+/// Is a map's number among the maps of a recording, counted from 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MapId(u32);
 

@@ -21,8 +21,8 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `objects.rs` | Reads objects of a gamemode by the names of their fields |
 | `error.rs` | Tells why the game can't be read |
 | `ids.rs` | Gives players and maps their ids, and turns players into captures |
-| `recorder/tape.rs` | Writes captures to the files of a recording |
-| `recorder/log.rs` | Writes the facts that are different from before |
+| `recorder/tape.rs` | Writes captures to the file of a recording |
+| `recorder/log.rs` | Finds the facts that are different from before |
 | `clock.rs` | Tells the time for captures, which never goes back |
 | `recorder/mod.rs` | Records until the program is stopped |
 | `recorder/background.rs` | Starts, finds and stops recorders, which are processes of their own |
@@ -48,7 +48,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - Without hooks, signals to animations are gone after a few milliseconds, so whoever needs them waits with `Session::wait`, which looks at each one of these.
 - A capture is written in one piece, so that a recorder can be stopped at any time.
 - A busy disk can hold up a write for half a second, so the thread that reads must never use the disk.
-- A recorder locks its captures, and nothing may delete a recording while they are locked.
+- A recorder locks its file, and nothing may delete a recording while it is locked.
 - A recorder is found by the name of its program and its first argument, so `PROGRAM` in `recorder/background.rs` has to match the name of the viewer.
 
 ## Tests

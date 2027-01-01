@@ -3,7 +3,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use lycan_recording::format::{MAPS, RECORDINGS};
 use lycan_recording::{UnixTime, folder};
 use thiserror::Error;
 
@@ -25,7 +24,7 @@ pub(crate) enum ThrowError {
 /// Is a map of a recording that can be opened.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Offer {
-    pub(crate) folder: PathBuf,
+    pub(crate) path: PathBuf,
     pub(crate) map: MapChoice,
     /// Is set when the recording has other maps as well.
     pub(crate) is_part: bool,
@@ -36,30 +35,32 @@ pub(crate) struct Offer {
 
 /// Returns every recording with something in it, the newest first.
 pub(crate) fn offers() -> Vec<Offer> {
-    let maps = |folder: PathBuf| {
+    let maps = |path: PathBuf| {
         // A recording without any capture has nothing to show.
-        let times = folder::times(&folder).ok()?;
-        let names = std::fs::read_to_string(folder.join(MAPS)).unwrap_or_default();
-        let has_several = names.lines().count() > 1;
-        let offer = move |(map, name): (u32, &str)| Offer {
-            folder: folder.clone(),
+        let outline = folder::outline(&path).ok()?;
+        let is_part = outline.maps.len() > 1;
+        let offer = move |(map, map_name): (u32, String)| Offer {
+            path: path.clone(),
             map: MapChoice::One(map.into()),
-            is_part: has_several,
-            map_name: name.to_owned(),
-            times,
+            is_part,
+            map_name,
+            times: [outline.begin, outline.end],
         };
-        Some((0..).zip(names.lines()).map(offer).collect::<Vec<_>>())
+        Some((0..).zip(outline.maps).map(offer).collect::<Vec<_>>())
     };
-    let folders = folder::all(Path::new(RECORDINGS)).into_iter();
-    folders.filter_map(maps).flatten().collect()
+    folder::all()
+        .into_iter()
+        .filter_map(maps)
+        .flatten()
+        .collect()
 }
 
-/// Moves a whole recording to the trash of the desktop, from which it can come back.
-pub(crate) fn throw_away(folder: &Path) -> Result<(), ThrowError> {
-    if folder::is_running(folder)? {
+/// Moves a recording to the trash of the desktop, from which it can come back.
+pub(crate) fn throw_away(path: &Path) -> Result<(), ThrowError> {
+    if folder::is_running(path)? {
         return Err(ThrowError::Running);
     }
-    trash::delete(folder).map_err(|e| match e {
+    trash::delete(path).map_err(|e| match e {
         // The error itself only shows its fields.
         trash::Error::FileSystem { path, source } => ThrowError::File { path, source },
         e => ThrowError::Trash(e),
@@ -68,19 +69,16 @@ pub(crate) fn throw_away(folder: &Path) -> Result<(), ThrowError> {
 
 #[cfg(test)]
 mod tests {
-    use lycan_recording::format::CAPTURES;
-
     use super::*;
 
     #[test]
     fn a_running_recording_is_not_thrown_away() {
-        let folder = std::env::temp_dir().join(format!("lycan-throw-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let captures = std::fs::File::create(folder.join(CAPTURES)).unwrap();
-        captures.lock().unwrap();
-        let why = throw_away(&folder).unwrap_err();
-        assert!(folder.exists());
-        std::fs::remove_dir_all(&folder).unwrap();
+        let path = std::env::temp_dir().join(format!("lycan-throw-{}", std::process::id()));
+        let recorder = std::fs::File::create(&path).unwrap();
+        recorder.lock().unwrap();
+        let why = throw_away(&path).unwrap_err();
+        assert!(path.exists());
+        std::fs::remove_file(&path).unwrap();
         assert_eq!(why.to_string(), "it is still running, so stop it first");
     }
 }

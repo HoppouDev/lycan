@@ -1,7 +1,6 @@
 //! Gives players and maps ids that stay the same for a whole recording.
 
 use std::collections::HashMap;
-use std::io::{self, Sink, Write};
 
 use lycan_recording::format::Entry;
 use lycan_recording::{Captures, MapId, PlayerId, UnixTime};
@@ -16,38 +15,21 @@ pub enum Error {
     /// Means that there are more names than ids.
     #[error("there are too many names for one recording")]
     Full,
-    /// Means that a new name can't be written.
-    #[error(transparent)]
-    Write(#[from] io::Error),
 }
 
-/// Knows the ids of all players and maps, and writes each new name into a file.
-#[derive(Debug)]
-pub struct Ids<W> {
-    players: Names<W>,
-    maps: Names<W>,
+/// Knows the ids of all players and maps.
+#[derive(Debug, Default)]
+pub struct Ids {
+    players: Names,
+    maps: Names,
 }
 
-impl Default for Ids<Sink> {
-    /// Creates ids whose names are only kept in memory.
-    fn default() -> Self {
-        Ids::new(io::sink(), io::sink())
-    }
-}
-
-impl<W: Write> Ids<W> {
-    pub(crate) fn new(players: W, maps: W) -> Self {
-        Ids {
-            players: Names::new(players),
-            maps: Names::new(maps),
-        }
-    }
-
+impl Ids {
     /// Adds a capture of all players, and nothing when there are none.
     ///
     /// # Errors
     ///
-    /// Fails when a new name can't be written, or when there are too many.
+    /// Fails when there are too many names.
     pub fn capture(
         &mut self,
         time: UnixTime,
@@ -57,7 +39,7 @@ impl<W: Write> Ids<W> {
         let Some(first) = samples.first() else {
             return Ok(());
         };
-        let map = MapId::new(self.maps.id(&first.scene)?).ok_or(Error::Full)?;
+        let map = MapId::new(self.maps.id(&first.scene)).ok_or(Error::Full)?;
         let players = self.players(samples)?;
         let entry =
             |(sample, player): (&Sample, PlayerId)| Entry::new(player, sample.position, sample.yaw);
@@ -69,9 +51,9 @@ impl<W: Write> Ids<W> {
     ///
     /// # Errors
     ///
-    /// Fails when the name can't be written, or when there are too many.
+    /// Fails when there are too many names.
     pub fn player(&mut self, name: &str) -> Result<PlayerId, Error> {
-        PlayerId::new(self.players.id(name)?).ok_or(Error::Full)
+        PlayerId::new(self.players.id(name)).ok_or(Error::Full)
     }
 
     /// Returns the ids of everyone at one moment, which all differ.
@@ -80,7 +62,7 @@ impl<W: Write> Ids<W> {
     ///
     /// # Errors
     ///
-    /// Fails when a name can't be written, or when there are too many.
+    /// Fails when there are too many names.
     pub fn players(&mut self, samples: &[Sample]) -> Result<Vec<PlayerId>, Error> {
         // Whoever is first can change when one of them leaves, which only Steam ids could prevent.
         let mut ids = Vec::with_capacity(samples.len());
@@ -98,46 +80,39 @@ impl<W: Write> Ids<W> {
 
     /// Returns the name of each player at their id.
     pub fn names(&self) -> &[String] {
-        &self.players.names
+        self.players.all()
+    }
+
+    /// Returns the name of each map at its id.
+    pub(crate) fn maps(&self) -> &[String] {
+        self.maps.all()
     }
 }
 
 /// Gives each name the number of its line.
-#[derive(Debug)]
-pub(crate) struct Names<W> {
+#[derive(Debug, Default)]
+pub(crate) struct Names {
     names: Vec<String>,
     lines: HashMap<String, usize>,
-    file: W,
 }
 
-impl<W: Write> Names<W> {
-    pub(crate) fn new(file: W) -> Self {
-        Names {
-            names: Vec::new(),
-            lines: HashMap::new(),
-            file,
-        }
-    }
-
-    /// Returns the number of `name`, which goes into the file when it is new.
-    pub(crate) fn id(&mut self, name: &str) -> io::Result<usize> {
+impl Names {
+    /// Returns the number of `name`, which is a new one when nobody had it before.
+    pub(crate) fn id(&mut self, name: &str) -> usize {
         if let Some(id) = self.lines.get(name) {
-            return Ok(*id);
+            return *id;
         }
         // Players choose their names, and a line break in one would shift the ids after it.
         let breaks_lines = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
-        let line = name.replace(breaks_lines, " ") + "\n";
-        self.file.write_all(line.as_bytes())?;
         let id = self.names.len();
-        self.names.push(name.to_owned());
+        self.names.push(name.replace(breaks_lines, " "));
         self.lines.insert(name.to_owned(), id);
-        Ok(id)
+        id
     }
 
-    /// Returns what was written.
-    #[cfg(test)]
-    pub(crate) fn file(&self) -> &W {
-        &self.file
+    /// Returns each name at its number, without any line breaks.
+    pub(crate) fn all(&self) -> &[String] {
+        &self.names
     }
 }
 
@@ -148,7 +123,7 @@ mod tests {
 
     #[test]
     fn ids_survive_leaving_and_changing_the_map() {
-        let mut ids = Ids::new(Vec::new(), Vec::new());
+        let mut ids = Ids::default();
         let mut captures = Captures::default();
         for (names, scene) in [
             (&["me", "you"][..], "pond"),
@@ -166,8 +141,8 @@ mod tests {
             (capture.map().index(), players)
         });
         assert_eq!(found, [(0, vec![0, 1]), (0, vec![0]), (1, vec![0, 2, 1])]);
-        assert_eq!(ids.players.file, b"me\nyou\nnew\n");
-        assert_eq!(ids.maps.file, b"pond\ncity\n");
+        assert_eq!(ids.names(), ["me", "you", "new"]);
+        assert_eq!(ids.maps(), ["pond", "city"]);
     }
 
     #[test]
@@ -186,11 +161,11 @@ mod tests {
 
     #[test]
     fn a_name_with_line_breaks_stays_on_one_line() {
-        let mut names = Names::new(Vec::new());
-        assert_eq!(names.id("a\r\nb\u{2028}c").unwrap(), 0);
-        assert_eq!(names.id("ü").unwrap(), 1);
-        assert_eq!(names.id("a\r\nb\u{2028}c").unwrap(), 0);
-        assert_eq!(names.file, "a  b c\nü\n".as_bytes());
+        let mut names = Names::default();
+        assert_eq!(names.id("a\r\nb\u{2028}c"), 0);
+        assert_eq!(names.id("ü"), 1);
+        assert_eq!(names.id("a\r\nb\u{2028}c"), 0);
+        assert_eq!(names.all(), ["a  b c", "ü"]);
     }
 
     #[test]

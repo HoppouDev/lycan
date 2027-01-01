@@ -1,6 +1,5 @@
 //! Keeps up with everyone on a map of the running game.
 
-use std::io::Sink;
 use std::ops::ControlFlow;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -42,7 +41,7 @@ pub(super) enum Report {
 /// Follows everyone on a map.
 pub(super) struct Film {
     map: String,
-    ids: Ids<Sink>,
+    ids: Ids,
     recent: Arc<Mutex<Captures>>,
     motions: Arc<Mutex<Motions>>,
     reports: Sender<Report>,

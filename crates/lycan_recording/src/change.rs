@@ -1,15 +1,10 @@
-//! Tells what else changed or happened, and loads it.
-
-use std::io::ErrorKind;
-use std::path::Path;
+//! Tells what else changed or happened.
 
 use bytemuck::{CheckedBitPattern, Pod, Zeroable, cast, cast_slice, checked};
 
 use crate::capture::Captures;
-use crate::error::Error;
-use crate::format::{CHANGES, Capture, Entry, TEXTS};
+use crate::format::{Capture, Entry};
 use crate::id::PlayerId;
-use crate::recording::lines;
 
 /// Is in the place of a player for what is about the world.
 const WORLD: i32 = -2;
@@ -18,7 +13,7 @@ const WORLD: i32 = -2;
 ///
 /// The value has up to three numbers, and those that are not described here are 0.
 /// A number that can be negative is an `i32`.
-/// A text is its line in `texts.txt`, and an empty one stands for nothing.
+/// A text is its number among the texts, and an empty one stands for nothing.
 /// Old recordings have these numbers, so none may change or get another meaning.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, CheckedBitPattern)]
@@ -45,7 +40,7 @@ pub enum Channel {
     Swim = 9,
     /// Has 1 for scrambling up a wall.
     Scramble = 10,
-    /// Has 1 for standing on an animal or 2 for climbing it, and then its name in `things.txt` as a text.
+    /// Has 1 for standing on an animal or 2 for climbing it, and then its name among the things as a text.
     Ride = 11,
     /// Has 1 for pushing something.
     Push = 12,
@@ -101,7 +96,7 @@ pub enum Channel {
     ///
     /// Without [hooks](Channel::Hooked) the same one twice in a row only counts once, because the game does not tell them apart.
     Gesture = 29,
-    /// Has 1 for holding a hand with the left one or 2 with the right one, and then whose it is as a line in `players.txt`.
+    /// Has 1 for holding a hand with the left one or 2 with the right one, and then whose it is as their number.
     HeldHand = 30,
     /// Has 1 for taking photos in first person, and 2 for taking selfies.
     PhotoMode = 31,
@@ -136,7 +131,7 @@ pub enum Channel {
     /// Then comes 0 for a number, 1 for a text, and 2 for a direction, and then the value itself.
     /// A number has the bits of an `f32`, and a direction has the pitch in its lower and the yaw in its upper half.
     /// Each name counts on its own, and [`Motion`](crate::motion::Motion) reads them.
-    /// Those of an animal have no player, and its name in `things.txt` in front, such as `duck 3f2a91c0/steer`.
+    /// Those of an animal have no player, and its name among the things in front, such as `duck 3f2a91c0/steer`.
     Motion = 40,
     /// Is a signal to the animations of a player, such as the one for a jump.
     ///
@@ -154,7 +149,7 @@ pub enum Channel {
     ///
     /// Without them, short events can get lost, and those of the player at this computer are missing.
     Hooked = 44,
-    /// Has how a thing is turned, with its name in `things.txt` as a text first.
+    /// Has how a thing is turned, with its name among the things as a text first.
     ///
     /// Then come x, y, z and w of a quaternion with z up, each as an `i16` with 32767 for 1, and the first one in the lower half.
     /// Each name counts on its own, and [`turn`](crate::turn) reads them.
@@ -192,7 +187,7 @@ impl Channel {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Pod, Zeroable)]
 pub struct Change {
-    /// Is the player's line in `players.txt`, or [`WORLD`].
+    /// Is the player's number among the names, or [`WORLD`].
     player: i32,
     /// Is the number of a [`Channel`].
     channel: u32,
@@ -242,23 +237,8 @@ pub struct Changes {
 }
 
 impl Changes {
-    /// Loads the changes of the recording in `folder`, of which older recordings have none.
-    ///
-    /// # Errors
-    ///
-    /// Fails when a file can't be read, or is no part of a recording.
-    pub fn open(folder: &Path) -> Result<Self, Error> {
-        let captures = match Captures::open(&folder.join(CHANGES)) {
-            Err(Error::Read(e)) if e.kind() == ErrorKind::NotFound => return Ok(Changes::default()),
-            captures => captures?,
-        };
-        // A new text is written before the first change with it, so all of them are there by now.
-        let texts = lines(&folder.join(TEXTS))?;
-        Ok(Changes { captures, texts })
-    }
-
     /// Creates changes from their captures and texts.
-    pub(crate) fn new(captures: Captures, texts: Vec<String>) -> Self {
+    pub fn new(captures: Captures, texts: Vec<String>) -> Self {
         Changes { captures, texts }
     }
 
@@ -290,8 +270,6 @@ impl Changes {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use super::*;
     use crate::id::MapId;
     use crate::time::UnixTime;
@@ -319,11 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn changes_are_loaded_up_to_the_last_whole_moment() {
-        let folder = std::env::temp_dir().join(format!("lycan-changes-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        assert!(Changes::open(&folder).unwrap().is_empty());
-
+    fn a_moment_has_all_its_changes_with_their_texts() {
         let name = Change::new(None, Channel::ServerName, [1, 0, 0]);
         let ping = Change::new(Some(PlayerId::YOU), Channel::Ping, [30, 0, 0]);
         let mut written = Captures::default();
@@ -331,13 +305,8 @@ mod tests {
             let slots = changes.iter().map(|change| Entry::from(*change));
             written.push(UnixTime::from_millis(time), MapId::default(), slots);
         }
-        let bytes = written.as_bytes();
-        fs::write(folder.join(CHANGES), &bytes[..bytes.len() - 1]).unwrap();
-        fs::write(folder.join(TEXTS), "bait\npond\n").unwrap();
-        let changes = Changes::open(&folder).unwrap();
-        fs::remove_dir_all(&folder).unwrap();
-
-        assert_eq!(changes.len(), 1);
+        let changes = Changes::new(written, ["bait", "pond"].map(str::to_owned).into());
+        assert_eq!(changes.len(), 2);
         let (capture, found) = changes.get(0);
         assert_eq!(capture.time(), UnixTime::from_millis(1000));
         assert_eq!(found, [name, ping]);

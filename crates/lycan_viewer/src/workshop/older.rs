@@ -1,24 +1,24 @@
 //! Reads earlier recordings of the map that is played.
 
-use std::io::Sink;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use lycan::ids::Ids;
-use lycan_recording::format::{CAPTURES, RECORDINGS};
-use lycan_recording::{Captures, MapId, PlayerId, Recording, UnixTime, folder};
+use lycan_recording::{Captures, MapId, PlayerId, Recording, Stored, UnixTime, folder};
 
 /// Is how many bytes of earlier recordings are read, which is about three long ones.
-const MOST: u64 = 2_000_000_000;
+///
+/// They take about ten times as much in memory, one after the other.
+const MOST: u64 = 200_000_000;
 /// Is the time between two of their captures that count, to save memory.
 const STEP: Duration = Duration::from_millis(500);
 
 /// Returns what happened in earlier recordings of a map, and gives ids to everyone in them.
-pub(super) fn read_older(map: &str, ids: &mut Ids<Sink>) -> Captures {
+pub(super) fn read_older(map: &str, ids: &mut Ids) -> Captures {
     let mut older = Captures::default();
-    for folder in affordable(folder::all(Path::new(RECORDINGS))) {
+    for path in affordable(folder::all()) {
         // A recording that can't be read only leaves the map emptier.
-        if let Ok(recording) = Recording::open(&folder) {
+        if let Ok(recording) = Stored::open(&path).and_then(|stored| stored.recording()) {
             add_older(&recording, map, ids, &mut older);
         }
     }
@@ -28,19 +28,18 @@ pub(super) fn read_older(map: &str, ids: &mut Ids<Sink>) -> Captures {
 /// Returns as many of the newest recordings as can be read quickly, the oldest first.
 fn affordable(newest_first: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut left = MOST;
-    let fits = |folder: &PathBuf| {
-        let captures = folder.join(CAPTURES).metadata();
-        let rest = left.checked_sub(captures.map_or(0, |captures| captures.len()));
+    let fits = |path: &PathBuf| {
+        let rest = left.checked_sub(path.metadata().map_or(0, |file| file.len()));
         left = rest.unwrap_or(left);
         rest.is_some()
     };
-    let mut folders: Vec<PathBuf> = newest_first.into_iter().take_while(fits).collect();
-    folders.reverse();
-    folders
+    let mut paths: Vec<PathBuf> = newest_first.into_iter().take_while(fits).collect();
+    paths.reverse();
+    paths
 }
 
 /// Adds the captures of a map, with other ids for its players.
-fn add_older(recording: &Recording, map: &str, ids: &mut Ids<Sink>, older: &mut Captures) {
+fn add_older(recording: &Recording, map: &str, ids: &mut Ids, older: &mut Captures) {
     let Some(map) = recording.map(map) else {
         return;
     };

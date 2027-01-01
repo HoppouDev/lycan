@@ -3,12 +3,11 @@
 use std::fs::{self, File};
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lycan_recording::UnixTime;
-use lycan_recording::format::{CAPTURES, RECORDINGS};
+use lycan_recording::{UnixTime, folder};
 use thiserror::Error;
 
 /// Is the argument that makes this program a recorder.
@@ -37,18 +36,18 @@ pub(crate) enum StopError {
 #[derive(Debug)]
 pub(crate) struct Recorder {
     pid: u32,
-    /// Is missing until the first capture.
-    folder: Option<PathBuf>,
+    /// Is the file that it writes, which is missing until the first capture.
+    path: Option<PathBuf>,
 }
 
 /// Tells how a recording is going, from what is really on the disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Progress {
-    /// Is the folder of the recording.
-    pub folder: PathBuf,
+    /// Is the file of the recording.
+    pub path: PathBuf,
     /// Is when it began.
     pub started: UnixTime,
-    /// Is what all of its files take, in bytes.
+    /// Is what the file takes, in bytes.
     pub size: u64,
     /// Is how long ago the last capture was written.
     idle: Duration,
@@ -70,8 +69,9 @@ impl Progress {
 ///
 /// Fails when the folder for recordings can't be written or no process can be started.
 pub(crate) fn start() -> io::Result<Child> {
-    fs::create_dir_all(RECORDINGS)?;
-    let log = File::create(Path::new(RECORDINGS).join(LOG))?;
+    let root = folder::root()?;
+    fs::create_dir_all(&root)?;
+    let log = File::create(root.join(LOG))?;
     Command::new(THIS_PROGRAM)
         .arg0(PROGRAM)
         .arg(RECORD)
@@ -85,7 +85,7 @@ pub(crate) fn start() -> io::Result<Child> {
 
 /// Returns why a recorder that ran at the time `since` failed, if [`start`] started it.
 pub(crate) fn failure(since: SystemTime) -> Option<String> {
-    let path = Path::new(RECORDINGS).join(LOG);
+    let path = folder::root().ok()?.join(LOG);
     // An older reason belongs to an earlier recorder.
     path.metadata()
         .and_then(|log| log.modified())
@@ -105,14 +105,14 @@ impl Recorder {
         let processes = fs::read_dir("/proc").ok()?.flatten();
         let pids = processes.filter_map(|entry| entry.file_name().to_str()?.parse().ok());
         let pid = pids.filter(|pid| is_recorder(*pid)).max()?;
-        Some(Recorder { pid, folder: None })
+        Some(Recorder { pid, path: None })
     }
 
     /// Returns the recorder that [`start`] started, which may have failed already.
     pub(crate) fn of(child: &Child) -> Self {
         Recorder {
             pid: child.id(),
-            folder: None,
+            path: None,
         }
     }
 
@@ -123,19 +123,16 @@ impl Recorder {
 
     /// Returns the progress, or nothing before the first capture.
     pub(crate) fn progress(&mut self) -> Option<Progress> {
-        if self.folder.is_none() {
-            self.folder = recorded_folder(self.pid);
+        if self.path.is_none() {
+            self.path = recorded_file(self.pid);
         }
-        let folder = self.folder.clone()?;
-        let started = folder.file_name()?.to_str()?.parse().ok()?;
-        let file = folder.join(CAPTURES).metadata().ok()?;
+        let path = self.path.clone()?;
+        let file = path.metadata().ok()?;
         let written = file.modified().ok()?;
-        let files = fs::read_dir(&folder).ok()?.flatten();
-        let sizes = files.filter_map(|file| Some(file.metadata().ok()?.len()));
         Some(Progress {
-            folder,
-            started: Duration::from_secs(started).into(),
-            size: sizes.sum(),
+            started: folder::started(&path)?,
+            path,
+            size: file.len(),
             idle: SystemTime::now()
                 .duration_since(written)
                 .unwrap_or_default(),
@@ -177,12 +174,11 @@ fn is_record_command(arguments: &[u8]) -> bool {
     program == Some(PROGRAM.as_bytes()) && arguments.next() == Some(RECORD.as_bytes())
 }
 
-/// Returns the folder of the recording that the process `pid` writes.
-fn recorded_folder(pid: u32) -> Option<PathBuf> {
+/// Returns the recording that the process `pid` writes.
+fn recorded_file(pid: u32) -> Option<PathBuf> {
     let files = fs::read_dir(format!("/proc/{pid}/fd")).ok()?.flatten();
     let mut paths = files.filter_map(|file| fs::read_link(file.path()).ok());
-    let captures = paths.find(|path| path.ends_with(CAPTURES))?;
-    captures.parent().map(Path::to_owned)
+    paths.find(|path| folder::started(path).is_some())
 }
 
 #[cfg(test)]
@@ -194,38 +190,29 @@ mod tests {
         let command = |arguments: &str| is_record_command(arguments.as_bytes());
         assert!(command("target/release/lycan_viewer\0record\0"));
         assert!(command("lycan_viewer\0record\0"));
-        assert!(!command("lycan_viewer\0positions/1\0"));
+        assert!(!command("lycan_viewer\0a/7.lycan\0"));
         assert!(!command("vim\0record\0"));
         assert!(!command("vim\0lycan_viewer\0record\0"));
         assert!(!command(""));
     }
 
     #[test]
-    fn the_size_counts_every_file() {
-        let root = std::env::temp_dir().join(format!("lycan-size-{}", std::process::id()));
-        let folder = root.join("7");
-        fs::create_dir_all(&folder).unwrap();
-        fs::write(folder.join(CAPTURES), [0; 40]).unwrap();
-        fs::write(folder.join("texts.txt"), "bait\n").unwrap();
-        let mut recorder = Recorder {
-            pid: std::process::id(),
-            folder: Some(folder),
-        };
-        let progress = recorder.progress();
-        fs::remove_dir_all(&root).unwrap();
-        let progress = progress.unwrap();
-        assert_eq!(progress.size, 45);
-        assert_eq!(progress.started, UnixTime::from_millis(7000));
-    }
-
-    #[test]
-    fn the_folder_is_found_through_the_open_file() {
+    fn the_recording_is_found_through_the_open_file() {
         let folder = std::env::temp_dir().join(format!("lycan-test-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let file = File::create(folder.join(CAPTURES)).unwrap();
-        let found = recorded_folder(std::process::id());
+        let path = folder.join("7.lycan");
+        fs::write(&path, [0; 45]).unwrap();
+        let file = File::open(&path).unwrap();
+        let mut recorder = Recorder {
+            pid: std::process::id(),
+            path: None,
+        };
+        let progress = recorder.progress();
         drop(file);
         fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(found, Some(folder));
+        let progress = progress.unwrap();
+        assert_eq!(progress.path, path);
+        assert_eq!(progress.size, 45);
+        assert_eq!(progress.started, UnixTime::from_millis(7000));
     }
 }

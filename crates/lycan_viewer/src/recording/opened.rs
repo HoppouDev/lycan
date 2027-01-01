@@ -7,8 +7,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use lycan::clock::unix_time;
-use lycan_recording::change::Changes;
-use lycan_recording::{MapId, Moment, PlayerId, Recording, UnixTime};
+use lycan_recording::{MapId, Moment, PlayerId, Recording, Stored, UnixTime};
 use thiserror::Error;
 
 use super::captures::AllCaptures;
@@ -43,7 +42,7 @@ pub(crate) enum MapChoice {
 #[derive(Debug, Resource)]
 pub(crate) struct Opened {
     /// Is empty for the running game.
-    pub(crate) folder: PathBuf,
+    pub(crate) path: PathBuf,
     pub(crate) recording: Arc<Recording>,
     /// Is the map that is shown, because maps share the same places.
     pub(crate) map: MapId,
@@ -70,33 +69,38 @@ pub(crate) struct Opened {
 
 impl Opened {
     /// Opens a recording from the disk.
-    pub(crate) fn open(folder: PathBuf, map: MapChoice) -> Result<Self, Error> {
-        let recording = Recording::open(&folder)?;
+    pub(crate) fn open(path: PathBuf, map: MapChoice) -> Result<Self, Error> {
+        let stored = Stored::open(&path)?;
+        let recording = stored.recording()?;
         let map = match map {
             MapChoice::Longest => main_map(&recording),
             MapChoice::One(map) => map,
         };
-        Opened::new(folder, Arc::new(recording), map)
+        Opened::read(path, Ok(stored), Arc::new(recording), map)
     }
 
     /// Sums up a map of a recording.
-    pub(crate) fn new(
-        folder: PathBuf,
+    pub(crate) fn new(path: PathBuf, recording: Arc<Recording>, map: MapId) -> Result<Self, Error> {
+        let stored = Stored::open(&path);
+        Opened::read(path, stored, recording, map)
+    }
+
+    fn read(
+        path: PathBuf,
+        stored: Result<Stored, lycan_recording::Error>,
         recording: Arc<Recording>,
         map: MapId,
     ) -> Result<Self, Error> {
         let last = recording.last().ok_or(Error::Nobody)?.time();
         // Nobody has to miss a whole recording because of clothes and animations.
-        let changes = Changes::open(&folder)
-            .inspect_err(|e| warn!("Can't read the changes in {}: {e}", folder.display()))
-            .unwrap_or_default();
-        let things = Recording::open_things(&folder)
-            .inspect_err(|e| warn!("Can't read the things in {}: {e}", folder.display()))
+        let (changes, things) = stored
+            .and_then(|stored| Ok((stored.changes()?, stored.things()?)))
+            .inspect_err(|e| warn!("Can't read what changed in {}: {e}", path.display()))
             .unwrap_or_default();
         Ok(Opened {
             outfits: Outfits::read(&changes),
             motions: Arc::new(Mutex::new(Motions::read(&changes, &things, map))),
-            ..Opened::sum_up(folder, recording, map, last)
+            ..Opened::sum_up(path, recording, map, last)
         })
     }
 
@@ -118,7 +122,7 @@ impl Opened {
         })
     }
 
-    fn sum_up(folder: PathBuf, recording: Arc<Recording>, map: MapId, end: UnixTime) -> Self {
+    fn sum_up(path: PathBuf, recording: Arc<Recording>, map: MapId, end: UnixTime) -> Self {
         let begin = recording.begin();
         let end = end.moment(begin);
         let last = recording.last();
@@ -130,7 +134,7 @@ impl Opened {
             online: online(&recording, map, end),
             names: recording.names().iter().map(|name| shown(name)).collect(),
             last: last.map_or(end, |last| last.time().moment(begin)),
-            folder,
+            path,
             recording,
             map,
             begin,
