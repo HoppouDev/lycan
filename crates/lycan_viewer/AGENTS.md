@@ -143,7 +143,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `map.rs` | Reads the map of the game, and what characters wear |
 | `clock.rs` | Lets water and wind move |
 | `weather.rs` | Decides which weather the map shows |
-| `scene.rs` | Draws views for the benchmark in `benches/` |
+| `scene.rs`, `scene/` | Draw views for the benchmarks in `benches/`, and crowds together with the window |
 | `text.rs` | Writes times and names |
 | `tests/` | Checks on the graphics card what several of them do together, with a file for each topic |
 
@@ -192,3 +192,14 @@ cargo bench -p lycan_viewer --bench render
 `RECORDING` can name the file of a real recording, and `WGPU_ADAPTER_NAME` the graphics card.
 Below each case are the average times for the processor and for each pass.
 Both have to stay below 5.5 ms for a screen that shows 180 frames in a second.
+
+This measures frames with 60 people who walk, sit and fish, with the lowest and the default settings, and also the window in front of them:
+
+```sh
+cargo bench -p lycan_viewer --bench crowd
+```
+
+`benches/made_up/` makes up their recording, so nothing in it comes from real people.
+It needs the map of the game, and takes `WGPU_ADAPTER_NAME` too.
+`SIZE` is the size of the window, such as `1920x1080`.
+`PICTURES` can name a folder for a picture of each case, which shows whether a change looks the same.

@@ -1,6 +1,9 @@
 //! Draws views that nobody sees, and measures how long the graphics card takes for them.
 //!
-//! Only the benchmark in `benches/render.rs` uses this.
+//! Only the benchmarks in `benches/` use this.
+
+mod crowd;
+mod paper;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -16,6 +19,8 @@ use bevy::render::render_resource::PollType;
 use bevy::render::renderer::RenderDevice;
 use lycan_recording::Recording;
 pub use lycan_render::Look;
+
+pub use self::crowd::{CrowdScene, Motion, Quality};
 
 use crate::camera::{BEAT, EYES, FOLLOW_DISTANCE, Move, Pilot, SIDE};
 use crate::map::{Fitting, Reading, Taming};
@@ -117,15 +122,7 @@ impl Scene {
         let mut playback = world.resource_mut::<Playback>();
         playback.pause();
         playback.moment = middle;
-        let mut scene = Scene {
-            stage,
-            pose: Transform::default(),
-            is_turned: false,
-            seen: Instant::now(),
-            taken: Duration::ZERO,
-            now: Costs::default(),
-            costs: Costs::default(),
-        };
+        let mut scene = Scene::of(stage);
         scene.draw(WARM_UP);
         // People need their wardrobe, which is only read once someone is there, and animals have others.
         while scene.stage.world().resource::<Fitting>().is_going_on()
@@ -135,6 +132,18 @@ impl Scene {
         }
         scene.draw(WARM_UP);
         scene
+    }
+
+    fn of(stage: Stage) -> Self {
+        Scene {
+            stage,
+            pose: Transform::default(),
+            is_turned: false,
+            seen: Instant::now(),
+            taken: Duration::ZERO,
+            now: Costs::default(),
+            costs: Costs::default(),
+        }
     }
 
     /// Puts the camera somewhere.
@@ -214,15 +223,8 @@ impl Scene {
     #[must_use]
     pub fn costs(&mut self) -> String {
         let costs = std::mem::take(&mut self.costs);
-        let mean = |time: Duration| time.as_secs_f64() * 1000.0 / f64::from(costs.frames.max(1));
-        let mut passes: Vec<_> = costs.passes.iter().collect();
-        passes.sort_by_key(|(_, time)| std::cmp::Reverse(**time));
-        let mut text = format!("    {:6.3} ms processor", mean(costs.processor));
-        for (name, time) in passes {
-            // Writing into a text never fails.
-            let _ = write!(text, "\n    {:6.3} ms {name}", mean(*time));
-        }
-        text
+        let processor = costs.mean(costs.processor);
+        format!("    {processor:6.3} ms processor{}", costs.passes())
     }
 
     /// Draws until the voxels are finished and the time of the last frame came in.
@@ -308,6 +310,23 @@ impl Scene {
 }
 
 impl Costs {
+    /// Returns a time for each frame, in milliseconds.
+    fn mean(&self, time: Duration) -> f64 {
+        time.as_secs_f64() * 1000.0 / f64::from(self.frames.max(1))
+    }
+
+    /// Returns a line of text for each pass, the longest first.
+    fn passes(&self) -> String {
+        let mut passes: Vec<_> = self.passes.iter().collect();
+        passes.sort_by_key(|(_, time)| std::cmp::Reverse(**time));
+        let mut text = String::new();
+        for (name, time) in passes {
+            // Writing into a text never fails.
+            let _ = write!(text, "\n    {:6.3} ms {name}", self.mean(*time));
+        }
+        text
+    }
+
     fn add(&mut self, other: Costs) {
         self.frames += other.frames;
         self.processor += other.processor;

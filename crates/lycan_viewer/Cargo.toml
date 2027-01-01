@@ -7,6 +7,10 @@ publish = false
 
 [[bench]]
 harness = false
+name = "crowd"
+
+[[bench]]
+harness = false
 name = "render"
 
 [dependencies]
