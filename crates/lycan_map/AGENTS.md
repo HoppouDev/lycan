@@ -14,6 +14,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `object.rs` | Describes a thing on the map that has a name, and what the running game knows it by |
 | `obstacle.rs` | Has what others bump into and what notices them, as lines |
 | `landscape.rs` | Builds a model and objects for each piece of a landscape, so that the running game can have them too |
+| `addon.rs` | Keeps a copy of the pinned version of Mouse Fishing in the data folder of the user |
 | `folders.rs` | Finds the game, and the workshop item with a map and its version, in Steam's folders |
 | `resource/`, `kv3.rs`, `json.rs` | Read and write the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
 | `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants, and the shopkeepers with the areas where they notice people |
@@ -39,7 +40,9 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-  Only nine need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape, for what throws no shadow and for dandelions, take its landscapes apart, and look for all animals, for the wings of bees and for shopkeepers: `cargo test -p lycan_map -- --ignored`.
+  Only ten need those of the game, because they compare the copy of the addon with Steam's folder, put on everything that the game has, play its emotes, look for the object of each shape, for what throws no shadow and for dandelions, take its landscapes apart, and look for all animals, for the wings of bees and for shopkeepers: `cargo test -p lycan_map -- --ignored`.
+- `addon.rs` copies a version of the addon only if it has as many files and bytes as Steam says, and only keeps a copy that reads like Steam's folder.
+  For a newer version, change all of `VERSION` and `SIZE`, and then look at everything that the update changed.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.

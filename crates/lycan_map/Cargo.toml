@@ -11,6 +11,7 @@ samples = []
 
 [dependencies]
 bytemuck.workspace = true
+dirs.workspace = true
 flate2.workspace = true
 glam.workspace = true
 half.workspace = true

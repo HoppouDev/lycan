@@ -114,18 +114,25 @@ impl Wardrobe {
     ///
     /// Fails when its body can't be read.
     pub fn open_animal(map: &str, most: u32, species: Species) -> Result<Option<Wardrobe>, Error> {
-        let Some(files) = species.files() else {
-            return Wardrobe::open(map, most);
-        };
         let folders = Folders::find(map);
-        let read = |folders: Folders| {
-            let wardrobe = read(&folders, map, most, &files)?;
-            Ok(Wardrobe {
-                species,
-                ..wardrobe
-            })
+        folders
+            .map(|folders| Wardrobe::read_species(&folders, map, most, species))
+            .transpose()
+    }
+
+    pub(crate) fn read_species(
+        folders: &Folders,
+        map: &str,
+        most: u32,
+        species: Species,
+    ) -> Result<Wardrobe, Error> {
+        let Some(files) = species.files() else {
+            return Wardrobe::read(folders, most);
         };
-        folders.map(read).transpose()
+        Ok(Wardrobe {
+            species,
+            ..read(folders, map, most, &files)?
+        })
     }
 }
 

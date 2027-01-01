@@ -1,11 +1,14 @@
 //! Reads maps and characters of the game from the workshop files that Steam keeps on this computer.
 //!
+//! [`fetch`] makes a copy of them for Mouse Fishing, which no update changes.
+//!
 //! [`Map::open`] returns meshes, textures and where they stand, without knowing how to draw them.
 //! [`Wardrobe::open`] returns everything of which characters are made, and dresses them.
 //! All places are in inches with z up, like in recordings.
 
 #![forbid(unsafe_code)]
 
+mod addon;
 mod animation;
 mod character;
 mod cut;
@@ -31,6 +34,7 @@ mod shape;
 mod texture;
 mod weather;
 
+pub use crate::addon::{FetchError, console_command, fetch};
 pub use crate::animation::{Actor, Animations, Event, Placed, Pose, Value};
 pub use crate::character::{
     Catch, Grip, Hold, Lean, Outfit, Pace, Physique, Piece, STEPS, Skinned, Species, Sprite, Swim,

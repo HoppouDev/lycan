@@ -1,6 +1,6 @@
 //! Closes solid shapes where a wall cut them open.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::Vec3;
 
@@ -73,7 +73,8 @@ struct Rings {
 
 impl Rings {
     fn find(mesh: &Mesh, edges: &[[u32; 2]]) -> Self {
-        let mut next: HashMap<Key, Vec<Key>> = HashMap::new();
+        // The same mesh gets the same lids each time, because these have an order.
+        let mut next: BTreeMap<Key, Vec<Key>> = BTreeMap::new();
         for edge in edges {
             let [a, b] = edge.map(|corner| key(mesh.corners().positions[corner as usize]));
             next.entry(a).or_default().push(b);
@@ -92,7 +93,7 @@ impl Rings {
     }
 
     /// Follows all edges from a place on, and gives the places a number if they form a ring.
-    fn follow(&mut self, start: Key, next: &HashMap<Key, Vec<Key>>) {
+    fn follow(&mut self, start: Key, next: &BTreeMap<Key, Vec<Key>>) {
         let mut found = vec![start];
         let mut open = vec![start];
         let mut is_closed = true;

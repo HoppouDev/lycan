@@ -6,13 +6,14 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use bevy::prelude::*;
-use lycan_map::{Map, Species, Wardrobe};
+use lycan_map::{FetchError, Map, Species, Wardrobe};
 use lycan_recording::UnixTime;
 use lycan_render::{Cast, Character, Costumes, Land, MapSystems, Ready, Repaint, Scenery, Shadows};
 
 use crate::objects::remote::Remote;
 use crate::recording::Opened;
 use crate::settings::{Settings, TextureQuality};
+use crate::status::Status;
 use crate::wake::Wake;
 
 /// Adds everything that reads maps and moves what is on them.
@@ -31,6 +32,16 @@ impl Plugin for ReadingPlugin {
                     .before(MapSystems::Place),
             );
     }
+}
+
+/// Says that the addon is copied, which happens only once.
+const PREPARING: &str = "Preparing Mouse Fishing for the first time";
+
+/// Tells how far the thread is that reads a map.
+enum News {
+    Note(Status),
+    /// Is the map, which comes last.
+    Read(Result<Box<Ready>, Missing>),
 }
 
 /// Is why there is no map.
@@ -54,7 +65,7 @@ pub(crate) struct Reading {
     version: Option<String>,
     textures: TextureQuality,
     /// Is only there while the map is read, and is never locked for long.
-    news: Option<Mutex<Receiver<Result<Box<Ready>, Missing>>>>,
+    news: Option<Mutex<Receiver<News>>>,
     missing: Option<Missing>,
 }
 
@@ -87,13 +98,17 @@ impl Reading {
     }
 
     /// Returns the map once after it was read, and notes why if there is none.
-    fn take(&mut self) -> Option<Box<Ready>> {
+    fn take(&mut self, mut say: impl FnMut(Status)) -> Option<Box<Ready>> {
         let news = self.news.as_mut()?.get_mut();
-        let ready = match news.unwrap_or_else(PoisonError::into_inner).try_recv() {
-            Err(TryRecvError::Empty) => return None,
-            // The thread ended early, so something is wrong with the files.
-            Err(TryRecvError::Disconnected) => Err(Missing::Broken),
-            Ok(ready) => ready,
+        let news = news.unwrap_or_else(PoisonError::into_inner);
+        let ready = loop {
+            match news.try_recv() {
+                Err(TryRecvError::Empty) => return None,
+                // The thread ended early, so something is wrong with the files.
+                Err(TryRecvError::Disconnected) => break Err(Missing::Broken),
+                Ok(News::Note(note)) => say(note),
+                Ok(News::Read(ready)) => break ready,
+            }
         };
         self.news = None;
         self.missing = ready.as_ref().err().copied();
@@ -137,11 +152,34 @@ fn open(
     let (name, wake) = (name.to_owned(), wake.map(|wake| wake.clone()));
     thread::spawn(move || {
         // Nobody waits any more when another map was opened meanwhile.
-        let _ = sender.send(read(&name, textures).map(Box::new));
-        if let Some(Wake(wake)) = wake {
-            wake();
-        }
+        let tell = |news| {
+            let _ = sender.send(news);
+            if let Some(Wake(wake)) = &wake {
+                wake();
+            }
+        };
+        prepare(&name, |note| tell(News::Note(note)));
+        tell(News::Read(read(&name, textures).map(Box::new)));
     });
+}
+
+/// Makes sure that there is a copy of the addon with this map, and says what goes on.
+fn prepare(name: &str, say: impl Fn(Status)) {
+    let begin = || say(Status::Working(PREPARING.to_owned()));
+    let Err(e) = lycan_map::fetch(name, begin) else {
+        return;
+    };
+    warn!("Can't keep the addon: {e}");
+    // Everything is still there in Steam's folder, and may only look a bit different.
+    say(Status::Problem(match e {
+        FetchError::Other(_) => format!(
+            "Steam updated Mouse Fishing, so some things may be wrong here. To get the version that fits, open steam://nav/console and enter: {}",
+            lycan_map::console_command()
+        ),
+        e => format!(
+            "Can't keep Mouse Fishing as it is now: {e}. The next update may change what is shown."
+        ),
+    }));
 }
 
 /// Reads a map, or returns why there is none.
@@ -163,8 +201,13 @@ fn read(name: &str, textures: TextureQuality) -> Result<Ready, Missing> {
 }
 
 /// Shows a map that was read meanwhile.
-fn receive(mut reading: ResMut<Reading>, mut land: ResMut<Land>) {
-    if let Some(ready) = reading.bypass_change_detection().take() {
+fn receive(mut reading: ResMut<Reading>, mut land: ResMut<Land>, mut status: ResMut<Status>) {
+    let reading = reading.bypass_change_detection();
+    let ready = reading.take(|note| *status = note);
+    if !reading.is_going_on() && *status == Status::Working(PREPARING.to_owned()) {
+        *status = Status::Idle;
+    }
+    if let Some(ready) = ready {
         land.show(ready);
     }
 }

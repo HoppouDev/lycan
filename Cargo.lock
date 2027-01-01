@@ -4278,6 +4278,7 @@ name = "lycan_map"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "dirs",
  "flate2",
  "glam",
  "half",

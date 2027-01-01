@@ -32,6 +32,7 @@ These folders are no source code of this project:
 - `vendor` has the crates of others with our changes, which the `CHANGES.md` of each one lists.
 
 The recordings of the user are in `lycan/recordings` of their data folder, which is `~/.local/share` or `XDG_DATA_HOME`.
+`lycan/addon` there has a copy of Mouse Fishing, which the program makes from the files of Steam.
 
 ## Commands
 

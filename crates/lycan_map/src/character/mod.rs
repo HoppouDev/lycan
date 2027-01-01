@@ -214,7 +214,7 @@ impl Wardrobe {
             .transpose()
     }
 
-    fn read(folders: &Folders, most: u32) -> Result<Wardrobe, Error> {
+    pub(crate) fn read(folders: &Folders, most: u32) -> Result<Wardrobe, Error> {
         let mut problems = Vec::new();
         let player = folders.open(PLAYER, "prefab")?.json()?;
         let player = Prefab::new(&player["RootObject"]);
