@@ -16,7 +16,7 @@ use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use lycan_map::{
     Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Skinned, Species, Sprite,
-    Wardrobe,
+    Swing, Wardrobe,
 };
 use lycan_recording::METERS;
 
@@ -412,7 +412,9 @@ impl Shared {
             let new = bones.iter().filter(|bone| **bone >= body.bones.len());
             worn.extend(new.map(|bone| skeleton.entity(*bone)));
             if one.piece > 0 {
-                for swing in &piece.swings {
+                // The bones of the body only swing as the body says.
+                let is_own = |swing: &&Swing| bones[swing.bone] >= body.bones.len();
+                for swing in piece.swings.iter().filter(is_own) {
                     skeleton.let_swing(*swing, &bones);
                 }
             }
@@ -843,6 +845,29 @@ mod tests {
             app.update();
             assert_eq!(worn(&app), clothes);
             assert_ne!(shown(&app), own);
+        }
+    }
+
+    #[test]
+    fn clothes_never_let_bones_of_the_body_swing() {
+        let mut app = program();
+        let mut costumes = Costumes::sample();
+        let sleeve = &mut costumes.wardrobe.pieces[1];
+        let arm = Swing {
+            bone: 0,
+            ..sleeve.swings[0]
+        };
+        sleeve.swings.push(arm);
+        app.world_mut().resource_mut::<Cast>().show(costumes);
+        let character = app.world_mut().spawn(Character::default()).id();
+        for outfit in ["top=sleeve", ""] {
+            let mut dressed = app.world_mut().get_mut::<Character>(character).unwrap();
+            outfit.clone_into(&mut dressed.outfit);
+            app.update();
+            let mut skeleton = app.world_mut().get_mut::<Skeleton>(character).unwrap();
+            let arm = skeleton.place(1);
+            skeleton.swing(&Transform::default(), None);
+            assert_eq!(skeleton.place(1), arm);
         }
     }
 
