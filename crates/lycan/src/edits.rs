@@ -4,6 +4,7 @@
 //! The hooks open a socket that only the user can reach, and look into it once per frame.
 //! They undo everything once the connection ends, so nothing stays when this program closes or crashes.
 
+use std::char::REPLACEMENT_CHARACTER;
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -15,7 +16,7 @@ use std::{env, fs, process};
 const NUMBERS: usize = 10;
 /// Is how long a value is, which are its kind and its numbers.
 const VALUE: usize = 1 + NUMBERS * size_of::<f32>();
-/// Is how long the name of a scene can be, which comes before all messages.
+/// Is how many bytes the name of a scene has before all messages, which a longer one does not fit into.
 const SCENE: usize = 64;
 /// Starts a message with an edit.
 const EDIT: u8 = 0;
@@ -488,8 +489,12 @@ impl Inbox {
     /// Returns whether the edits are for the scene with this name.
     pub fn is_for(&self, scene: impl IntoIterator<Item = u16>) -> bool {
         let end = self.scene.iter().position(|byte| *byte == 0);
-        let name = String::from_utf8_lossy(&self.scene[..end.unwrap_or(self.scene.len())]);
-        !name.is_empty() && name.encode_utf16().eq(scene)
+        let name = &self.scene[..end.unwrap_or(self.scene.len())];
+        let scene = char::decode_utf16(scene).map(|part| part.unwrap_or(REPLACEMENT_CHARACTER));
+        let scene: String = scene.collect();
+        // The sender cuts off the end of a long one.
+        let start = scene.as_bytes().get(..SCENE).unwrap_or(scene.as_bytes());
+        !name.is_empty() && name == start
     }
 
     /// Returns the next object with its new place.
@@ -616,8 +621,12 @@ mod tests {
     }
 
     fn join(path: &Path) -> Sender {
+        join_scene(path, "pond")
+    }
+
+    fn join_scene(path: &Path, scene: &str) -> Sender {
         let stream = UnixStream::connect(path).unwrap();
-        Sender::new(stream, "pond").unwrap()
+        Sender::new(stream, scene).unwrap()
     }
 
     /// Returns this many senders and the other end, without any folder.
@@ -655,6 +664,19 @@ mod tests {
         assert_eq!(inbox.next_place(), None);
         assert_eq!(inbox.next_switch(), Some(([1; 16], false)));
         assert_eq!(inbox.next_switch(), None);
+    }
+
+    #[test]
+    fn edits_arrive_on_a_map_with_a_long_name() {
+        // Each letter has 3 bytes, so the last one is cut in half.
+        let scene = "池".repeat(30);
+        let (path, mut inbox) = open("scene");
+        let mut sender = join_scene(&path, &scene);
+        fs::remove_file(path).unwrap();
+        send(&mut sender, &[shift(1, 5.0)]);
+        inbox.look();
+        assert!(inbox.is_for(scene.encode_utf16()));
+        assert!(!inbox.is_for("池".encode_utf16()));
     }
 
     #[test]
