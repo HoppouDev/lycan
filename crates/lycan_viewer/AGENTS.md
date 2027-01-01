@@ -68,6 +68,7 @@ Whoever has the motions of a recording must use `everyone_in` instead of `everyo
 `keepers.rs` puts the shopkeepers of the map into their shops and decides whom they look at.
 In the game they only see the player at each computer, so here the followed person comes first, then whoever tries on clothes, then whoever has their attention already, and then whoever came first.
 It looks at who is near on a fixed grid of times from 68 seconds before the shown moment, so that a moment looks the same after a jump.
+The cat looks at the followed person or whoever is nearest, wherever they are, and leans in when anybody is near.
 `reel.rs` plays the animations of everyone who is no player, as `act.rs` does for players.
 `effects.rs` then lists all small effects of the moment for `lycan_render`, which works out their particles from when they began.
 Recordings say which face someone makes, so there are no rules for that either.

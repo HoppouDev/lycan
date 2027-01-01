@@ -1,8 +1,9 @@
-//! Lets shopkeepers look at somebody who is near them.
+//! Lets shopkeepers and the cat look at somebody.
 //!
 //! In the game they only react to the player at each computer, so everyone sees something else there.
 //! Here they have to choose, and prefer whoever the camera follows.
 
+use std::f32::consts::PI;
 use std::time::Duration;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -13,6 +14,7 @@ use lycan_recording::{METERS, MapId, PlayerId, UnixTime};
 use lycan_render::{Cast, Character, Land, Rig};
 
 use super::act::BEFORE;
+use super::gear::curve;
 use super::reel::{Reel, Span};
 use super::swing::Bones;
 use super::wake::on_map;
@@ -32,6 +34,10 @@ const EARLIER: Duration = Duration::from_secs(60).saturating_add(BEFORE);
 const PAUSE: Duration = Duration::from_secs(1);
 /// Is how long a look takes from one person to the next.
 const TURN: Duration = Duration::from_millis(500);
+/// Is how long the cat takes to change its mood.
+const CHANGE: Duration = Duration::from_millis(1300);
+/// Is how near somebody has to be for the cat to look at them, as a part of how near whoever it looks at is.
+const NEARER: f32 = 0.8;
 
 /// Is the shopkeeper with this number on the map.
 #[derive(Component, Debug)]
@@ -40,6 +46,7 @@ pub(crate) struct Attendant {
     number: usize,
     keeper: Keeper,
     gaze: Gaze,
+    mood: Mood,
 }
 
 /// Remembers to whom each shopkeeper of the map paid attention.
@@ -59,6 +66,21 @@ struct Attention {
     inside: Vec<PlayerId>,
     /// Are all who had the attention, with the time since 1970 from which on they did.
     who: Vec<(Duration, Option<PlayerId>)>,
+    /// Says whether anybody is near, with the time since 1970 from which on that is so.
+    company: Vec<(Duration, bool)>,
+    /// Is who is nearer to the cat than whoever it looks at, with the time since 1970 from which on they are.
+    rival: Option<(Duration, PlayerId)>,
+}
+
+/// Is how much the cat is interested in who is near, which changes slowly.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mood {
+    is_close: bool,
+    /// Is the time since 1970 at which this began.
+    since: Duration,
+    /// Are the shares of its face and of its body that are interested, as they were then.
+    before: [f32; 2],
+    now: [f32; 2],
 }
 
 /// Is where somebody looks, which goes over to another place slowly.
@@ -109,6 +131,7 @@ pub(crate) fn arrive(
                 number,
                 keeper: *keeper,
                 gaze: Gaze::default(),
+                mood: Mood::default(),
             },
             Character {
                 species: keeper.species,
@@ -165,8 +188,10 @@ pub(crate) fn attend(
             number,
             keeper,
             gaze,
+            mood,
         } = &mut *attendant;
-        let eyes = cast.attachment(species, "look");
+        let is_cat = species == Species::Cat;
+        let eyes = cast.attachment(species, if is_cat { "eyes_origin" } else { "look" });
         reel.go_to(now, animations, |actor, span| {
             let who = attentions.who(*number, span.to);
             let head = who.and_then(|who| {
@@ -176,15 +201,32 @@ pub(crate) fn attend(
             gaze.follow(span, who, head);
             let eyes = eyes.map(|eyes| place_of(eyes, &body.bones, &actor.pose(animations)));
             let target = keeper.place.inverse().transform_point3(gaze.now.place);
-            let values = [
-                ("Active", Value::Flag(who.is_some())),
-                ("LookTarget", Value::Way(target - eyes.unwrap_or_default())),
-                ("LookWeight", Value::Number(gaze.now.weight)),
-            ];
+            let way = Value::Way(target - eyes.unwrap_or_default());
+            let weight = Value::Number(gaze.now.weight);
+            let values = if is_cat {
+                mood.follow(span, attentions.has_company(*number, span.to));
+                let lean = Value::Number(mood.now[1]);
+                [
+                    ("lean", lean),
+                    ("look_target", way),
+                    ("look_weight", weight),
+                ]
+            } else {
+                let is_active = Value::Flag(who.is_some());
+                [
+                    ("Active", is_active),
+                    ("LookTarget", way),
+                    ("LookWeight", weight),
+                ]
+            };
             for (name, value) in values {
                 actor.set(animations, name, value);
             }
         });
+        if is_cat && reel.is_new {
+            let morphs = cast.morphs(species).iter();
+            reel.pose.morphs = morphs.map(|name| mood.morph(name)).collect();
+        }
     }
 }
 
@@ -255,17 +297,35 @@ impl Attentions {
                 let near = near.filter(|one| is_inside(&keeper.reach, on_map(one.place)));
                 let near: Vec<PlayerId> = near.map(|someone| someone.player).collect();
                 let shops = |player| keeper.species == Species::Hamster && room.dresses(player, at);
-                attention.step(at, &near, room.followed, shops);
+                if keeper.species == Species::Cat {
+                    let cat = Vec3::from(keeper.place.translation);
+                    let gaps = people.iter();
+                    let gaps = gaps.map(|one| (one.player, on_map(one.place).distance(cat)));
+                    attention.watch(at, &gaps.collect::<Vec<_>>(), room.followed);
+                } else {
+                    attention.step(at, &near, room.followed, shops);
+                }
+                attention.note_company(at, !near.is_empty());
             }
         }
     }
 
     /// Returns to whom a shopkeeper pays attention at a time since 1970.
     fn who(&self, keeper: usize, at: Duration) -> Option<PlayerId> {
-        let who = &self.all.get(keeper)?.who;
-        let next = who.partition_point(|(since, _)| *since <= at);
-        who[next.checked_sub(1)?].1
+        latest(&self.all.get(keeper)?.who, at)?
     }
+
+    /// Returns whether anybody is near a shopkeeper at a time since 1970.
+    fn has_company(&self, keeper: usize, at: Duration) -> bool {
+        let company = self.all.get(keeper).map(|attention| &attention.company);
+        company.and_then(|company| latest(company, at)) == Some(true)
+    }
+}
+
+/// Returns the last of some values that are there from a time since 1970 on.
+fn latest<T: Copy>(values: &[(Duration, T)], at: Duration) -> Option<T> {
+    let next = values.partition_point(|(since, _)| *since <= at);
+    Some(values[next.checked_sub(1)?].1)
 }
 
 impl Attention {
@@ -299,6 +359,104 @@ impl Attention {
         if next != now && !waits {
             self.who.push((at, next));
         }
+    }
+
+    /// Chooses at whom the cat looks from a time since 1970 on, from how far everyone is away then.
+    ///
+    /// In the game it looks at the player at each computer, wherever they are.
+    fn watch(&mut self, at: Duration, people: &[(PlayerId, f32)], followed: PlayerId) {
+        let now = self.who.last().and_then(|(_, who)| *who);
+        let gap = |player| {
+            let found = people.iter().find(|(one, _)| Some(*one) == player);
+            found.map(|(_, gap)| *gap)
+        };
+        let nearest = people.iter().min_by(|a, b| a.1.total_cmp(&b.1));
+        let next = match (gap(Some(followed)), gap(now), nearest) {
+            (Some(_), ..) => Some(followed),
+            (None, Some(now_gap), Some((rival, gap))) if *gap < now_gap * NEARER => {
+                let since = self.rival.filter(|(_, last)| last == rival);
+                let (since, _) = *self.rival.insert(since.unwrap_or((at, *rival)));
+                if at >= since + PAUSE {
+                    Some(*rival)
+                } else {
+                    now
+                }
+            }
+            (None, Some(_), _) => {
+                self.rival = None;
+                now
+            }
+            (None, None, nearest) => nearest.map(|(player, _)| *player),
+        };
+        if next != now {
+            self.rival = None;
+            self.who.push((at, next));
+        }
+    }
+
+    /// Notes whether anybody is near from a time since 1970 on.
+    fn note_company(&mut self, at: Duration, has_company: bool) {
+        let last = self.company.last().map(|(_, has_company)| *has_company);
+        if last != Some(has_company) {
+            self.company.push((at, has_company));
+        }
+    }
+}
+
+impl Mood {
+    /// Goes on to the end of a step, in which somebody is close or not.
+    fn follow(&mut self, span: Span, is_close: bool) {
+        let goal = f32::from(u8::from(is_close));
+        if span.is_first {
+            *self = Mood {
+                is_close,
+                since: Duration::ZERO,
+                before: [goal; 2],
+                now: [goal; 2],
+            };
+            return;
+        }
+        if is_close != self.is_close {
+            *self = Mood {
+                is_close,
+                since: span.from,
+                before: self.now,
+                ..*self
+            };
+        }
+        let share = (span.to - self.since).div_duration_f32(CHANGE).min(1.0);
+        let shares = [curve(share, [0.0, 1.0], [PI, 0.0]), leaned(share)];
+        for ((now, before), share) in self.now.iter_mut().zip(self.before).zip(shares) {
+            *now = before.lerp(goal, share);
+        }
+    }
+
+    /// Returns how far a morph of the cat is.
+    ///
+    /// It only opens its mouth and drools in the menu of whoever sells to it, which nobody else can see.
+    fn morph(&self, name: &str) -> f32 {
+        match name {
+            "Eyes" => 0.4 * self.now[0],
+            "Brows" => self.now[0],
+            // This one hides a drop.
+            "drool" => 1.0,
+            _ => 0.0,
+        }
+    }
+}
+
+/// Returns how far the cat leaned toward somebody after a share of the time.
+fn leaned(share: f32) -> f32 {
+    /// Is the share of the time at which it leans the fastest.
+    const WHEN: f32 = 0.196_875;
+    /// Is how far and how fast it leans then.
+    const FAR: f32 = 0.172_304;
+    const FAST: f32 = 1.998_445;
+    let rest = 1.0 - WHEN;
+    if share < WHEN {
+        curve(share / WHEN, [0.0, FAR], [0.0, FAST * WHEN])
+    } else {
+        curve((share - WHEN) / rest, [FAR, 1.0], [FAST * rest, 0.0])
     }
 }
 
@@ -450,6 +608,57 @@ mod tests {
         assert_eq!(go(2.25, 3.0, Some(player(2)), heads[1]), (1.0, 20.0));
         assert_eq!(go(3.0, 3.25, None, None), (0.5, 20.0));
         assert_eq!(go(3.25, 4.0, None, None), (0.0, 20.0));
+    }
+
+    /// Lets people be so far away from the cat, and returns whom it looks at after all of that.
+    fn watched(steps: &[(f32, &[(usize, f32)])]) -> Option<PlayerId> {
+        let mut attention = Attention::default();
+        for (at, people) in steps {
+            let people = people.iter().map(|(one, gap)| (player(*one), *gap));
+            attention.watch(time(*at), &people.collect::<Vec<_>>(), ME);
+        }
+        attention.who.last()?.1
+    }
+
+    #[test]
+    fn the_cat_looks_at_the_nearest() {
+        let steps: [(f32, &[(usize, f32)]); 5] = [
+            (0.0, &[(1, 100.0), (2, 120.0)]),
+            (1.0, &[(1, 100.0), (2, 90.0)]),
+            (3.0, &[(1, 100.0), (2, 70.0)]),
+            (3.75, &[(1, 100.0), (2, 70.0)]),
+            (4.0, &[(1, 100.0), (2, 70.0)]),
+        ];
+        assert_eq!(watched(&steps[..1]), Some(player(1)));
+        assert_eq!(watched(&steps[..4]), Some(player(1)), "not yet");
+        assert_eq!(watched(&steps), Some(player(2)));
+        assert_eq!(watched(&[(0.0, &[(0, 900.0), (1, 5.0)])]), Some(ME));
+        assert_eq!(watched(&[(0.0, &[(1, 5.0)]), (1.0, &[])]), None);
+    }
+
+    #[test]
+    fn the_cat_leans_in_when_somebody_is_close() {
+        let mut mood = Mood::default();
+        let mut go = |from: f32, to: f32, is_close| {
+            let span = Span {
+                from: time(from),
+                to: time(to),
+                is_first: from == 0.0,
+            };
+            mood.follow(span, is_close);
+            mood
+        };
+        assert_eq!(go(0.0, 0.1, false).now, [0.0; 2]);
+        let [face, lean] = go(1.0, 1.256, true).now;
+        assert!((lean - 0.1723).abs() < 2e-3, "{lean}");
+        assert!(face > 2.0 * lean, "{face}");
+        let close = go(1.3, 2.4, true);
+        assert!(close.now[1] > 0.999);
+        assert!((close.morph("Eyes") - 0.4).abs() < 1e-3);
+        assert_eq!([close.morph("drool"), close.morph("Mouth")], [1.0, 0.0]);
+        let back = go(3.0, 3.1, false).now;
+        assert!(back[0] < 1.0 && back[1] > 0.9, "{back:?}");
+        assert!(go(3.1, 4.4, false).now[1] < 1e-3);
     }
 
     #[test]

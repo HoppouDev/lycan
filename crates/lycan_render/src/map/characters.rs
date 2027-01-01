@@ -249,6 +249,12 @@ impl Cast {
         self.shared.get(&species)?.wardrobe.pieces.first()
     }
 
+    /// Returns the names of the morphs of a species, in the order of its `MorphWeights`.
+    pub fn morphs(&self, species: Species) -> &[String] {
+        let shared = self.shared.get(&species);
+        shared.map_or(&[], |shared| &shared.wardrobe.morphs)
+    }
+
     /// Returns a named place on the body of a species.
     pub fn attachment(&self, species: Species, name: &str) -> Option<&Bone> {
         let places = &self.shared.get(&species)?.wardrobe.attachments;
