@@ -80,19 +80,26 @@ impl Objects {
         let known = self.classes.borrow().get(&start).map(Arc::clone);
         let class = match known {
             Some(class) => class,
-            None => {
-                let class = Arc::new(Class::of(sbox, &self.map, at)?);
-                self.classes.borrow_mut().insert(start, Arc::clone(&class));
-                class
-            }
+            None => Arc::new(Class::of(sbox, &self.map, at)?),
         };
         let bytes = sbox.read_bytes(at, class.size)?;
-        // The game can put something else there between the two reads.
-        let found = bytes.first_chunk().map(|start| u64::from_le_bytes(*start));
-        match found.map(|start| start & UNMARKED) == Some(start) {
-            true => Ok(Object { at, class, bytes }),
-            false => Err(Error::NoObject(format!("the object at {at} was moved"))),
+        self.keep(start, Object { at, class, bytes })
+    }
+
+    /// Returns an object and remembers its class, if it still starts like before its class was looked up.
+    fn keep(&self, start: u64, object: Object) -> Result<Object> {
+        // The game can put something else there between two reads, whose class would be the wrong one.
+        let found = object.bytes.first_chunk();
+        let found = found.map(|start| u64::from_le_bytes(*start) & UNMARKED);
+        if found != Some(start) {
+            let at = object.at;
+            return Err(Error::NoObject(format!("the object at {at} was moved")));
         }
+        let mut classes = self.classes.borrow_mut();
+        classes
+            .entry(start)
+            .or_insert_with(|| Arc::clone(&object.class));
+        Ok(object)
     }
 }
 
@@ -172,5 +179,23 @@ mod tests {
         let error = object.get::<i32>("Bait").unwrap_err();
         assert_eq!(error.to_string(), "no field Bait");
         assert!(object.get::<[f32; 4]>("Place.X").is_err());
+    }
+
+    #[test]
+    fn only_an_object_that_stayed_tells_its_class() {
+        let objects = Objects::default();
+        let object = |start: u64| Object {
+            at: Addr::default(),
+            class: Arc::new(Class {
+                fields: HashMap::new(),
+                size: size_of::<u64>(),
+            }),
+            bytes: start.to_le_bytes().into(),
+        };
+        assert!(objects.keep(0x10, object(0x20)).is_err());
+        assert!(objects.classes.borrow().is_empty());
+        // The garbage collector marks objects with the lowest bits.
+        assert!(objects.keep(0x10, object(0x11)).is_ok());
+        assert!(objects.classes.borrow().contains_key(&0x10));
     }
 }
