@@ -249,7 +249,6 @@ fn solid(color: vec3<f32>, pixel: vec4<f32>, normal: vec3<f32>) -> vec3<f32> {
     let place = vec4<f32>(position_ndc_to_world(frag_coord_to_ndc(pixel)), 1.0);
     var surface = rough(place, pixel.xy, normalize(normal), color);
     surface.roughness = 0.5;
-    surface.is_solid = true;
     return shown(surface, light_on(surface));
 }
 

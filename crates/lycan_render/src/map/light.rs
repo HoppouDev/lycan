@@ -126,15 +126,19 @@ fn whole() -> CascadeShadowConfig {
 pub(super) fn begin(
     shadows: Res<Shadows>,
     mut suns: Query<(&GlobalTransform, &mut Cascades), With<MapSun>>,
-    views: Query<(&GlobalTransform, &MapView)>,
+    mut views: Query<(&GlobalTransform, &mut MapView)>,
 ) {
     let is_above = views.iter().any(|(_, view)| !view.has_perspective());
     let level = shadows.level().filter(|_| !is_above);
     for (sun, mut cascades) in &mut suns {
         for (view, parts) in &mut cascades.cascades {
-            let Ok((place, view)) = views.get(*view) else {
+            let Ok((place, mut view)) = views.get_mut(*view) else {
                 continue;
             };
+            let to_sun = *sun.back();
+            if view.sun != to_sun {
+                view.sun = to_sun;
+            }
             *parts = match level {
                 Some(level) => level.cascades(&view.clip, place, sun.rotation()),
                 None => (parts.iter())

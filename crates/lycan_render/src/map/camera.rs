@@ -33,6 +33,8 @@ const LARGEST: u32 = 4096;
 pub struct MapView {
     /// Is the projection of the parent.
     pub(super) clip: Mat4,
+    /// Points to the sun of the map.
+    pub(super) sun: Vec3,
     /// Is the texture of the sky, even where only haze has its colors.
     pub(crate) sky: Option<AssetId<Image>>,
 }

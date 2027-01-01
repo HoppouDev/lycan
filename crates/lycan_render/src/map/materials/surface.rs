@@ -11,6 +11,7 @@ use bevy::shader::ShaderRef;
 use lycan_map::{Bank, Kind, Plant};
 
 use super::{MARK, blend, clip_shadow, see_through};
+use crate::map::contact::CONTACT;
 use crate::map::haze::HAZE;
 
 const SHADER: &str = "embedded://lycan_render/map/materials/surface.wesl";
@@ -58,6 +59,9 @@ pub(crate) struct Surface {
     #[texture(13, dimension = "3d")]
     #[sampler(14)]
     haze: Option<Handle<Image>>,
+    /// Has the shadows of what is close.
+    #[texture(15)]
+    contact: Handle<Image>,
     style: Style,
     /// Is how far the wind can move it in inches.
     sway: f32,
@@ -175,6 +179,7 @@ impl Surface {
             bumps_2: None,
             bumps_3: None,
             haze: (color.w < 1.0).then_some(HAZE),
+            contact: CONTACT,
             style: Style {
                 is_two_sided: material.is_two_sided,
                 has_bumps: bumps.is_some(),

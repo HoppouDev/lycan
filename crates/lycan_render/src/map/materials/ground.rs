@@ -11,6 +11,7 @@ use bevy::shader::ShaderRef;
 use lycan_map::{Layer, Print};
 
 use super::clip_shadow;
+use crate::map::contact::CONTACT;
 use crate::map::prints::PRINTS;
 
 /// Is how many textures the shader has room for.
@@ -77,6 +78,8 @@ pub(crate) struct Painted {
     shoe_shades: Option<Handle<Image>>,
     #[uniform(28)]
     feet: Feet,
+    #[texture(30)]
+    contact: Handle<Image>,
 }
 
 /// Has what the shader needs to know about prints of bare feet and of shoes.
@@ -150,6 +153,7 @@ impl Painted {
             bumps_6: bumps(6),
             bumps_7: bumps(7),
             prints: PRINTS,
+            contact: CONTACT,
             paw_colors: of_print(0, |print| Some(print.colors)),
             paw_bumps: of_print(0, |print| Some(print.bumps)),
             paw_heights: of_print(0, |print| Some(print.heights)),

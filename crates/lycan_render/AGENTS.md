@@ -66,7 +66,11 @@ The sharpest part is drawn again with every movement, because plants sway in it,
 It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
 
 Those shadows miss what is thinner than a few centimeters, or as close as that to what is behind it, such as hair before a face.
-`contact.wesl` finds these in the depth of the picture like the game does, but only for solid surfaces that the sun reaches, because nothing else is in that depth.
+`contact/` finds these in the depth of the picture like the game does, and puts them into a picture that `surface.wesl` and `ground.wesl` read.
+It does so in a compute pass before anything is drawn, where 64 pixels on the same ray share what they read, because each has to look at 60 others.
+`blocks` cuts the picture into the strips for that, and its test checks that no pixel is left out.
+That picture only grows, in large steps, because all materials have to be prepared again for a new one.
+Only solid surfaces are in that depth, so balls of dust get no such shadows, and the lowest level leaves them out.
 
 Characters keep about half of their own colors, so their pixels have `MARK` as alpha, and `grade.wesl` looks for that.
 In haze they lose them, so `layer.rs` gives `draw_map` the haze after it noticed what changed, because voxels stay the same.
@@ -181,6 +185,7 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | `map/things.rs` | Shows what characters hold, and the tops of dandelions |
 | `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
+| `map/contact/` | Finds shadows of what is too thin or too close for those of the sun |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/blur/` | Makes the picture that glass and water show of what is behind them |
 | `map/sprites/` | Shows clouds, and lists small effects such as splashes |

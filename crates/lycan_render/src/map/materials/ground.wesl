@@ -36,6 +36,9 @@ struct Paint {
 @group(constants::MATERIAL_BIND_GROUP) @binding(17) var bumps_6: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(18) var bumps_7: texture_2d<f32>;
 
+/// Has how much light of the sun comes past what is close to each pixel.
+@group(constants::MATERIAL_BIND_GROUP) @binding(30) var contact: texture_2d<f32>;
+
 /// Is a place on the ground, with how far the next pixels are.
 struct Spot {
     uv: vec2<f32>,
@@ -232,7 +235,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let north = cross(level, east);
     let normal = normalize(east * mixed.bump.x - north * mixed.bump.y + level * mixed.bump.z);
     var surface = rough(in.world_position, in.position.xy, normal, mixed.color.rgb);
-    surface.is_solid = true;
+    surface.contact = textureLoad(contact, vec2<i32>(in.position.xy), 0).r;
     surface.level = level;
     surface.roughness = mixed.color.a;
     surface.shade = mixed.shade;

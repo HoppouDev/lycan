@@ -70,6 +70,8 @@ pub struct CrowdScene {
     scene: Scene,
     printed: Printed,
     camera: Motion,
+    /// Is where the camera stands at the beginning of each case.
+    home: Transform,
     /// Counts the frames since the last case began.
     frame: u32,
     times: Times,
@@ -137,6 +139,7 @@ impl CrowdScene {
             scene: Scene::of(stage),
             printed,
             camera: Motion::Rests,
+            home: Transform::default(),
             frame: 0,
             times: Times::default(),
         }
@@ -203,7 +206,8 @@ impl CrowdScene {
         };
         let middle = people.iter().max_by_key(|one| around(one.place));
         let eyes = middle.expect("someone should be there").place + Vec3::Y * EYES;
-        self.scene.pose = Transform::from_translation(eyes + ASIDE).looking_at(eyes, Vec3::Y);
+        self.home = Transform::from_translation(eyes + ASIDE).looking_at(eyes, Vec3::Y);
+        self.scene.pose = self.home;
     }
 
     /// Lets time go on for this many frames, and returns how long the graphics card took.
@@ -277,7 +281,7 @@ impl CrowdScene {
     /// Panics without a camera.
     pub fn save(&mut self, path: PathBuf) {
         self.camera = Motion::Rests;
-        self.stand();
+        self.scene.pose = self.home;
         self.scene.stage.world().resource_mut::<Playback>().moment = START;
         self.draw(WARM_UP);
         let world = self.scene.stage.world();

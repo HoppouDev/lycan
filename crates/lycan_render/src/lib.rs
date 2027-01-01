@@ -30,8 +30,8 @@ use bevy::render::extract_resource::ExtractResourcePlugin;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::load_shader_library;
 
-use self::map::blur;
 use self::map::haze::{self, Haze};
+use self::map::{blur, contact};
 
 pub use self::map::camera::{Backdrop, MapView, add_camera};
 pub use self::map::cascades::Shadows;
@@ -84,6 +84,7 @@ impl Plugin for RenderPlugin {
                     voxels::prepare,
                     edges::prepare,
                     blur::prepare,
+                    contact::prepare,
                     // Only Bevy's own pipeline tells whether shaders can have several pictures.
                     haze::prepare_passes.after(MeshPipelineSystems),
                 ),
@@ -113,6 +114,9 @@ impl Plugin for RenderPlugin {
                         .in_set(Core3dSystems::MainPass)
                         .after(main_opaque_pass_3d)
                         .before(main_transparent_pass_3d),
+                    contact::shade
+                        .after(Core3dSystems::Prepass)
+                        .before(Core3dSystems::MainPass),
                     haze::fill
                         .after(Core3dSystems::Prepass)
                         .before(Core3dSystems::MainPass),
@@ -174,6 +178,6 @@ fn embed_shaders(app: &mut App) {
     load_shader_library!(app, "map/materials/prints.wesl");
     load_shader_library!(app, "map/materials/probes.wesl");
     load_shader_library!(app, "map/materials/grade.wesl");
-    load_shader_library!(app, "map/materials/contact.wesl");
+    embedded_asset!(app, "map/contact/shade.wesl");
     load_shader_library!(app, "map/materials/units.wesl");
 }

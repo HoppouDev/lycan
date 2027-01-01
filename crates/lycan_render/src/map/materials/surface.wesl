@@ -82,6 +82,7 @@ struct Numbers {
     bumps_3: u32,
     haze: u32,
     haze_sampler: u32,
+    contact: u32,
 }
 
 /// Bevy binds the materials of all copies together if the graphics card can do that.
@@ -108,6 +109,7 @@ var<private> own: Numbers;
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var bumps_3: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(13) var haze: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(14) var haze_sampler: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(15) var contact: texture_2d<f32>;
 const own: Numbers = Numbers(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u);
 }
 
@@ -454,6 +456,15 @@ fn shimmering(in: VertexOutput, normal: vec3<f32>, color: vec3<f32>) -> Shining 
     return Shining(mixed, rainbow * narrow * layers[3].y * weight + rim);
 }
 
+/// Returns how much light of the sun comes past what is close to a pixel.
+@if(!PREPASS_PIPELINE)
+fn past_contact(pixel: vec2<f32>) -> f32 {
+    @if(BINDLESS)
+    return textureLoad(bindless_textures_2d[own.contact], vec2<i32>(pixel), 0).r;
+    @else
+    return textureLoad(contact, vec2<i32>(pixel), 0).r;
+}
+
 /// Returns the haze in front of something that light goes through.
 ///
 /// The picture already has the haze in front of everything else.
@@ -508,7 +519,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let paint = painted(in);
     let normal = normalize(in.world_normal) * select(-1.0, 1.0, is_front);
     var surface = rough(in.world_position, in.position.xy, normal, paint.rgb * look.color.rgb);
-    surface.is_solid = true;
+    surface.contact = past_contact(in.position.xy);
     surface.roughness = look.roughness;
     surface.metalness = look.metalness;
     surface.sun_shade = look.sun_shade;

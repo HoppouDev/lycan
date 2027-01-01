@@ -6,6 +6,7 @@ pub(crate) mod blur;
 pub(crate) mod camera;
 pub(crate) mod cascades;
 pub(crate) mod characters;
+pub(crate) mod contact;
 pub(crate) mod dew;
 pub(crate) mod haze;
 mod heights;
@@ -130,6 +131,7 @@ impl Plugin for MapPlugin {
                 light::create,
                 probes::prepare,
                 haze::prepare,
+                contact::create,
                 prints::prepare,
                 particles::follow::stop_clock,
             ),
@@ -160,6 +162,7 @@ impl Plugin for MapPlugin {
                     .chain()
                     .in_set(MapSystems::Aim),
                 rain::fill.after(EffectSystems::TickSpawners),
+                contact::grow.after(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
                 characters::notice.after(TransformSystems::Propagate),
                 (light::shine, dew::follow)

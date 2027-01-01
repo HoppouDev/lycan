@@ -33,7 +33,8 @@ fn softness() -> u32 {
 fn has_contact_shadows() -> bool {
     @if(SHADOW_FILTER_METHOD_HARDWARE_2X2)
     return false;
-    return is_whole() || softness() > 0u;
+    // From above, all rays of the sun are parallel, and the picture of these shadows has nothing.
+    return view.clip_from_view[3].w != 1.0 && (is_whole() || softness() > 0u);
 }
 
 /// Returns how long the rows for the width and the depth of a part are.
