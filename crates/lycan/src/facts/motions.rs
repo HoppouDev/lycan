@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lycan_recording::change::Channel;
-use lycan_recording::motion::{FACE, Motion, Setting};
+use lycan_recording::motion::{EYES, FACE, Motion, Setting};
 use mat::{Addr, Memory, Ptr64};
 
 use super::calls::LOST;
@@ -58,6 +58,8 @@ const SPEED: &str = "move_speed";
 
 /// Is how exact most numbers are, because finer ones tremble all the time.
 pub(super) const FINE: f32 = 0.02;
+/// Is how exact the places of eyes are, which move by 0.2 at most.
+const TINY: f32 = 0.005;
 /// Is how exact angles are.
 const COARSE: f32 = 1.0;
 /// Is how exact speeds are, whose smaller changes can't be seen.
@@ -368,6 +370,11 @@ impl Motions {
             values.push((name.to_owned(), Setting::Number(number)));
         }
         let face = look.follow(mouse, "FaceAnimationController")?;
+        let eyes: [f32; 2] = face.get("_eyeLookOffset._vec.X")?;
+        let weight = face.get("_eyeLookWeight")?;
+        for (name, number) in EYES.iter().zip(gaze(eyes, weight)) {
+            values.push(((*name).to_owned(), Setting::Number(number)));
+        }
         let face: Ptr64 = face.get("_faceOverride")?;
         let face = match face.is_null() {
             true => String::new(),
@@ -397,6 +404,14 @@ impl Motions {
         let step = if name == SPEED { ROUGH } else { FINE };
         Ok(Some(Setting::Number(rounded(entry.number(), step))))
     }
+}
+
+/// Returns where eyes look that have gone a share of the way to somebody, which starts and ends slowly.
+///
+/// The small movements that they always make are others at each computer, so they are left out.
+fn gaze(eyes: [f32; 2], weight: f32) -> [f32; 2] {
+    let share = weight * weight * (3.0 - 2.0 * weight);
+    eyes.map(|place| rounded(place * share, TINY))
 }
 
 /// Returns whether a stored value moves anything until it changes.
@@ -545,6 +560,15 @@ mod tests {
             let found = rounded(number, step);
             assert!((found - expected).abs() < 1e-5, "{number} became {found}");
         }
+    }
+
+    #[test]
+    fn eyes_go_to_somebody_and_back() {
+        let at = |weight| gaze([0.2, -0.1], weight)[0];
+        assert_eq!(at(0.0), 0.0);
+        assert!((at(0.5) - 0.1).abs() < 1e-5 && (at(1.0) - 0.2).abs() < 1e-5);
+        assert!(at(0.1) < 0.02 && at(0.9) > 0.18);
+        assert_eq!(gaze([f32::NAN, 0.1], 1.0)[0], 0.0);
     }
 
     const MODEL: &str = "Sandbox.Engine!Sandbox.SkinnedModelRenderer";

@@ -77,6 +77,7 @@ What they do comes from their motions, and is guessed from their places if a rec
 `reel.rs` plays the animations of everyone who is no player, as `act.rs` does for players, and lets those rest who are too far from the camera.
 `effects.rs` then lists all small effects of the moment for `lycan_render`, which works out their particles from when they began.
 Recordings say which face someone makes, so there are no rules for that either.
+They also say where eyes look, except for the small movements that `act.rs` adds, which are random at each computer in the game.
 They are capsules while there is no wardrobe, such as in other games.
 `Rest::is_live` lets the map go on for as long as there is one.
 `clock.rs` stops the clock of wind and water without a map.

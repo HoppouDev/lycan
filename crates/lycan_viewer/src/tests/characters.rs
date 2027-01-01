@@ -6,6 +6,7 @@ use std::{env, fs};
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::mesh::MeshTag;
 use bevy::mesh::morph::MorphWeights;
 use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
@@ -47,10 +48,26 @@ fn light(sun: [f32; 3]) -> Light {
 
 /// Returns the colors of a ball that is seen from the south, in these directions from its middle.
 fn colors_of(land: Land, directions: &[Vec3]) -> Vec<Srgba> {
+    colors_with_gaze(land, directions, Vec2::ZERO)
+}
+
+/// Returns the same for a face whose eyes look to the side and up by these shares.
+fn colors_with_gaze(land: Land, directions: &[Vec3], gaze: Vec2) -> Vec<Srgba> {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     world.insert_resource(land);
     put_camera(world, Transform::from_xyz(0.0, 0.0, 8.0));
+    if gaze != Vec2::ZERO {
+        draw(&mut stage, 5);
+        let world = stage.world();
+        let mut parts = world.query_filtered::<Entity, With<Mesh3d>>();
+        let parts: Vec<Entity> = parts.iter(world).collect();
+        let [x, y] = gaze.to_array().map(|place| (place * 32767.0) as i16 as u16);
+        for part in parts {
+            let tag = u32::from(x) | u32::from(y) << 16;
+            world.entity_mut(part).insert(MeshTag::new(tag));
+        }
+    }
     let picture = take_last_picture(&mut stage);
     let world = stage.world();
     let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
@@ -137,6 +154,28 @@ fn faces_have_their_pictures_in_order_and_lenses_only_tint_the_skin() {
     for (behind, bare) in behind.iter().zip([eye, iris, hidden]) {
         assert!(difference(*behind, bare) < 0.02, "{bare:?} is {behind:?}");
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn an_iris_moves_inside_of_its_half() {
+    // The mask lets the iris show in these two columns, but it only is in the second one.
+    let places = [9, 10].map(|column| {
+        let (north, east) = ((column as f32 + 0.5) / 16.0 * std::f32::consts::TAU).sin_cos();
+        vec3(east, 0.0, -north)
+    });
+    let is_blue = |gaze| {
+        let land = ball().lit(light([0.0, -0.8, 0.6]), [0.0; 3]);
+        let colors = colors_with_gaze(land.face(false), &places, vec2(gaze, 0.0));
+        colors
+            .iter()
+            .map(|color| color.blue > color.red + 0.3)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(is_blue(0.0), [false, true]);
+    assert_eq!(is_blue(0.125), [true, true]);
+    assert_eq!(is_blue(-0.125), [false, false]);
+    assert_eq!(is_blue(0.9), [false, false], "it left its half");
 }
 
 #[test]

@@ -10,6 +10,11 @@ use crate::change::{Change, Channel};
 /// The game does not count it as a value of its animations.
 pub const FACE: &str = "face";
 
+/// Are the values that say how far the eyes look to the side and up, as shares of half a face.
+///
+/// The game does not count them as values of its animations either.
+pub const EYES: [&str; 2] = ["eye_x", "eye_y"];
+
 /// Counts the parts of a degree that a tilt has in a file.
 const TENTHS: f32 = 10.0;
 

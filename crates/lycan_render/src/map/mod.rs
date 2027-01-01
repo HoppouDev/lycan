@@ -142,6 +142,7 @@ impl Plugin for MapPlugin {
                 objects::carry,
                 outlines::draw,
                 characters::dress,
+                characters::look,
                 things::show,
                 line::draw,
                 particles::create,

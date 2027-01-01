@@ -10,6 +10,7 @@ use std::mem;
 use bevy::camera::primitives::{Aabb, MeshAabb};
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::MeshTag;
 use bevy::mesh::morph::{MeshMorphWeights, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
@@ -33,7 +34,7 @@ use super::things::{self, Things};
 /// They are only there while [`Cast`] has a wardrobe for their species, and then also have a [`Rig`].
 /// Those with morphs have `MorphWeights` then, in the order of the wardrobe.
 #[derive(Clone, Component, Debug, Default, Eq, PartialEq)]
-#[require(Transform, Visibility)]
+#[require(Gaze, Transform, Visibility)]
 pub struct Character {
     /// Says from which wardrobe they are.
     pub species: Species,
@@ -42,6 +43,10 @@ pub struct Character {
     /// Is the name of the face that they make for a while, and empty for their own.
     pub face: String,
 }
+
+/// Is how far the eyes of a character look to the side and up, as shares of half a face.
+#[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
+pub struct Gaze(pub Vec2);
 
 /// Has the bones of a character, which are in inches with z up, and keep their pose in a new outfit.
 ///
@@ -551,6 +556,23 @@ pub(super) fn dress(
     }
     if is_dressed {
         cast.fresh = FRESH;
+    }
+}
+
+/// Turns eyes to where they look, also those of new faces.
+pub(super) fn look(
+    mut commands: Commands,
+    characters: Query<(&Gaze, &Rig), Or<(Changed<Gaze>, Changed<Rig>)>>,
+) {
+    for (gaze, rig) in &characters {
+        // Another material for each place would be slow.
+        let [x, y] = gaze.0.to_array().map(|place| {
+            let place = place.clamp(-1.0, 1.0) * f32::from(i16::MAX);
+            u32::from((place as i16).cast_unsigned())
+        });
+        for face in &rig.faces {
+            commands.entity(*face).try_insert(MeshTag::new(x | y << 16));
+        }
     }
 }
 

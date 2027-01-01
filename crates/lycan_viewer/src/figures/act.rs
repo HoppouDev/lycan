@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use lycan_map::{Actor, Animations, Event, Pose, STEPS, Species, Value};
-use lycan_recording::motion::{FACE, Motion, Setting};
+use lycan_recording::motion::{EYES, FACE, Motion, Setting};
 use lycan_recording::{PlayerId, UnixTime};
-use lycan_render::{Cast, Character, Land, Rig};
+use lycan_render::{Cast, Character, Gaze, Land, Rig};
 
 use super::Figure;
+use super::animals::chance;
 use super::dandelions::Flights;
 use super::things::Swings;
 use crate::playback::guess::{APART, Guess};
@@ -75,6 +76,8 @@ pub(crate) struct Act {
     pose: Pose,
     /// Is the name of the face that they make, and empty for their own.
     face: Arc<str>,
+    /// Is where their eyes look, apart from their small movements.
+    eyes: Vec2,
     /// Is what happened in their animations in the last seconds, with the time since 1970.
     passed: VecDeque<(Duration, Event)>,
     /// Says whether something happened since the last step.
@@ -115,6 +118,7 @@ impl Act {
             self.flies = false;
             self.swings_along = false;
             self.face = Arc::default();
+            self.eyes = Vec2::ZERO;
             self.seat = Seat::default();
             self.passed.clear();
             for motion in script.motions.at(player, time(start)) {
@@ -242,6 +246,10 @@ impl Act {
                 name,
                 value: Setting::Text(face),
             } if *name == *FACE => self.face = face,
+            Motion::Value {
+                name,
+                value: Setting::Number(place),
+            } if EYES.contains(&&*name) => self.eyes[usize::from(*name == *EYES[1])] = place,
             Motion::Value { name, value } => {
                 if self.seat.note(&name, &value) {
                     let sits = Value::Flag(self.seat.sits());
@@ -260,6 +268,19 @@ impl Act {
             Motion::Tilt { .. } => {}
         }
     }
+}
+
+/// Returns where the eyes of somebody glance at a time since 1970, as they always do a little.
+fn glance(player: PlayerId, at: Duration) -> Vec2 {
+    /// Is how many seconds they stay on average.
+    const STAY: f64 = 1.2;
+    const MOST: Vec2 = vec2(0.0075, 0.005);
+    let turns = at.as_secs_f64() / STAY;
+    let turn = turns as u64;
+    let is_over = turns.fract() < f64::from(chance((player, turn)));
+    let turn = turn.saturating_sub(is_over.into());
+    let [x, y] = ["x", "y"].map(|way| chance((player, way, turn)) * 2.0 - 1.0);
+    vec2(x, y) * MOST
 }
 
 /// Returns a recorded value as animations know it.
@@ -300,7 +321,7 @@ pub(crate) fn act(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
     (cast, land, flights, swings): (Res<Cast>, Res<Land>, Res<Flights>, Res<Swings>),
-    mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character)>,
+    mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character, &mut Gaze)>,
     mut bones: Query<&mut Transform>,
 ) {
     let (Some(opened), Some(animations)) = (opened, cast.animations(Species::Mouse)) else {
@@ -317,17 +338,19 @@ pub(crate) fn act(
     };
     figures
         .par_iter_mut()
-        .for_each(|(figure, rig, mut act, _)| {
+        .for_each(|(figure, rig, mut act, ..)| {
             if rig.is_added() {
                 // These may be other animations than before.
                 *act = Act::default();
             }
             act.go_to(playback.moment, figure.0, script);
         });
-    for (_, rig, act, mut character) in &mut figures {
+    let now = opened.begin.since_epoch() + playback.moment;
+    for (figure, rig, act, mut character, mut gaze) in &mut figures {
         if !act.is_new {
             continue;
         }
+        gaze.set_if_neq(Gaze(act.eyes + glance(figure.0, now)));
         // A change would show the face again.
         if character.face != *act.face {
             (*act.face).clone_into(&mut character.face);
@@ -478,5 +501,32 @@ mod tests {
         // Once more is known, guesses must not get in the way.
         turns(&mut act, &waving(5000), [40_010]);
         assert!(act.guess.is_none());
+    }
+    #[test]
+    fn eyes_jump_a_little_but_are_the_same_at_the_same_moment() {
+        let places: Vec<Vec2> = (0..1200)
+            .map(|step| glance(PlayerId::YOU, Duration::from_millis(1_000_000 + step * 50)))
+            .collect();
+        assert!(
+            places
+                .iter()
+                .all(|place| place.abs().cmple(vec2(0.0075, 0.005)).all())
+        );
+        let jumps = places.windows(2).filter(|pair| pair[0] != pair[1]).count();
+        assert!((35..=65).contains(&jumps), "{jumps} jumps in a minute");
+        let again = glance(PlayerId::YOU, Duration::from_millis(1_005_000));
+        assert_eq!(again, places[100]);
+    }
+
+    #[test]
+    fn recorded_eyes_look_to_the_side() {
+        let animations = animations();
+        let mut act = Act::default();
+        for (name, place) in EYES.iter().zip([0.2, -0.1]) {
+            let value = Setting::Number(place);
+            let name = (*name).into();
+            act.apply(Motion::Value { name, value }, &animations);
+        }
+        assert_eq!(act.eyes, vec2(0.2, -0.1));
     }
 }

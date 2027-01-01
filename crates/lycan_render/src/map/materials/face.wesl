@@ -1,9 +1,10 @@
 //! Draws the faces of characters as the game does.
 //!
-//! This is `toon_face.shader` of the game, for a face that looks straight ahead.
+//! This is `toon_face.shader` of the game.
 
 import bevy_pbr::render::{
     forward_io::{FragmentOutput, VertexOutput},
+    mesh_functions::get_tag,
     mesh_view_bindings::view,
     view_transformations::depth_ndc_to_view_z,
 };
@@ -45,11 +46,20 @@ fn read(number: u32, sheet: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
     return textureSample(sheet, repeating, tile.xy + fract(uv) * tile.zw);
 }
 
+/// Returns the color of the irises, each of which stays in its half of the face wherever it looks.
+fn read_iris(uv: vec2<f32>, gaze: vec2<f32>) -> vec4<f32> {
+    let tile = look.tiles[2];
+    let side = step(0.5, fract(uv.x)) * 0.5;
+    let inside = saturate(vec2<f32>((fract(uv.x) - side) * 2.0, fract(uv.y)) + gaze);
+    let moved = vec2<f32>(inside.x * 0.5 + side, inside.y);
+    return textureSample(irises, repeating, tile.xy + moved * tile.zw);
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
     let eye = read(0u, eyes, in.uv);
     let mask = read(1u, eye_mask, in.uv);
-    var iris = read(2u, irises, in.uv);
+    var iris = read_iris(in.uv, unpack2x16snorm(get_tag(in.instance_index)));
     let more = read(3u, extra, in.uv);
     let lips = read(4u, mouth, in.uv);
     let brow = read(5u, eyebrows, in.uv);

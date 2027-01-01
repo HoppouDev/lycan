@@ -135,6 +135,7 @@ Those with morphs also have `MorphWeights` on their entity, which are 0 until so
 Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
 A new outfit replaces the clothes with those bones, so the pose stays.
 A new `Character::face` only replaces the material of the face, so nothing blinks.
+`Gaze` says where its eyes look, and reaches `face.wesl` as the `MeshTag` of the face, so all with the same face still share a material.
 Whatever they hold is a `Thing`, which is no part of an outfit, because a new outfit spawns all of its parts again.
 Whoever spawns one also moves it, and `Cast::grip` says where a rod belongs.
 

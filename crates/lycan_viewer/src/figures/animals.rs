@@ -356,7 +356,7 @@ fn does(name: &str, trick: &str, every: f32, span: Span) -> bool {
 }
 
 /// Returns a number from 0 to 1 that is always the same for the same input.
-fn chance(input: impl std::hash::Hash) -> f32 {
+pub(super) fn chance(input: impl std::hash::Hash) -> f32 {
     (hash(input) >> 40) as f32 / (1_u32 << 24) as f32
 }
 
