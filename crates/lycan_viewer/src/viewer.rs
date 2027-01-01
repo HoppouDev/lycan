@@ -128,6 +128,7 @@ impl Plugin for ViewerPlugin {
                         figures::act::act,
                         figures::keepers::arrive,
                         figures::keepers::attend,
+                        figures::animals::roam,
                         figures::reel::play,
                         figures::swing::swing,
                         figures::gear::hold,

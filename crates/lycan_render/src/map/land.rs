@@ -58,7 +58,7 @@ pub struct Land {
     pub(super) keepers: Vec<Keeper>,
     pub(super) weather: Option<Weather>,
     /// Is missing without a map.
-    heights: Option<Heights>,
+    pub(super) heights: Option<Heights>,
     /// Is missing without any painted ground.
     soil: Option<Soil>,
 }

@@ -580,6 +580,16 @@ impl Land {
         self.with(|ready| ready.keepers.push(keeper))
     }
 
+    /// Returns the same map with water everywhere at a height in meters, which is only known and not drawn.
+    pub fn with_water(mut self, height: f32) -> Self {
+        let mut heights = Heights::new(Vec3::splat(-400.0), Vec3::splat(400.0));
+        // One corner is far enough outside to cover the whole square, in the cells of the heights.
+        let corners = [vec2(-1.0, -1.0), vec2(1e5, -1.0), vec2(-1.0, 1e5)];
+        heights.fill(corners.map(|corner| corner.extend(height / METERS)), true);
+        self.heights = Some(heights);
+        self
+    }
+
     /// Returns the same map with balls of fur, which the wind moves by so many meters at their top.
     pub fn furry(self, push: f32) -> Self {
         self.with(|ready| {

@@ -3,6 +3,7 @@
 use std::f32::consts::TAU;
 use std::iter;
 
+use bevy::math::{Affine3A, Mat3A};
 use bevy::prelude::*;
 use bevy_hanabi::SpawnPoint;
 use lycan_recording::METERS;
@@ -89,6 +90,49 @@ impl Spray {
     };
 }
 
+/// Is one of the waves that a duck makes, seen from the duck.
+#[derive(Clone, Copy, Debug)]
+struct Wave {
+    place: Vec3,
+    turn: Quat,
+    /// Are how fast they fly along each axis, at least and at most.
+    speeds: [[f32; 2]; 3],
+    /// Is how much higher than wide they are at most, beyond being as high as wide.
+    stretch: f32,
+    /// Is how much larger they are, at least and at most.
+    sizes: [f32; 2],
+    /// Is how fast their time goes.
+    pace: f32,
+}
+
+/// Are the waves in front of a duck and on both of its sides.
+const WAVES: [Wave; 3] = [
+    Wave {
+        place: vec3(35.23, -1.75, 36.23),
+        turn: Quat::from_xyzw(0.0, -0.154_77, 0.0, 0.987_95),
+        speeds: [[10.0, 200.0], [-100.0, 100.0], [0.0; 2]],
+        stretch: 2.0,
+        sizes: [1.0; 2],
+        pace: 1.5 * 1.3,
+    },
+    SIDE,
+    Wave {
+        place: vec3(33.67, 37.41, 41.08),
+        turn: Quat::from_xyzw(0.0, 0.0, 1.0, 0.0),
+        ..SIDE
+    },
+];
+
+/// Is the wave on the right side.
+const SIDE: Wave = Wave {
+    place: vec3(33.67, -37.41, 41.08),
+    turn: Quat::IDENTITY,
+    speeds: [[-20.0, 150.0], [-100.0, 1.0], [0.0, 150.0]],
+    stretch: 0.0,
+    sizes: [0.7, 1.5],
+    pace: 1.5 * 1.1,
+};
+
 /// Returns random numbers that are always the same for the same seed.
 struct Chances(u32);
 
@@ -156,6 +200,7 @@ impl Effect {
                 found.extend(self.bubbles(velocity * vec3(1.2, 1.2, 0.1)));
                 found
             }
+            EffectKind::DuckSplash { velocity } => self.duck_splash(velocity),
             EffectKind::Splash => {
                 self.splash(&Spray::SMALL, self.ring(44.5, 0.45, Vec3::ZERO), Vec3::ZERO)
             }
@@ -255,6 +300,41 @@ impl Effect {
             one
         });
         all.chain([ring]).collect()
+    }
+
+    /// Returns the particles of `splash_duck_enter.prefab`, which all go along with the duck.
+    fn duck_splash(&self, velocity: Vec3) -> Vec<Birth> {
+        let middle = Affine3A::from_translation(vec3(-5.03, -1.75, 21.96));
+        let water = Effect {
+            place: self.place * middle,
+            ..*self
+        };
+        let mut chances = Chances(self.seed);
+        let mut found = vec![water.ring(355.0, 0.45, velocity)];
+        for wave in &WAVES {
+            let turn = self.place.matrix3.mul_mat3(&Mat3A::from_quat(wave.turn));
+            found.extend((0..20).map(|_| {
+                let mut between = |[low, high]: [f32; 2]| chances.between(low, high);
+                let start = Vec3::from_array(wave.speeds.map(&mut between));
+                let life = between([0.7, 1.5]);
+                let size = between(wave.sizes) * METERS;
+                let stretch = 1.0 + between([0.0, wave.stretch]);
+                let roll = between([-10.0, 10.0]).to_radians();
+                let alpha = between([0.028, 0.824]) * 0.45;
+                let around = Vec2::from_angle(between([0.0, TAU])) * 5.0;
+                let begin = around.extend(0.0) + chances.in_ball() * 10.0;
+                let aside = self.place.transform_vector3(wave.place) + turn * begin;
+                let mut one = self.particle(Sort::Spray, aside, turn * start, life / wave.pace);
+                one.point.color[3] = alpha;
+                one.point.shape = [16.76 * size, 95.36 * size, stretch, roll];
+                one.point.drift = on_view(velocity);
+                one.point.gravity = 100.0 * METERS;
+                one.point.damping = 0.3;
+                one.point.pace = wave.pace;
+                one
+            }));
+        }
+        found
     }
 
     /// Returns the bubbles that someone takes along into the water.
@@ -389,9 +469,8 @@ fn on_view(on_map: Vec3) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
+    use std::f32::consts::FRAC_PI_2;
     use std::time::Duration;
-
-    use bevy::math::Affine3A;
 
     use super::*;
 
@@ -428,6 +507,7 @@ mod tests {
         let velocity = vec3(0.0, 0.0, -300.0);
         for kind in [
             EffectKind::Dive { velocity },
+            EffectKind::DuckSplash { velocity },
             EffectKind::Splash,
             EffectKind::Ripple,
             EffectKind::Shake,
@@ -445,6 +525,30 @@ mod tests {
             assert!(effect(EffectKind::Biting).births(None, age).len() > 1);
             let fluff = effect(EffectKind::Shedding).births(None, age);
             assert!((1..=2).contains(&fluff.len()), "{} at once", fluff.len());
+        }
+    }
+
+    #[test]
+    fn a_duck_makes_waves_on_both_sides() {
+        let velocity = Vec3::Y * 50.0;
+        let splash = Effect {
+            // It looks to the north.
+            place: Affine3A::from_rotation_z(FRAC_PI_2),
+            ..effect(EffectKind::DuckSplash { velocity })
+        };
+        let births = splash.births(None, 0.0);
+        let sprays = births.iter().filter(|one| one.sort == Sort::Spray);
+        let places: Vec<_> = sprays
+            .map(|one| Vec3::from(one.point.place) / METERS)
+            .collect();
+        assert_eq!(places.len(), 60);
+        assert!(places.iter().all(|place| place.z < -18.0), "{places:?}");
+        let left = places.iter().filter(|place| place.x < -20.0).count();
+        let right = places.iter().filter(|place| place.x > 20.0).count();
+        assert_eq!([left, right], [20, 20]);
+        for birth in &births {
+            let drift = Vec3::from(birth.point.drift) / METERS;
+            assert!(drift.abs_diff_eq(Vec3::NEG_Z * 50.0, 1e-3), "{drift}");
         }
     }
 

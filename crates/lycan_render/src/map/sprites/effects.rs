@@ -40,6 +40,11 @@ pub enum EffectKind {
         /// Is in inches per second.
         velocity: Vec3,
     },
+    /// Is the splash of a duck that gets into the water, and goes on this fast.
+    DuckSplash {
+        /// Is in inches per second.
+        velocity: Vec3,
+    },
     /// Is a small splash, such as for a step in shallow water.
     Splash,
     /// Is a ring around a leg in deeper water.

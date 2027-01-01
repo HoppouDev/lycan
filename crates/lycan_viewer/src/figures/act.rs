@@ -250,15 +250,7 @@ impl Act {
                 if *name == *SITTING {
                     return;
                 }
-                let value = match value {
-                    Setting::Number(number) => Value::Number(number),
-                    Setting::Text(text) => Value::Name(text),
-                    Setting::Way { pitch, yaw } => {
-                        let [pitch, yaw] = [pitch, yaw].map(|angle| f32::from(angle).to_radians());
-                        Value::Way(Quat::from_euler(EulerRot::ZYX, yaw, pitch, 0.0) * Vec3::X)
-                    }
-                };
-                self.actor.set(animations, &name, value);
+                self.actor.set(animations, &name, self::value(value));
             }
             Motion::Signal { name, value, .. } => {
                 let value = value.map_or(Value::Flag(true), Value::Name);
@@ -266,6 +258,18 @@ impl Act {
             }
             // The whole figure tilts instead.
             Motion::Tilt { .. } => {}
+        }
+    }
+}
+
+/// Returns a recorded value as animations know it.
+pub(super) fn value(setting: Setting) -> Value {
+    match setting {
+        Setting::Number(number) => Value::Number(number),
+        Setting::Text(text) => Value::Name(text),
+        Setting::Way { pitch, yaw } => {
+            let [pitch, yaw] = [pitch, yaw].map(|angle| f32::from(angle).to_radians());
+            Value::Way(Quat::from_euler(EulerRot::ZYX, yaw, pitch, 0.0) * Vec3::X)
         }
     }
 }

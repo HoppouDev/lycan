@@ -92,6 +92,11 @@ impl Things {
         }
     }
 
+    /// Returns the place and the turn of something at a time since 1970, in meters with y up.
+    pub(crate) fn find(&self, name: &str, time: Duration) -> Option<(Vec3, Quat)> {
+        between(self.0.get(name)?, time)
+    }
+
     /// Returns everything that is there at a time since 1970, in no particular order.
     pub(crate) fn at(&self, time: Duration) -> impl Iterator<Item = Something> {
         self.0.iter().filter_map(move |(name, spots)| {

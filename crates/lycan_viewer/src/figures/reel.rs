@@ -23,6 +23,9 @@ pub(crate) struct Reel {
     pub(super) swings: Option<u32>,
 }
 
+/// Is how far from the camera somebody stops to move, in meters, because nobody sees it from there.
+const AFAR: f32 = 100.0;
+
 /// Is a step of an animation, as times since 1970.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Span {
@@ -33,6 +36,15 @@ pub(super) struct Span {
 }
 
 impl Reel {
+    /// Keeps the pose while somebody is too far from the camera, and returns whether that is so.
+    pub(super) fn rests(&mut self, place: Vec3, camera: Vec3) -> bool {
+        let is_far = place.distance_squared(camera) > AFAR * AFAR;
+        // Somebody who was never shown needs a pose first.
+        let rests = is_far && self.at.is_some();
+        self.is_new &= !rests;
+        rests
+    }
+
     /// Plays everything up to a time since 1970, for which `steer` sets the values before each step.
     pub(super) fn go_to(
         &mut self,
@@ -90,6 +102,17 @@ pub(crate) fn play(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_is_far_away_keeps_their_pose() {
+        let animations = Animations::sample(&[]);
+        let mut reel = Reel::default();
+        let camera = Vec3::X * 101.0;
+        assert!(!reel.rests(Vec3::ZERO, camera), "it has no pose yet");
+        reel.go_to(Duration::from_secs(20), &animations, |_, _| ());
+        assert!(!reel.rests(Vec3::X * 2.0, camera) && reel.is_new);
+        assert!(reel.rests(Vec3::ZERO, camera) && !reel.is_new);
+    }
 
     #[test]
     fn a_reel_goes_on_until_the_time_goes_back() {

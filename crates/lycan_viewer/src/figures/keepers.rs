@@ -22,7 +22,7 @@ use super::{Figure, HEAD, HEIGHT};
 use crate::camera::Followed;
 use crate::playback::{Playback, everyone_in, someone};
 use crate::recording::{Motions, Opened};
-use crate::view::VIEW_LAYER;
+use crate::view::{VIEW_LAYER, View};
 
 /// Is the time between two looks at who is near, which nobody crosses an area in.
 const STEP: Duration = Duration::from_millis(250);
@@ -154,7 +154,11 @@ pub(crate) fn attend(
     (cast, land, followed): (Res<Cast>, Res<Land>, Followed),
     mut attentions: ResMut<Attentions>,
     mut attendants: Query<(&mut Attendant, &mut Reel, Ref<Rig>)>,
-    (figures, bones): (Query<(&Figure, &Rig)>, Bones),
+    (figures, bones, view): (
+        Query<(&Figure, &Rig)>,
+        Bones,
+        Query<&GlobalTransform, With<View>>,
+    ),
 ) {
     let Some(opened) = opened.filter(|_| !land.keepers().is_empty()) else {
         return;
@@ -175,6 +179,7 @@ pub(crate) fn attend(
         let (_, rig) = figures.iter().find(|(figure, _)| figure.0 == player)?;
         Some(bones.on_map(*rig.bones.get(head?)?).place)
     };
+    let camera = view.single().ok();
     for (mut attendant, mut reel, rig) in &mut attendants {
         let species = attendant.keeper.species;
         let parts = (cast.animations(species)).zip(cast.body(species));
@@ -183,6 +188,10 @@ pub(crate) fn attend(
         };
         if rig.is_added() {
             *reel = Reel::default();
+        }
+        let place = lycan_recording::place(attendant.keeper.place.translation.into());
+        if camera.is_some_and(|camera| reel.rests(place, camera.translation())) {
+            continue;
         }
         let Attendant {
             number,
@@ -501,7 +510,7 @@ impl Gaze {
 }
 
 /// Returns whether somebody whose feet are at a place is partly in an area, which always stands upright.
-fn is_inside(reach: &Reach, feet: Vec3) -> bool {
+pub(super) fn is_inside(reach: &Reach, feet: Vec3) -> bool {
     let heights = reach.ends.map(|end| end.z);
     let [low, high] = [heights[0].min(heights[1]), heights[0].max(heights[1])];
     let gap = (low - feet.z - HEIGHT / METERS).max(feet.z - high).max(0.0);
