@@ -40,6 +40,7 @@ Use `Opened::captures` for where people are, and `Opened::known` for a moment th
 
 [lycan_render](../lycan_render/AGENTS.md) draws voxels and the map, and `camera::rest` tells it when a view comes to rest.
 With a map, the view is drawn with every refresh of the screen, whatever moves.
+`Desk::plan` starts each picture as soon as the window has the one before, because the world and the graphics card together may need longer than a refresh.
 `Settings::is_steady` draws it only 30 times in a second while the camera rests.
 `camera::rest` keeps this `BEAT`, and the window waits for it in `Desk::plan`.
 Without one, the camera is off when nobody moves, and nothing in 3D is drawn at all, also while time goes on.

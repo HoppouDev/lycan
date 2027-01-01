@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use bevy::math::{Rect, UVec2};
 use bevy::prelude::World;
-use lycan_window::MainWindow;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Timer, TimerMode, Window};
 
@@ -37,6 +36,13 @@ impl Default for Frames {
     }
 }
 
+/// Returns whether the view is drawn with every refresh of the screen.
+fn has_full_speed(stage: &mut Stage) -> bool {
+    let is_awake = stage.is_awake();
+    let motion = stage.world().resource::<Motion>();
+    is_awake && !motion.is_calm && !motion.has_beat
+}
+
 impl Desk {
     /// Lets the world go on without the window, which only draws again when it looks different.
     fn look_ahead(self: &Rc<Self>) {
@@ -49,39 +55,37 @@ impl Desk {
         }
         let begin = Instant::now();
         let mut stage = self.stage.borrow_mut();
+        self.frames.is_stale.set(false);
         self.note(window.window(), stage.world());
         if stage.update() || stage.has_drawn() {
             self.frames.is_ahead.set(true);
             window.window().request_redraw();
         } else {
-            self.plan(&window, &mut stage, begin);
+            self.plan(&mut stage, begin);
         }
     }
 
-    /// Tells the world whether it should be calm, and where held keys move the view.
+    /// Tells the world whether it should be calm, where the mouse is and where held keys move the view.
     fn note(&self, window: &Window, world: &mut World) {
         let has_focus = window.with_winit_window(|window| window.has_focus());
         let is_calm = world.resource::<Settings>().is_calm && has_focus == Some(false);
         world.resource_mut::<Motion>().is_calm = is_calm;
         world.insert_resource(self.held.drive());
+        world.resource_mut::<Mouse>().0 = self.pointer.hovers();
     }
 
     /// Asks for the next frame as soon as it may look different. `begin` is when this one began.
-    fn plan(self: &Rc<Self>, window: &MainWindow, stage: &mut Stage, begin: Instant) {
-        let window = window.window();
-        let is_awake = stage.is_awake();
-        let world = stage.world();
-        let motion = world.resource::<Motion>();
-        let wait = motion.wait();
-        if is_awake && !motion.is_calm && !motion.has_beat {
-            window.request_redraw();
+    fn plan(self: &Rc<Self>, stage: &mut Stage, begin: Instant) {
+        let wait = if has_full_speed(stage) {
+            // Work that waits for the screen and then takes longer than a refresh would miss every second one.
+            Duration::ZERO
+        } else if stage.is_awake() || stage.world().resource::<Playback>().is_playing {
+            let wait = stage.world().resource::<Motion>().wait();
+            wait.saturating_sub(begin.elapsed())
+        } else {
             return;
-        }
-        if !is_awake && !world.resource::<Playback>().is_playing {
-            return;
-        }
+        };
         let desk = Rc::downgrade(self);
-        let wait = wait.saturating_sub(begin.elapsed());
         self.frames
             .next
             .start(TimerMode::SingleShot, wait, move || {
@@ -105,7 +109,11 @@ impl Desk {
         let mut stage = self.stage.borrow_mut();
         let size = window.window().size();
         let size = UVec2::new(size.width, size.height);
-        let mut is_new = stage.resize(size, scale) | self.frames.is_stale.replace(false);
+        let is_ahead = self.frames.is_ahead.replace(false);
+        // At full speed, the next picture is early enough for what happened since this one.
+        let has_time = is_ahead && has_full_speed(&mut stage);
+        let mut is_new = stage.resize(size, scale);
+        is_new |= !has_time && self.frames.is_stale.replace(false);
         let room = window.get_room();
         let free = Rect::new(room.left, 0.0, size.x as f32 / scale, room.bottom);
         let world = stage.world();
@@ -113,17 +121,15 @@ impl Desk {
             world.insert_resource(Room(free));
             is_new = true;
         }
-        let is_ahead = self.frames.is_ahead.replace(false);
         if !is_new && !is_ahead && !stage.is_awake() {
             return;
         }
         let begin = Instant::now();
         self.note(window.window(), stage.world());
         if is_new || !is_ahead {
-            stage.world().resource_mut::<Mouse>().0 = self.pointer.hovers();
             stage.update();
         }
-        self.plan(&window, &mut stage, begin);
+        self.plan(&mut stage, begin);
         if let Some(picture) = stage.picture() {
             window.set_view(picture);
         }
