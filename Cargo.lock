@@ -2007,7 +2007,7 @@ dependencies = [
 [[package]]
 name = "clrhook"
 version = "0.1.0"
-source = "git+https://github.com/HoppouDev/clrhook.git#59029e8cf3294568d1623a977035ebd1f50e906d"
+source = "git+https://github.com/HoppouDev/clrhook.git#b745b26dab4d5559d0dfbc0dc1ec77d534465c09"
 dependencies = [
  "clr-profiler-il",
  "clr-profiler-sys",
