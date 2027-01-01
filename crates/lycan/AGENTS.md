@@ -69,8 +69,8 @@ This one looks up all objects of the map by their ids, and needs a player in Mou
 cargo test -p lycan objects_have_the_ids_of_the_running_game -- --ignored
 ```
 
-This one poses everyone with the animations of `lycan_map` and compares all bones with the game for half a minute, so it also needs the files of the game:
+These pose players, ducks and shopkeepers with the animations of `lycan_map` and compare all bones with the game for half a minute each, so they also need the files of the game:
 
 ```sh
-cargo test --release -p lycan everyone_is_posed_like_in_the_running_game -- --ignored
+cargo test --release -p lycan posed_like_in_the_running_game -- --ignored --test-threads=1
 ```

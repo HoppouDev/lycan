@@ -106,7 +106,7 @@ Until the game has made them, their `Reach` is `Soon`, and their changes wait.
 
 ### Layers
 
-Each layer of the view has a switch in `Settings`, such as `has_voxels` and `has_people`.
+Each layer of the view has a switch in `Settings`, such as `has_voxels`, `has_people` and `has_animals`.
 Hidden voxels are not built, because they take most of the memory and of the processor.
 `Built` is missing then, but `Places` always knows where people were.
 Their pass goes on with an empty box in `Rays`, because it also draws the map.

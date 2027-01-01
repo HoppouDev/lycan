@@ -460,7 +460,7 @@ fn signals(look: &Look) -> Result<Ptr64<Dictionary>> {
 #[cfg(test)]
 mod tests {
     use glam::{EulerRot, Quat, Vec3};
-    use lycan_map::{Actor, Animations, Value, Wardrobe};
+    use lycan_map::{Actor, Animations, Species, Value, Wardrobe};
 
     use super::super::{Fact, Word};
     use super::*;
@@ -547,6 +547,8 @@ mod tests {
         }
     }
 
+    const MODEL: &str = "Sandbox.Engine!Sandbox.SkinnedModelRenderer";
+
     /// Plays somebody along with the running game.
     struct Double {
         name: String,
@@ -585,6 +587,12 @@ mod tests {
             return Ok(None);
         }
         let model = look.follow(&animation, "PlayerModel")?;
+        Ok(Some(turns(look, &model)?.1))
+    }
+
+    /// Returns the name of the object with a model, and how each of its bones is turned by its name.
+    fn turns(look: &Look, model: &Object) -> Result<(String, HashMap<String, Quat>)> {
+        let name = |at: Addr| text(look.sbox, look.sbox.read::<GameObject>(at)?.name.into());
         let bones: Ptr64<Dictionary> = model.get("boneToGameObject")?;
         let bones: Dictionary = look.sbox.read(bones)?;
         let bones: Vec<DictionaryEntry> = entries(look.sbox, bones.entries, bones.count)?;
@@ -595,13 +603,12 @@ mod tests {
                 let Ok(transform) = object.get::<Ptr64>("_gameTransform") else {
                     continue;
                 };
-                let name = look.sbox.read::<GameObject>(at)?.name;
                 let local: [f32; 10] = look.read(transform)?.get("_targetLocal.Position._vec.X")?;
-                let turn = Quat::from_slice(&local[6..]);
-                turns.insert(text(look.sbox, name.into())?, turn);
+                turns.insert(name(at)?, Quat::from_slice(&local[6..]));
             }
         }
-        Ok(Some(turns))
+        let object: Ptr64<GameObject> = model.get("GameObject")?;
+        Ok((name(object.into())?, turns))
     }
 
     #[test]
@@ -674,5 +681,90 @@ mod tests {
         );
         // Nobody knows how far someone was with an animation at the first look, so a few are off for long.
         assert!(middle < 1.0 && most < 10.0);
+    }
+
+    #[test]
+    #[ignore = "needs the files of the game, and s&box running with a player in Mouse Fishing"]
+    fn animals_are_posed_like_in_the_running_game() {
+        const WARM_UP: f32 = 8.0;
+        const TIME: f32 = 40.0;
+        const SPECIES: [(&str, Species); 4] = [
+            ("duck", Species::Duck),
+            ("hamster", Species::Hamster),
+            ("rat", Species::Rat),
+            ("cat", Species::Cat),
+        ];
+
+        let wardrobes = SPECIES.map(|(_, species)| {
+            let wardrobe = Wardrobe::open_animal("puddle_pond", 64, species);
+            wardrobe.unwrap().unwrap()
+        });
+        let mut session = Session::find().unwrap();
+        let mut actors: HashMap<Guid, Actor> = HashMap::new();
+        let mut all: [Vec<f32>; 4] = Default::default();
+        let start = Instant::now();
+        let mut before = start;
+        while start.elapsed().as_secs_f32() < TIME {
+            let now = Instant::now();
+            let State::Playing(samples) = session.players().unwrap() else {
+                std::thread::sleep(INTERVAL);
+                continue;
+            };
+            let (_, things) = session.motions(&samples);
+            let seconds = (now - before).as_secs_f32();
+            before = now;
+            let look = session.look(&samples).1;
+            for model in look.components(MODEL).unwrap() {
+                let (name, turns) = turns(&look, &model).unwrap();
+                let Some(at) = SPECIES.iter().position(|(own, _)| *own == name) else {
+                    continue;
+                };
+                if turns.is_empty() {
+                    continue;
+                }
+                let animations = wardrobes[at].animations.as_ref().unwrap();
+                let id: Guid = model.get("_id._a").unwrap();
+                let actor = actors.entry(id).or_insert_with(|| Actor::new(animations));
+                let thing = things.iter().find(|thing| thing.model == Some(id));
+                for motion in thing.into_iter().flat_map(|thing| &thing.motions) {
+                    apply(actor, animations, motion.clone());
+                }
+                if thing.is_none() {
+                    for (name, entry) in stored::entries(&look, &model).unwrap() {
+                        let Some(name) = name.text() else { continue };
+                        let [x, y, z, _] = entry.numbers.map(f32::from_bits);
+                        let value = match name.to_lowercase().as_str() {
+                            "active" => Value::Flag(entry.integer() == 1),
+                            "looktarget" | "look_target" => Value::Way(Vec3::new(x, y, z)),
+                            _ => Value::Number(x),
+                        };
+                        actor.set(animations, &name, value);
+                    }
+                }
+                actor.step(animations, seconds);
+                if start.elapsed().as_secs_f32() < WARM_UP {
+                    continue;
+                }
+                let pose = actor.pose(animations).bones;
+                let bones = wardrobes[at].pieces[0].bones.iter().zip(&pose);
+                let apart = bones.filter_map(|(bone, placed)| {
+                    let turn = turns.get(&bone.name)?;
+                    Some(turn.normalize().angle_between(placed.turn).to_degrees())
+                });
+                let apart: Vec<f32> = apart.collect();
+                all[at].push(apart.iter().sum::<f32>() / apart.len() as f32);
+            }
+            session.wait(&samples, INTERVAL.saturating_sub(now.elapsed()));
+        }
+        for ((name, _), all) in SPECIES.iter().zip(&mut all) {
+            all.sort_unstable_by(f32::total_cmp);
+            let [middle, most] = [0.5, 0.95].map(|share| all[(all.len() as f32 * share) as usize]);
+            println!(
+                "{name}: {} looks, half below {middle}, 95 % below {most} degrees",
+                all.len()
+            );
+            // Nobody knows how far they were with a loop at the first look, and ducks paddle fast.
+            assert!(middle < 10.0 && most < 20.0, "{name} looks different");
+        }
     }
 }
