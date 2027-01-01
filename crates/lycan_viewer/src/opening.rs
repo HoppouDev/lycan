@@ -37,6 +37,18 @@ pub(crate) fn close(world: &mut World) {
     world.insert_resource(Status::Problem(NOTHING.to_owned()));
 }
 
+/// Shows neither a recording nor the running game any more, until another one is opened.
+fn leave(world: &mut World) {
+    voxels::clear(world);
+    world.remove_resource::<Places>();
+    world.remove_resource::<Opened>();
+    let mut painters = world.query_filtered::<Entity, With<Painter>>();
+    let painters: Vec<_> = painters.iter(world).collect();
+    for painter in painters {
+        world.despawn(painter);
+    }
+}
+
 /// Starts to read a recording.
 pub(crate) fn open(
     mut commands: Commands,
@@ -44,7 +56,6 @@ pub(crate) fn open(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     wake: Option<Res<Wake>>,
-    painters: Query<Entity, With<Painter>>,
     mut status: ResMut<Status>,
 ) {
     let Some(Open(source)) = asked.read().last() else {
@@ -59,12 +70,7 @@ pub(crate) fn open(
     let text = match source {
         Source::Live => {
             // The game may take long to appear, and the last recording would look like it.
-            commands.queue(voxels::clear);
-            commands.remove_resource::<Places>();
-            commands.remove_resource::<Opened>();
-            for painter in &painters {
-                commands.entity(painter).despawn();
-            }
+            commands.queue(leave);
             "Looking for the game"
         }
         _ => "Opening the recording",
@@ -137,6 +143,16 @@ pub(crate) fn receive(
             News::Game(game) => remote.meet(game),
             News::Waiting(text) => *status = Status::Working(text),
             News::Failed(why) => *status = Status::Problem(why),
+            News::NotOpened(why) => {
+                *status = Status::Problem(why);
+                commands.queue(|world: &mut World| {
+                    let opened = world.get_resource::<Opened>();
+                    // Nobody follows the game any more, and its last moment would look like now.
+                    if opened.is_some_and(|opened| opened.live.is_some()) {
+                        leave(world);
+                    }
+                });
+            }
             News::Found(found) => {
                 let is_known = |places: &Res<Places>| Arc::ptr_eq(&places.0, &found.0);
                 if !std::mem::replace(&mut *is_framed, true) {

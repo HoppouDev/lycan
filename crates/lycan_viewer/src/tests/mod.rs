@@ -9,6 +9,7 @@ mod glass;
 mod layers;
 mod light;
 mod objects;
+mod opening;
 mod prints;
 mod rest;
 mod voxels;

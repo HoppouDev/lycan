@@ -60,6 +60,8 @@ pub(crate) enum News {
     Waiting(String),
     /// Says why a recording can't be shown.
     Failed(String),
+    /// Says why a file can't be opened, after which no more news come.
+    NotOpened(String),
     /// Says where people were, which comes before any voxels.
     Found(Places),
     Built(Box<Built>),
@@ -183,7 +185,7 @@ fn read(source: Source, tell: impl Fn(News) -> ControlFlow<()> + Clone + Send + 
     // Nobody has to listen, because this is all.
     let _ = tell(match opened {
         Ok(opened) => News::Opened(opened),
-        Err(e) => News::Failed(format!(
+        Err(e) => News::NotOpened(format!(
             "Can't open the recording: {e}. Open another one with Ctrl+O."
         )),
     });
