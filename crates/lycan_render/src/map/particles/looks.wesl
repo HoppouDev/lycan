@@ -30,6 +30,9 @@ const TIP: f32 = 3.0;
 /// Is for how many seconds of its way the star of an explosion is longer.
 const BLUR: f32 = 0.008;
 
+/// Is how wide the picture of a spark is for its height, which has 12 by 64 pixels.
+const THIN: f32 = 12.0 / 64.0;
+
 /// Is a particle at the shown moment.
 struct Seen {
     place: vec3<f32>,
@@ -178,8 +181,10 @@ fn spark(seen: Seen, uv: vec2<f32>) -> Drawn {
     let full = seen.shape.x;
     let age = seen.share * seen.shape.y;
     let long = min(length(seen.velocity) * 0.1 * 0.8388 * min(age / 0.2, 1.0), full);
-    let size = vec2<f32>(min(full * flared(seen.share), long), long);
-    return along_way(seen, size, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, left(seen.share)));
+    let size = vec2<f32>(min(full * THIN * flared(seen.share), long), long);
+    // The bright end of the picture is at its bottom, and flies ahead.
+    let ahead = vec2<f32>(uv.x, 1.0 - uv.y);
+    return along_way(seen, size, ahead, seen.color * vec4<f32>(1.0, 1.0, 1.0, left(seen.share)));
 }
 
 /// Shows stars that shine, which are those of a flash, of an explosion, of a smaller one or at the tip of a rocket.
