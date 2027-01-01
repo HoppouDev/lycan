@@ -1,2 +1,2 @@
 [files]
-exclude = ["Cargo.lock"]
+exclude = ["Cargo.lock", "vendor/**"]

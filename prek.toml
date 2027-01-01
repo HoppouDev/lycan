@@ -4,7 +4,7 @@
 # The stage commit-msg is needed so `prek install` also wires up the cog hook.
 default_install_hook_types = ["pre-commit", "commit-msg"]
 # These are copies of the work of others, which stay as they are.
-exclude = "^crates/lycan_window/ui/(material|fonts|icons)/"
+exclude = "^(crates/lycan_window/ui/(material|fonts|icons)|vendor)/"
 
 [[repos]]
 repo = "builtin"

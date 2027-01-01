@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 # Keeps `cargo run` short, and lets `cargo build` also build the hooks, which `cargo run` leaves out.
 default-members = ["crates/lycan_hooks", "crates/lycan_viewer"]
 
@@ -31,6 +32,8 @@ bevy = {
     "zstd_rust",
   ]
 }
+# Moves particles with the graphics card, and `vendor` has our changes to it.
+bevy_hanabi = { version = "0.20.0", default-features = false, features = ["3d"] }
 bytemuck = { version = "1.25.2", features = ["derive", "extern_crate_alloc"] }
 # Lets Rust functions run when methods of the game do.
 clrhook = { git = "https://github.com/HoppouDev/clrhook.git" }
@@ -129,3 +132,6 @@ unsafe_op_in_unsafe_fn = "warn"
 inherits = "release"
 lto = true
 codegen-units = 1
+
+[patch.crates-io]
+bevy_hanabi = { path = "vendor/bevy_hanabi" }

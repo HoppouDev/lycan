@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fails when a comment is no sentence on a single line, a summary has several lines, or `//!` is missing.
-git ls-files -z '*.rs' '*.wesl' '*.slint' ':!crates/lycan_window/ui/material' | xargs -0 awk '
+git ls-files -z '*.rs' '*.wesl' '*.slint' ':!crates/lycan_window/ui/material' ':!vendor' | xargs -0 awk '
 function fail(why) { printf "%s:%d: %s: %s\n", FILENAME, FNR, why, $0; bad = 1 }
 FNR == 1 {
   before = ""; lines = 0

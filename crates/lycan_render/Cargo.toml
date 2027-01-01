@@ -11,6 +11,7 @@ samples = ["lycan_map/samples"]
 
 [dependencies]
 bevy.workspace = true
+bevy_hanabi.workspace = true
 bytemuck.workspace = true
 colorous.workspace = true
 half.workspace = true

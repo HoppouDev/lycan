@@ -1,5 +1,5 @@
 [global]
-exclude = ["crates/lycan_window/ui/material"]
+exclude = ["crates/lycan_window/ui/material", "vendor"]
 respect-gitignore = true
 flavor = "gfm"
 

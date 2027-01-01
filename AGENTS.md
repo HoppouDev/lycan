@@ -29,6 +29,7 @@ These folders are no source code of this project:
 - `decompiled` has the code of the game, to look up its classes.
 - `positions` has the recordings of the user, and `pictures` the pictures they saved.
 - `sbox` has the game itself.
+- `vendor` has the crates of others with our changes, which the `CHANGES.md` of each one lists.
 
 ## Commands
 
