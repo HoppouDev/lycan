@@ -225,6 +225,11 @@ fn flopped(corner: vec3<f32>, tag: u32) -> vec3<f32> {
     return vec3<f32>(moved.x, middle.y - bent.x, moved.z);
 }
 
+/// Returns a number of a color in the form in which light adds up.
+fn linear(curved: f32) -> f32 {
+    return select(pow((curved + 0.055) / 1.055, 2.4), curved / 12.92, curved <= 0.04045);
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     choose(packed.instance_index);
@@ -239,7 +244,15 @@ fn vertex(packed: Vertex) -> VertexOutput {
     @if(FISH)
     place = flopped(place, get_tag(packed.instance_index));
     out.world_position = mesh_position_local_to_world(world, vec4<f32>(place, 1.0));
-    @if(SWAYS) {
+    @if(FUR && VERTEX_COLORS)
+    let length = select(corner.color.r, linear(corner.color.r), look.strands.w > 0.5);
+    @if(FUR && VERTEX_COLORS && SWAYS) {
+        let at = corner.uv * look.wind.y + now() * 0.025 * look.wind.z;
+        let push = read_finest(own.extra, at).r * length * look.wind.x * INCH;
+        // The game adds the same number to x, y and z.
+        out.world_position += vec4<f32>(push, push, -push, 0.0);
+    }
+    @if(SWAYS && !FUR) {
         var delay = 0.0;
         @if(VERTEX_COLORS)
         delay = corner.color.r;
@@ -262,6 +275,8 @@ fn vertex(packed: Vertex) -> VertexOutput {
     out.world_tangent = mesh_tangent_local_to_world(world, corner.tangent, packed.instance_index);
     @if(VERTEX_COLORS)
     out.color = corner.color;
+    @if(FUR && VERTEX_COLORS)
+    out.color.r = length;
     @if(PLANT && VERTEX_COLORS && !PREPASS_PIPELINE)
     out.color.r = gust(on_map(out.world_position.xyz), corner.color.r);
     out.instance_index = packed.instance_index;
@@ -315,8 +330,7 @@ fn painted(in: VertexOutput) -> vec4<f32> {
     }
     @if(FUR) {
         let hair = read(own.noise, in.uv * look.strands.x).r;
-        let share = select(far, pow(far, 2.2), look.strands.w > 0.5);
-        if mix(hair, 1.0, look.strands.z) < share {
+        if mix(hair, 1.0, look.strands.z) < far {
             leave_out();
         }
         color = vec4<f32>(color.rgb * mix(1.0, hair, look.strands.y), 1.0);
@@ -499,6 +513,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     @if(FUR) {
         let edge = pow(1.0 - saturate(dot(normal, to_camera(in.world_position))), look.second_power);
         surface.color += look.second * saturate(edge / look.ends.x);
+        @if(BUMPS && VERTEX_TANGENTS)
+        surface.normal = bent(normalize(read(own.bumps, in.uv).rgb * 2.0 - 1.0), normal, in.world_tangent);
     }
     @if(BANK) {
         let bank = mixed(in);
@@ -507,7 +523,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         @if(VERTEX_TANGENTS)
         surface.normal = bent(bank.bump, normal, in.world_tangent);
     }
-    @if(BUMPS) {
+    @if(BUMPS && !FUR) {
         let bump = read(own.bumps, in.uv).rgb;
         surface.roughness = pow(bump.b, look.roughness_power);
         @if(VERTEX_TANGENTS)

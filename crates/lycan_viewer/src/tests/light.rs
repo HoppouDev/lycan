@@ -128,6 +128,33 @@ fn shadows_of_plants_only_sway_near_the_camera() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn fur_sways_more_at_its_tips() {
+    let [[top, bottom], [pushed_top, pushed_bottom]] = [0.0, 1.0].map(|push| {
+        let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+        let world = stage.world();
+        let ball = (Vec3::ZERO, Vec3::splat(4.0), false);
+        let land = Land::of(&[ball]).lit(light(), [1.0, 0.0, 0.0]);
+        world.insert_resource(land.furry(push));
+        put_camera(world, Transform::from_xyz(0.0, 0.0, 12.0));
+        let picture = take_last_picture(&mut stage);
+        let is_fur = |[x, y]: [u32; 2]| {
+            let color = color_at(&picture, uvec2(x, y));
+            color.red > 2.0 * color.blue.max(color.green) + 0.1
+        };
+        let rows = (0..picture.height())
+            .filter(|y| (0..picture.width()).any(|x| is_fur([x, *y])))
+            .collect::<Vec<_>>();
+        [rows[0], rows[rows.len() - 1]].map(|row| row as f32 / picture.height() as f32)
+    });
+    assert!(top - pushed_top > 0.05, "{top} only moved to {pushed_top}");
+    assert!(
+        (bottom - pushed_bottom).abs() < 0.01,
+        "{bottom} moved to {pushed_bottom}"
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn the_map_has_the_colors_of_the_game() {
     // These are the light of the pond in the game and its dirt, and what its shaders make of them.
     let light = lycan_map::Light {

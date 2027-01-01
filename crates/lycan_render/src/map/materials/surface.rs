@@ -89,6 +89,7 @@ struct Look {
     /// Are the speed, the size, the strength and the delay of the wind, or the repeats and the randomness of flowers.
     ///
     /// For fish, they are the middle from side to side and in height, the length, and how much they bend.
+    /// For fur, they are how far the wind moves the longest hair, and the repeats and the speed of its noise.
     wind: Vec4,
     /// Are the speed, the size and the strength of small movements.
     flutter: Vec4,
@@ -254,6 +255,14 @@ impl Surface {
                 look.ends = vec2(fur.rim_width.max(1e-3), 0.0);
                 look.least = HOLES;
                 self.noise = texture(fur.noise);
+                self.bumps = fur.bumps.and_then(texture);
+                self.style.has_bumps = self.bumps.is_some();
+                if let Some(breeze) = &fur.breeze {
+                    look.wind = vec4(breeze.push, breeze.repeats, breeze.pace, 0.0);
+                    self.extra = texture(breeze.noise);
+                    self.style.sways = true;
+                    self.sway = breeze.push.abs();
+                }
                 Some("FUR")
             }
             Kind::Bank(bank) => {

@@ -44,8 +44,8 @@ pub use crate::landscape::Fragment;
 pub use crate::light::Light;
 pub use crate::map::Map;
 pub use crate::material::{
-    Bank, BankLayer, Bend, Bumps, Face, Fish, Flow, Fur, Fuzz, Glass, Kind, Material, Pictures,
-    Plant, Shimmer, Shine, Skin, Tile, Varied, Water, Wind,
+    Bank, BankLayer, Bend, Breeze, Bumps, Face, Fish, Flow, Fur, Fuzz, Glass, Kind, Material,
+    Pictures, Plant, Shimmer, Shine, Skin, Tile, Varied, Water, Wind,
 };
 pub use crate::mesh::{Corners, Mesh};
 pub use crate::model::bones::{Bind, Bone};

@@ -123,7 +123,12 @@ impl Paint {
             mesh.remove_colors();
         }
         // Only bumps need to know where the texture goes.
-        if self.material.bumps.is_none() && !matches!(kind, Kind::Bank(_)) {
+        let has_bumps = match kind {
+            Kind::Bank(_) => true,
+            Kind::Fur(fur) => fur.bumps.is_some(),
+            _ => self.material.bumps.is_some(),
+        };
+        if !has_bumps {
             mesh.remove_tangents();
         }
         mesh.repeat_texture(self.repeat);
@@ -483,6 +488,32 @@ mod tests {
     }
 
     #[test]
+    fn fur_reads_its_wind() {
+        let wind = |push: f32| {
+            let settings = json!({
+                "m_shaderName": "shaders/fur.shader",
+                "m_floatParams": [
+                    { "m_name": "g_flWind", "m_flValue": push },
+                    { "m_name": "g_flWindFreq", "m_flValue": 0.5 },
+                ],
+                "m_textureParams": [
+                    { "m_name": "g_tFurNoise", "m_pValue": "noise.vtex" },
+                    { "m_name": "g_tNormal", "m_pValue": "bumps.vtex" },
+                ],
+            });
+            match read("fur", &settings).unwrap().material.kind {
+                Kind::Fur(fur) => fur,
+                other => panic!("{other:?} is no fur"),
+            }
+        };
+        let fur = wind(2.0);
+        assert_eq!(fur.bumps.as_deref(), Some("bumps.vtex"));
+        let breeze = fur.breeze.unwrap();
+        assert_eq!((breeze.push, breeze.repeats, breeze.pace), (2.0, 0.5, 0.36));
+        assert_eq!(wind(0.0).breeze, None);
+    }
+
+    #[test]
     fn only_some_materials_need_the_colors_of_corners() {
         let corners = Corners {
             positions: vec![Vec3::ZERO],
@@ -506,10 +537,12 @@ mod tests {
             rim_width: 1.0,
             shortest: 0.0,
             is_curved: false,
+            bumps: Some(String::new()),
+            breeze: None,
         });
         paint.dress(&mut mesh);
         let corners = mesh.corners();
-        assert_eq!(corners.colors.len(), 1);
+        assert_eq!((corners.colors.len(), corners.tangents.len()), (1, 1));
         assert_eq!(corners.uvs, [Vec2::new(2.0, 3.0)]);
         Paint::default().dress(&mut mesh);
         assert!(mesh.corners().colors.is_empty());

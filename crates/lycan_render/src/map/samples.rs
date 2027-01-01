@@ -3,6 +3,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ToExtents;
 use bevy::math::Affine3A;
+use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::render::render_resource::{TextureDimension, TextureFormat};
 use lycan_map::{
@@ -555,6 +556,43 @@ impl Land {
         self.with(|ready| {
             ready.images.push(pixel([255; 4]));
             ready.materials[0].kind = plant(color, 0, 0.0);
+        })
+    }
+
+    /// Returns the same map with balls of fur, which the wind moves by so many meters at their top.
+    pub fn furry(self, push: f32) -> Self {
+        self.with(|ready| {
+            let mut ball = ball(0);
+            for (mesh, _) in &mut ball.forms {
+                let places = mesh.attribute(Mesh::ATTRIBUTE_POSITION);
+                let places = places.and_then(VertexAttributeValues::as_float3);
+                let heights = places
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|place| place[2] + 0.5);
+                let colors: Vec<_> = heights.map(|height| [height, 0.0, 0.0, 1.0]).collect();
+                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+            }
+            ready.shapes[0] = ball;
+            ready.images.push(pixel([255; 4]));
+            ready.materials[0].texture = Some(0);
+            ready.materials[0].kind = lycan_map::Kind::Fur(lycan_map::Fur {
+                noise: 0,
+                repeats: 1.0,
+                darkness: 0.0,
+                rim: [0.0; 3],
+                rim_power: 1.0,
+                rim_width: 1.0,
+                shortest: 1.0,
+                is_curved: false,
+                bumps: None,
+                breeze: Some(lycan_map::Breeze {
+                    noise: 0,
+                    push: push / METERS,
+                    repeats: 1.0,
+                    pace: 1.0,
+                }),
+            });
         })
     }
 
