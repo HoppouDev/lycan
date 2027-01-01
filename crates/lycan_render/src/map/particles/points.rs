@@ -147,7 +147,7 @@ impl Effect {
             EffectKind::Dive { velocity } => {
                 let ring = self.ring(182.6, 0.45, velocity * 0.2);
                 let mut found = self.splash(&Spray::DIVE, ring, velocity * 0.5);
-                found.extend(self.bubbles(velocity * vec3(1.2, 1.2, 0.12)));
+                found.extend(self.bubbles(velocity * vec3(1.2, 1.2, 0.1)));
                 found
             }
             EffectKind::Splash => {
@@ -218,7 +218,7 @@ impl Effect {
         ring
     }
 
-    /// Returns a ring with splashes that fly up, and with whatever hit the water this fast.
+    /// Returns a ring with splashes that fly up, and aside with whatever hit the water this fast.
     fn splash(&self, spray: &Spray, ring: Birth, velocity: Vec3) -> Vec<Birth> {
         /// Is how fast the time of splashes goes.
         const PACE: f32 = 1.5;
@@ -227,7 +227,7 @@ impl Effect {
             let mut at_most = |most: f32, add: f32| chances.between(-most + add * 0.2, most + add);
             let sideways = [velocity.x, velocity.y].map(|add| at_most(spray.sideways, add));
             let [low, high] = spray.up;
-            let up = chances.between(low + velocity.z * 0.2, high + velocity.z);
+            let up = chances.between(low, high);
             let start = Vec2::from(sideways).extend(up) + chances.in_ball() * spray.anywhere;
             let begin = Vec2::from_angle(chances.between(0.0, TAU)) * spray.ring;
             let life = chances.between(spray.life[0], spray.life[1]);
@@ -445,6 +445,25 @@ mod tests {
         assert!(speed(Sort::Spray) > 0.0 && speed(Sort::Bubble) < -1.0);
         let ring = particles.iter().find(|one| one.sort == Sort::Ring).unwrap();
         assert!((ring.point.place[1] / METERS - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn bubbles_fly_where_the_dive_went() {
+        let velocity = vec3(300.0, 0.0, -400.0);
+        let particles = effect(EffectKind::Dive { velocity }).births(None, 0.05);
+        let speeds = |wanted| {
+            let all = particles.iter().filter(move |one| one.sort == wanted);
+            all.map(|one| Vec3::from(one.point.velocity) / METERS)
+        };
+        // All numbers are those that the game calculates from its prefab.
+        for speed in speeds(Sort::Bubble) {
+            assert!((32.0..=400.0).contains(&speed.x), "{speed} goes aside");
+            assert!((-280.0..=-78.0).contains(&speed.y), "{speed} goes down");
+        }
+        // How fast someone falls makes no splash fly lower.
+        for speed in speeds(Sort::Spray) {
+            assert!(speed.y > 44.85 - Spray::DIVE.anywhere, "{speed} goes up");
+        }
     }
 
     #[test]

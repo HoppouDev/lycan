@@ -19,15 +19,21 @@ use crate::stage::Stage;
 ///
 /// A wall of this color hides everything else.
 fn stage_with(kind: EffectKind, wall: f32) -> Stage {
+    let shape = (Vec3::Z * -3.0, vec3(40.0, 40.0, 0.1), false);
+    let land = Land::of(&[shape]).lit(light(), [wall; 3]);
+    stage_on(land, kind, Vec3::ZERO)
+}
+
+/// Shows an effect that begins on this map after 3 seconds.
+fn stage_on(land: Land, kind: EffectKind, place: Vec3) -> Stage {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
-    let shape = (Vec3::Z * -3.0, vec3(40.0, 40.0, 0.1), false);
-    world.insert_resource(Land::of(&[shape]).lit(light(), [wall; 3]));
+    world.insert_resource(land);
     let mut settings = world.resource_mut::<Settings>();
     (settings.has_voxels, settings.has_trails) = (false, false);
     world.resource_mut::<Playback>().pause();
     let begin = world.resource::<Opened>().begin.since_epoch() + Duration::from_secs(3);
-    world.spawn(Wake::of(begin, kind, Vec3::ZERO));
+    world.spawn(Wake::of(begin, kind, place));
     world
         .resource_mut::<Cast>()
         .show(Box::new(Costumes::sample()));
@@ -152,4 +158,25 @@ fn each_sort_has_its_own_picture() {
     assert!(red > 100, "only {red} pixels show the ring");
     let white = bright(&picture).1;
     assert!(white > 100, "only {white} pixels show splashes and bubbles");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn bubbles_show_through_water() {
+    /// Is the height of the water of the pond, and where its bed is the thickest, in inches.
+    const PLACES: [f32; 2] = [4.0 / 0.0254, 0.0];
+    // Splashes and rings are gone after a second, and everything is still in the bed after 50 ms.
+    let counts = [(PLACES[0], 4200), (PLACES[1], 3050)].map(|(height, millis)| {
+        let mut stage = stage_on(Land::pond(), DIVE, Vec3::Z * height);
+        let eye = Transform::from_xyz(0.0, 9.0, 0.0);
+        put_camera(stage.world(), eye.looking_at(Vec3::ZERO, Vec3::NEG_Z));
+        [2900, millis].map(|millis| {
+            go_to(&mut stage, millis);
+            draw(&mut stage, 2);
+            bright(&take_picture(&mut stage)).1
+        })
+    });
+    let [[before, in_water], [_, in_bed]] = counts;
+    assert!(in_water > before + 20, "{before} and then {in_water}");
+    assert_eq!(in_bed, before, "the bed hides none");
 }

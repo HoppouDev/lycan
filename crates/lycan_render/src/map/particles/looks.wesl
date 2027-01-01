@@ -74,10 +74,9 @@ fn ring(seen: Seen, uv: vec2<f32>) -> Drawn {
     return Drawn(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, -1.0), size, uv, color);
 }
 
-/// Shows bubbles, which fade out.
+/// Shows bubbles, which burst at the end instead of fading.
 fn bubble(seen: Seen, uv: vec2<f32>) -> Drawn {
-    let shown = 1.0 - smoothstep(0.0, 1.0, seen.share);
-    return facing(vec2<f32>(seen.shape.x), 0.0, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, shown));
+    return facing(vec2<f32>(seen.shape.x), 0.0, uv, seen.color);
 }
 
 /// Shows drops, which fly in their own direction and only turn around it.
