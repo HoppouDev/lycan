@@ -375,13 +375,14 @@ impl Watch {
         (facts.motions, facts.things)
     }
 
-    /// Reads only what people have for fishing, whether they slide and whether they dress, and leaves out what can't be read right now.
+    /// Reads only what people have for fishing, and whether they slide, fly or dress, and leaves out what can't be read right now.
     pub(crate) fn gear(&mut self, look: &Look) -> Vec<(usize, Gear)> {
         let mut facts = Facts::default();
         if look.is_mouse() {
             // Whatever is missing now most likely comes with the next look.
             let _ = fishing::read(look, &mut facts);
             let _ = moves::read(look, &mut facts);
+            let _ = moves::carried(look, &mut facts);
             if self.gear_looks.is_multiple_of(SECOND) {
                 let _ = fishing::gear(look, &mut facts);
                 let _ = looks::dressing(look, &mut facts);
@@ -485,6 +486,13 @@ mod tests {
                 }
                 things.extend(facts.things.into_iter().map(|thing| thing.name));
                 assert!(!session.outfits(&samples).is_empty());
+                let gear = session.gear(&samples).into_iter();
+                let fliers = gear.filter(|(_, gear)| matches!(gear, Gear::Flies(_)));
+                assert_eq!(
+                    fliers.count(),
+                    samples.len(),
+                    "the live view misses flights"
+                );
             }
             sleep(INTERVAL);
         }
