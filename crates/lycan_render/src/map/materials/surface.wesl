@@ -110,7 +110,7 @@ var<private> own: Numbers;
 @group(constants::MATERIAL_BIND_GROUP) @binding(13) var haze: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(14) var haze_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(15) var contact: texture_2d<f32>;
-const own: Numbers = Numbers(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u);
+const own: Numbers = Numbers(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u, 15u);
 }
 
 /// Finds the material of a copy, which has to happen before anything else.

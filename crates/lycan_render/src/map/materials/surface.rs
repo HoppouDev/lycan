@@ -420,3 +420,20 @@ impl Material for Surface {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Graphics cards that can't bind all materials together get this part of the shader, and few computers have one.
+    #[test]
+    fn every_number_of_a_material_has_a_binding() {
+        let shader = include_str!("surface.wesl");
+        let between = |start: &str, end: &str| {
+            let (_, rest) = shader.split_once(start).unwrap();
+            rest.split_once(end).unwrap().0
+        };
+        let fields = between("struct Numbers {", "}").matches(": u32").count();
+        let numbers = between("const own: Numbers = Numbers(", ")").split(", ");
+        let expected = (0..fields).map(|number| format!("{number}u"));
+        assert!(numbers.eq(expected));
+    }
+}
