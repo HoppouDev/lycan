@@ -39,10 +39,12 @@ pub(in crate::map) enum Sort {
     Ball,
     /// Is a piece of the top of a dandelion.
     Fluff,
+    /// Is a line along the way of someone who flies away.
+    Line,
 }
 
 impl Sort {
-    const ALL: [Sort; 7] = [
+    const ALL: [Sort; 8] = [
         Sort::Spray,
         Sort::Ring,
         Sort::Bubble,
@@ -50,6 +52,7 @@ impl Sort {
         Sort::Sparkle,
         Sort::Ball,
         Sort::Fluff,
+        Sort::Line,
     ];
 
     /// Returns how many of them can be there at once.
@@ -59,7 +62,7 @@ impl Sort {
         match self {
             Sort::Ring | Sort::Sparkle => 512,
             Sort::Drop => 1024,
-            Sort::Spray => 2048,
+            Sort::Spray | Sort::Line => 2048,
             Sort::Bubble | Sort::Ball | Sort::Fluff => 4096,
         }
     }
@@ -74,12 +77,13 @@ impl Sort {
             Sort::Sparkle => Sprite::Sparkle,
             Sort::Ball => Sprite::Noise,
             Sort::Fluff => Sprite::Fluff,
+            Sort::Line => Sprite::Line,
         }
     }
 
     /// Returns whether the light of the map falls on it, which the game leaves out for some.
     fn is_lit(self) -> bool {
-        !matches!(self, Sort::Drop | Sort::Sparkle | Sort::Fluff)
+        !matches!(self, Sort::Drop | Sort::Sparkle | Sort::Fluff | Sort::Line)
     }
 
     /// Returns the function in `looks.wesl` that shows it.
@@ -92,6 +96,7 @@ impl Sort {
             Sort::Sparkle => "sparkle",
             Sort::Ball => "ball",
             Sort::Fluff => "fluff",
+            Sort::Line => "line",
         }
     }
 

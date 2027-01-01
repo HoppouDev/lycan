@@ -68,6 +68,13 @@ pub enum EffectKind {
     Biting,
     /// Is the fluff that a dandelion loses in the wind, for as long as it stands.
     Shedding,
+    /// Is a piece of the dandelion with which someone flies.
+    Fluff,
+    /// Is a line that flies along with whoever flies away from here.
+    Line {
+        /// Is how fast they fly, in inches per second.
+        velocity: Vec3,
+    },
     /// Is the splash of a fish that leaves the water.
     Leap {
         /// Says whether it is a large one.
@@ -81,6 +88,8 @@ impl EffectKind {
     pub fn lasts(self) -> f32 {
         match self {
             EffectKind::Print { .. } => 12.0,
+            EffectKind::Fluff => 3.0,
+            EffectKind::Line { .. } => 0.4,
             _ => 2.5,
         }
     }

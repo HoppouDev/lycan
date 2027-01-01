@@ -11,6 +11,7 @@ use lycan_recording::{PlayerId, UnixTime};
 use lycan_render::{Cast, Character, Land, Rig};
 
 use super::Figure;
+use super::dandelions::Flights;
 use crate::playback::guess::{APART, Guess};
 use crate::playback::{Playback, place};
 use crate::recording::{Motions, Opened};
@@ -65,6 +66,8 @@ pub(crate) struct Act {
     at: Option<Duration>,
     /// Is how they seem to move, if nothing else is known.
     guess: Option<Guess>,
+    /// Says whether they fly with a dandelion, as far as that is a guess too.
+    flies: bool,
     seat: Seat,
     pose: Pose,
     /// Is the name of the face that they make, and empty for their own.
@@ -86,6 +89,7 @@ struct Script<'a> {
     opened: &'a Opened,
     motions: &'a Motions,
     land: &'a Land,
+    flights: &'a Flights,
 }
 
 impl Act {
@@ -107,6 +111,7 @@ impl Act {
         let from = last.unwrap_or_else(|| {
             self.actor = Actor::new(script.animations);
             self.guess = (!is_known).then(Guess::default);
+            self.flies = false;
             self.face = Arc::default();
             self.seat = Seat::default();
             self.passed.clear();
@@ -204,6 +209,15 @@ impl Act {
             self.actor
                 .signal(script.animations, name, Value::Flag(true));
         }
+        let flies = script.flights.flies(player, at);
+        if std::mem::replace(&mut self.flies, flies) != flies {
+            let lasts = Value::Number(f32::from(u8::from(flies)));
+            self.actor.set(script.animations, "action_loop", lasts);
+            if flies {
+                let action = Value::Name("DANDELION".into());
+                self.actor.signal(script.animations, "action", action);
+            }
+        }
     }
 
     /// Gives something that the game said to the animations.
@@ -251,7 +265,7 @@ pub(super) fn time(since_epoch: Duration) -> UnixTime {
 pub(crate) fn act(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
-    (cast, land): (Res<Cast>, Res<Land>),
+    (cast, land, flights): (Res<Cast>, Res<Land>, Res<Flights>),
     mut figures: Query<(&Figure, Ref<Rig>, &mut Act, &mut Character)>,
     mut bones: Query<&mut Transform>,
 ) {
@@ -264,6 +278,7 @@ pub(crate) fn act(
         opened: &opened,
         motions: &motions,
         land: &land,
+        flights: &flights,
     };
     figures
         .par_iter_mut()
@@ -328,11 +343,13 @@ mod tests {
     /// Goes to each moment in milliseconds, and returns by how many degrees the hand is turned there.
     fn turns(act: &mut Act, motions: &Motions, moments: impl IntoIterator<Item = u64>) -> Vec<f32> {
         let (animations, opened, land) = (animations(), open(), Land::default());
+        let flights = Flights::default();
         let script = Script {
             animations: &animations,
             opened: &opened,
             motions,
             land: &land,
+            flights: &flights,
         };
         let turn = |moment| {
             act.go_to(Duration::from_millis(moment), PlayerId::YOU, script);

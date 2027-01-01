@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use lycan_recording::METERS;
 use lycan_render::{Cast, Effect, EffectKind, Effects, Flops, Land, Scenery, Thing};
 
-use super::dandelions::shed;
+use super::dandelions::{Flights, shed};
 use super::dew::Dew;
 use super::gear::Glitter;
 use super::wake::Wake;
@@ -20,7 +20,7 @@ pub(crate) fn stir(
     opened: Option<Res<Opened>>,
     (cast, land, scenery): (Res<Cast>, Res<Land>, Res<Scenery>),
     wakes: Query<&Wake>,
-    dew: Res<Dew>,
+    (dew, flights): (Res<Dew>, Res<Flights>),
     shiny: Query<(&Glitter, &Thing, &Flops, &GlobalTransform)>,
     mut effects: ResMut<Effects>,
 ) {
@@ -45,6 +45,7 @@ pub(crate) fn stir(
     let all: Vec<_> = sparkles
         .chain(stirred)
         .chain(fluff)
+        .chain(now.into_iter().flat_map(|now| flights.effects(now)))
         .chain(dew.bursts.iter().copied())
         .collect();
     // Time goes on without any effects, which nobody has to know.

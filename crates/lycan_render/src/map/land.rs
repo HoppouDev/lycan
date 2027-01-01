@@ -53,7 +53,7 @@ pub struct Land {
     fresh: u32,
     pub(super) light: Light,
     pub(super) sky: Option<Handle<Image>>,
-    dandelions: Vec<Affine3A>,
+    pub(super) dandelions: Vec<Affine3A>,
     pub(super) weather: Option<Weather>,
     /// Is missing without a map.
     heights: Option<Heights>,

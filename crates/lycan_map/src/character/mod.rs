@@ -600,6 +600,7 @@ mod tests {
             "fx/splash_mouse.prefab, Bubbles: there is no prefab",
             "fx/shake_burst.prefab, shake_burst: there is no prefab",
             "prefabs/gameplay/entities/dandelion.prefab, FluffFx: there is no prefab",
+            "prefabs/gameplay/entities/dandelionspawn.prefab, SpeedLines: there is no prefab",
             "textures/dev/blue_noise_256.vtex: there is no texture",
         ];
         assert_eq!(wardrobe.problems, problems);

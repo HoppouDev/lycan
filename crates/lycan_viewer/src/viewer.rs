@@ -13,6 +13,7 @@ use lycan_render::{MapSystems, RenderPlugin};
 use crate::camera::{self, Click, Drive, Flight, Middle, Motion, Move, Pilot, Room, Stir, Touch};
 use crate::clock;
 use crate::figures;
+use crate::figures::dandelions::Flights;
 use crate::figures::dew::Dew;
 use crate::interface::parts::marks::Mouse;
 use crate::map::ReadingPlugin;
@@ -67,6 +68,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Motion>()
         .init_resource::<Room>()
         .init_resource::<Dew>()
+        .init_resource::<Flights>()
         .init_resource::<Middle>()
         .init_resource::<Saved>()
         .init_resource::<Remote>()
@@ -111,6 +113,7 @@ impl Plugin for ViewerPlugin {
                     figures::watch::watch,
                     (
                         figures::move_figures,
+                        figures::dandelions::fly,
                         figures::act::act,
                         figures::swing::swing,
                         figures::gear::hold,

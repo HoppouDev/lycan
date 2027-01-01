@@ -14,6 +14,12 @@ const BRIGHTEST: f32 = 8.0;
 const PICTURES: f32 = 36.0;
 const SHEET: f32 = 8.0;
 
+/// Is how much longer than wide the line of someone who flies away is.
+// Shortcut: the game blurs lines along their way instead, compare this with it once it runs.
+const LONG: f32 = 1.5;
+/// Is how far from what is behind them lines are as bright as anywhere, in inches.
+const SOFT: f32 = 27.48;
+
 /// Is a particle at the shown moment.
 struct Seen {
     place: vec3<f32>,
@@ -61,6 +67,13 @@ fn facing(size: vec2<f32>, roll: f32, uv: vec2<f32>, color: vec4<f32>) -> Drawn 
     return Drawn(right * turned.x + up * turned.y, up * turned.x - right * turned.y, size, uv, color);
 }
 
+/// Returns a square that lies along the way of a particle and only turns around it.
+fn along_way(seen: Seen, size: vec2<f32>, uv: vec2<f32>, color: vec4<f32>) -> Drawn {
+    let up = normalize(seen.velocity + vec3<f32>(0.0, 1e-6, 0.0));
+    let right = normalize(cross(up, view.world_position - seen.place));
+    return Drawn(right, up, size, uv, color);
+}
+
 /// Shows splashes, whose pictures go down one column after another.
 fn spray(seen: Seen, uv: vec2<f32>) -> Drawn {
     let share = seen.share;
@@ -94,9 +107,7 @@ fn drop(seen: Seen, uv: vec2<f32>) -> Drawn {
     // Those that someone shakes off grow and shrink again.
     let there = smoothstep(0.0, 0.4, share) * (1.0 - smoothstep(0.8, 1.0, share));
     let size = vec2<f32>(seen.shape.x * mix(1.0, there, seen.ramp));
-    let up = normalize(seen.velocity + vec3<f32>(0.0, 1e-6, 0.0));
-    let right = normalize(cross(up, view.world_position - seen.place));
-    return Drawn(right, up, size, uv, seen.color);
+    return along_way(seen, size, uv, seen.color);
 }
 
 /// Shows sparkles, which shine at once and get dim slowly.
@@ -119,6 +130,29 @@ fn left(share: f32) -> f32 {
 fn fluff(seen: Seen, uv: vec2<f32>) -> Drawn {
     let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left(seen.share));
     return facing(vec2<f32>(seen.shape.x), seen.shape.w, uv, color);
+}
+
+/// Shows lines along the way of someone who flies away.
+fn line(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let share = seen.share;
+    let early = vec2<f32>(0.1783, 1.0);
+    let late = vec2<f32>(0.4803, 0.9905);
+    var there = curve(vec2<f32>(0.0), early, vec2<f32>(12.7466, 0.0), share);
+    there = select(there, curve(early, late, vec2<f32>(0.0, -1.5366), share), share > early.x);
+    there = select(there, curve(late, vec2<f32>(1.0, 0.0), vec2<f32>(-1.5366, -1.3123), share), share > late.x);
+    let thick = vec2<f32>(0.15063, 1.0);
+    let thin = vec2<f32>(0.74389, 0.98043);
+    var width = curve(vec2<f32>(0.0), thick, vec2<f32>(9.3333, 0.5253), share);
+    width = select(width, curve(thick, thin, vec2<f32>(0.5253, -1.2672), share), share > thick.x);
+    width = select(width, curve(thin, vec2<f32>(1.0, 0.0), vec2<f32>(-1.2672, -4.1481), share), share > thin.x);
+    let size = vec2<f32>(1.0, LONG) * seen.shape.x * width;
+    return along_way(seen, size, uv, seen.color * vec4<f32>(1.0, 1.0, 1.0, saturate(there)));
+}
+
+/// Returns how much is left of something that fades where it gets close to what is behind it.
+fn soft(pixel: vec4<f32>) -> f32 {
+    let apart = depth_ndc_to_view_z(pixel.z) - depth_ndc_to_view_z(depth_behind(pixel.xy));
+    return saturate(apart / (SOFT * INCH));
 }
 
 /// Shows the balls of dust behind someone who slides, whose alpha says how many of their pixels are left.

@@ -26,7 +26,7 @@ const ATTRIBUTES: &[Attribute] = &[
 const FLIGHT: &str =
     "import lycan_render::map::particles::flight::{Flight, Forces, STEP, flown, steps_until};\n";
 
-const LOOKS: &str = "import lycan_render::map::particles::looks::{BRIGHTEST, Seen, SORT, in_air, is_solid, lit, solid};\n";
+const LOOKS: &str = "import lycan_render::map::particles::looks::{BRIGHTEST, Seen, SORT, in_air, is_solid, lit, soft, solid};\n";
 
 /// Lets balls vanish pixel by pixel, both in the prepass and in the picture.
 const KEPT: &str = "
@@ -156,7 +156,11 @@ pub(super) fn look(sort: Sort) -> Look {
                 true => "    color = lit(color, in.position);\n",
                 false => "",
             };
-            [PICTURE, light, AIR].concat()
+            let soft = match sort {
+                Sort::Line => "    color.a *= soft(in.position);\n",
+                _ => "",
+            };
+            [PICTURE, light, soft, AIR].concat()
         }
     };
     Look {

@@ -560,9 +560,10 @@ impl Land {
         })
     }
 
-    /// Returns the same map with a dandelion at a place in meters.
-    pub fn with_dandelion(self, place: Vec3) -> Self {
+    /// Returns the same map with a dandelion at a place in meters, which is also there before it is drawn.
+    pub fn with_dandelion(mut self, place: Vec3) -> Self {
         let place = vec3(place.x, -place.z, place.y) / METERS;
+        self.dandelions.push(Affine3A::from_translation(place));
         self.with(|ready| ready.dandelions.push(Affine3A::from_translation(place)))
     }
 

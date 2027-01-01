@@ -7,7 +7,7 @@ use lycan_recording::PlayerId;
 use lycan_recording::format::Entry;
 use lycan_recording::steps::{GAP, JUMP};
 
-use crate::recording::Opened;
+use crate::recording::{Motions, Opened};
 
 /// Is where someone is at a moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,7 +23,11 @@ pub(crate) struct Someone {
 
 /// Returns everyone on the shown map at a moment, between two captures if need be.
 pub(crate) fn everyone(opened: &Opened, moment: Duration) -> Vec<Someone> {
-    let motions = opened.motions();
+    everyone_in(opened, &opened.motions(), moment)
+}
+
+/// Does the same as [`everyone`] for a caller that has the motions already, which nobody can have twice at once.
+pub(crate) fn everyone_in(opened: &Opened, motions: &Motions, moment: Duration) -> Vec<Someone> {
     let now = opened.begin.since_epoch() + moment;
     pairs(opened, moment, |player, entries, share| {
         between(player, entries, share, motions.tilt(player, now))

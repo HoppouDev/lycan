@@ -170,6 +170,11 @@ impl Effect {
             EffectKind::Dust { ahead } => vec![self.dust(ahead)],
             EffectKind::Shake => self.shaken(),
             EffectKind::Burst => self.burst(),
+            EffectKind::Fluff => {
+                let wind = Vec3::Z * 44.57;
+                vec![self.fluff(4.7506, [100.0, 200.0], wind, [1.5, 3.0])]
+            }
+            EffectKind::Line { velocity } => vec![self.line(velocity)],
             EffectKind::Print { .. }
             | EffectKind::Sparkles { .. }
             | EffectKind::Waiting
@@ -308,6 +313,21 @@ impl Effect {
         fluff
     }
 
+    /// Returns one of the `SpeedLines` around the place where someone flies away this fast.
+    fn line(&self, velocity: Vec3) -> Birth {
+        let mut chances = Chances(self.seed);
+        let around = Vec2::from_angle(chances.between(0.0, TAU)) * 200.0;
+        let aside = around.extend(0.0) + chances.in_ball() * 100.0;
+        let life = chances.between(0.2, 0.4);
+        let mut faster = || chances.between(1.8, 3.0);
+        let velocity = velocity * vec3(faster(), faster(), faster());
+        let mut line = self.particle(Sort::Line, aside, velocity, life);
+        line.point.shape[0] = 28.66 * METERS;
+        let color = vec3(0.497_59, 0.572_09, 0.500_07).lerp(Vec3::ONE, chances.between(0.0, 1.0));
+        line.point.color = color.extend(1.0).to_array();
+        line
+    }
+
     /// Returns the drops of `dewburst.prefab`, which fall through the ground instead of bouncing.
     fn burst(&self) -> Vec<Birth> {
         let mut chances = Chances(self.seed);
@@ -413,6 +433,8 @@ mod tests {
             EffectKind::Shake,
             EffectKind::Burst,
             EffectKind::Dust { ahead: Vec3::X },
+            EffectKind::Fluff,
+            EffectKind::Line { velocity },
             EffectKind::Leap { is_large: true },
         ] {
             assert!(!effect(kind).births(None, 0.1).is_empty(), "{kind:?}");
