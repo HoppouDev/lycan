@@ -1,4 +1,4 @@
-//! Enlarges frames with half of the resolution, and helps Bevy's SMAA to make edges smooth.
+//! Enlarges frames with half of the resolution, helps Bevy's SMAA to make edges smooth, and shows the result.
 //!
 //! SMAA needs other colors than Bevy gives it.
 
@@ -7,6 +7,8 @@ use bevy::asset::load_embedded_asset;
 use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::prelude::*;
+use bevy::render::camera::ExtractedCamera;
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::texture_2d;
 use bevy::render::render_resource::{
     BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
@@ -15,10 +17,13 @@ use bevy::render::render_resource::{
     TextureView,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
+use bevy::render::texture::GpuImage;
 use bevy::render::view::ViewTarget;
 
+use crate::finish::shown;
+use crate::layer::Layer;
 use crate::rest::Rest;
-use crate::stroke::{Stroke, kept, paint};
+use crate::stroke::{Stroke, emptied, kept, paint};
 
 /// Has the pipelines that enlarge frames and bend their colors.
 #[derive(Debug, Resource)]
@@ -26,6 +31,9 @@ pub(super) struct Pass {
     layout: BindGroupLayoutDescriptor,
     enlarge: CachedRenderPipelineId,
     bend: CachedRenderPipelineId,
+    /// Shows the picture as it is.
+    plain: CachedRenderPipelineId,
+    /// Shows it after its colors were bent.
     unbend: CachedRenderPipelineId,
 }
 
@@ -42,7 +50,7 @@ pub(super) fn prepare(
         &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, picture),
     );
     let shader = load_embedded_asset!(assets.as_ref(), "edges.wesl");
-    let pipeline = |entry: &'static str| {
+    let pipeline = |entry: &'static str, format| {
         cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some(entry.into()),
             layout: vec![layout.clone()],
@@ -51,7 +59,7 @@ pub(super) fn prepare(
                 shader: shader.clone(),
                 entry_point: Some(entry.into()),
                 targets: vec![Some(ColorTargetState {
-                    format: TextureFormat::Rgba16Float,
+                    format,
                     blend: None,
                     write_mask: ColorWrites::ALL,
                 })],
@@ -61,9 +69,10 @@ pub(super) fn prepare(
         })
     };
     commands.insert_resource(Pass {
-        enlarge: pipeline("enlarge"),
-        bend: pipeline("bend"),
-        unbend: pipeline("unbend"),
+        enlarge: pipeline("enlarge", TextureFormat::Rgba16Float),
+        bend: pipeline("bend", TextureFormat::Rgba16Float),
+        plain: pipeline("plain", TextureFormat::Rgba8UnormSrgb),
+        unbend: pipeline("unbend", TextureFormat::Rgba8UnormSrgb),
         layout,
     });
 }
@@ -91,38 +100,53 @@ pub(super) fn bend(
     cache: Res<PipelineCache>,
     mut context: RenderContext,
 ) {
-    if let Some(pass) = pass {
-        pass.recolor(view.into_inner(), &cache, &mut context, pass.bend);
+    if let Some(pass) = pass
+        && let Some([bend, _]) = pass.bent(&cache)
+    {
+        let target = view.into_inner();
+        pass.repaint(target, &cache, &mut context, ("smaa colors", bend));
     }
 }
 
-/// Gives the picture its own colors back after SMAA.
-pub(super) fn unbend(
-    view: ViewQuery<&ViewTarget, With<Smaa>>,
+/// Shows the picture of a view, unless a single pass has drawn all of it already.
+pub(super) fn finish(
+    view: ViewQuery<(&ViewTarget, &ExtractedCamera, &Layer, &Rest, Has<Smaa>)>,
     pass: Option<Res<Pass>>,
     cache: Res<PipelineCache>,
+    images: Res<RenderAssets<GpuImage>>,
     mut context: RenderContext,
 ) {
-    if let Some(pass) = pass {
-        pass.recolor(view.into_inner(), &cache, &mut context, pass.unbend);
+    let (target, camera, layer, rest, is_smooth) = view.into_inner();
+    let (Some(pass), Some(onto)) = (pass, shown(target, camera, &images)) else {
+        return;
+    };
+    if layer.is_alone {
+        return;
     }
+    let bent = pass.bent(&cache).filter(|_| is_smooth);
+    let plain = || cache.get_render_pipeline(pass.plain);
+    let Some(pipeline) = bent.map(|[_, unbend]| unbend).or_else(plain) else {
+        rest.tell(true);
+        return;
+    };
+    let size = target.main_texture().size();
+    let group = pass.bind(context.render_device(), &cache, target.main_texture_view());
+    let stroke = Stroke {
+        name: "finish",
+        pipelines: &[pipeline],
+        before: None,
+        onto: emptied(onto),
+        depth: None,
+        size: uvec2(size.width, size.height),
+    };
+    paint(&mut context, (&group, &[]), stroke);
 }
 
 impl Pass {
-    /// Replaces all colors of a view, once both directions are ready.
-    fn recolor(
-        &self,
-        target: &ViewTarget,
-        cache: &PipelineCache,
-        context: &mut RenderContext,
-        pipeline: CachedRenderPipelineId,
-    ) {
-        let both = [self.bend, self.unbend].map(|pipeline| cache.get_render_pipeline(pipeline));
-        let ([Some(_), Some(_)], Some(pipeline)) = (both, cache.get_render_pipeline(pipeline))
-        else {
-            return;
-        };
-        self.repaint(target, cache, context, ("smaa colors", pipeline));
+    /// Returns what bends colors and what undoes that, once both are ready.
+    fn bent<'a>(&self, cache: &'a PipelineCache) -> Option<[&'a RenderPipeline; 2]> {
+        let pipeline = |id| cache.get_render_pipeline(id);
+        Some([pipeline(self.bend)?, pipeline(self.unbend)?])
     }
 
     /// Replaces the picture of a view with what a pipeline makes of it.

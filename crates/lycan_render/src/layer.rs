@@ -39,6 +39,8 @@ pub(super) struct Layer {
     /// Marks which of every second pixel are filled.
     pub(super) coarse_depth: TextureView,
     shown: Shown,
+    /// Says whether the view shows nothing but the map in this frame.
+    pub(super) is_alone: bool,
     /// Says whether the voxels were drawn since they had to change.
     pub(super) is_drawn: bool,
 }
@@ -119,6 +121,7 @@ impl Layer {
                 .map(|size| texture("coarse fog", size, TextureFormat::Rgba16Float)),
             coarse_depth: texture("coarse depth", half(size), CORE_3D_DEPTH_FORMAT),
             shown,
+            is_alone: false,
             is_drawn: false,
         }
     }

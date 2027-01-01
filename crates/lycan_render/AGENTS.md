@@ -19,6 +19,10 @@ No frame is mixed with others, so each one gets smooth edges from Bevy's `Smaa`,
 That compares colors as if they were spread as eyes see them, so `edges.rs` bends them before it and undoes that afterwards.
 Without this, edges in the dark stay jagged.
 
+No camera lets Bevy clear, tonemap or copy its picture, because each of these is a pass over every pixel.
+`finish.rs` clears it instead, and the last pass writes right into what the user sees, with the noise that hides steps between colors.
+If a view shows nothing but the map, `finish::choose` has `show_map` draw all of it in a single pass.
+
 ## Voxels
 
 Rays jump over everything that is empty or below the least level, by what `jumps.rs` in [lycan_volume](../lycan_volume/AGENTS.md) packs for the shader.
@@ -162,6 +166,7 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | --- | --- |
 | `lib.rs` | Adds all passes in their order |
 | `rest.rs`, `layer.rs`, `edges.rs` | Bring a view to rest, keep its pictures, and make its edges smooth |
+| `finish.rs`, `finish.wesl` | Begin and end the picture of each camera |
 | `stroke.rs` | Fills a picture with one pass |
 | `voxels/` | Keeps the voxels on the graphics card, and shows them as `surface.wesl`, `fog.wesl` or `flat.wesl` |
 | `voxels/rays.wesl`, `voxels/volume.wesl` | Send rays through the voxels, and find levels in them |

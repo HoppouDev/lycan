@@ -1,6 +1,7 @@
 //! Gives the picture of the map its final colors.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+import lycan_render::finish::dithered;
 import lycan_render::map::haze::look::hidden_at;
 import lycan_render::map::materials::grade::{MARK, graded};
 import lycan_render::map::materials::units::INCH;
@@ -31,4 +32,11 @@ fn map_color(pixel: vec2<i32>) -> vec4<f32> {
 fn draw_map(in: FullscreenVertexOutput) -> Drawn {
     let pixel = vec2<i32>(in.position.xy);
     return Drawn(map_color(pixel), depth_of_map(pixel));
+}
+
+/// Draws it right away as the user sees it, for a view without anything else.
+@fragment
+fn show_map(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let color = map_color(vec2<i32>(in.position.xy));
+    return vec4<f32>(dithered(color.rgb, in.position.xy), color.a);
 }

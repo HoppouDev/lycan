@@ -152,7 +152,7 @@ pub(crate) fn replace(
             &ExtractedCamera,
             &ExtractedView,
             &ViewDepthStencilTexture,
-            &mut ViewTransmissionTexture,
+            Option<&mut ViewTransmissionTexture>,
             Option<&mut Behind>,
         ),
         With<MapView>,
@@ -188,8 +188,15 @@ pub(crate) fn replace(
             behind.before.write_buffer(&device, &queue);
             behind.clip_from_world = clip_from_world;
             behind.is_filled = true;
-            picture.view = behind.all.clone();
-            picture.sampler = pass.sampler.clone();
+            let new = ViewTransmissionTexture {
+                texture: behind.seen.clone(),
+                view: behind.all.clone(),
+                sampler: pass.sampler.clone(),
+            };
+            match &mut picture {
+                Some(picture) => **picture = new,
+                None => drop(commands.entity(entity).insert(new)),
+            }
         };
         match behind {
             Some(mut behind) if behind.size == size => show(&mut behind),

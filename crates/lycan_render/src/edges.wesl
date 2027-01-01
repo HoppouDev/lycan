@@ -1,6 +1,7 @@
-//! Enlarges frames with half of the resolution, and bends the colors of all for SMAA.
+//! Enlarges frames with half of the resolution, bends the colors of all for SMAA, and shows them.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
+import lycan_render::finish::dithered;
 
 @group(0) @binding(0) var frames: texture_2d<f32>;
 
@@ -26,9 +27,16 @@ fn bend(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(sqrt(max(color.rgb, vec3<f32>(0.0))), color.a);
 }
 
-/// Undoes what `bend` did.
+/// Shows the finished picture.
+@fragment
+fn plain(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let color = textureLoad(frames, vec2<i32>(in.position.xy), 0).rgb;
+    return vec4<f32>(dithered(color, in.position.xy), 1.0);
+}
+
+/// Shows it after it undid what `bend` did.
 @fragment
 fn unbend(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
-    let color = textureLoad(frames, vec2<i32>(in.position.xy), 0);
-    return vec4<f32>(color.rgb * color.rgb, color.a);
+    let color = textureLoad(frames, vec2<i32>(in.position.xy), 0).rgb;
+    return vec4<f32>(dithered(color * color, in.position.xy), 1.0);
 }

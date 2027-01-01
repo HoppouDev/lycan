@@ -2,14 +2,14 @@
 
 use bevy::anti_alias::smaa::Smaa;
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{Hdr, RenderTarget, SubCameraView};
+use bevy::camera::{CameraOutputMode, ClearColorConfig, Hdr, RenderTarget, SubCameraView};
 use bevy::camera_controller::pan_orbit_camera::prelude::*;
 use bevy::core_pipeline::prepass::DepthPrepass;
-use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::light::cluster::ClusterConfig;
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
-use lycan_render::{HIGH, Halved, Look, Rays, Rest, SUN, add_camera, colors};
+use lycan_render::{HIGH, Halved, Look, Rays, Rest, SUN, add_camera};
 
 use crate::settings::Settings;
 use crate::view::{VIEW_LAYER, View, deep};
@@ -25,7 +25,9 @@ pub(crate) fn camera(
         Camera {
             order,
             sub_camera_view,
-            clear_color: colors::color(colors::NIGHT).into(),
+            // The passes of the renderer begin and end the picture.
+            clear_color: ClearColorConfig::None,
+            output_mode: CameraOutputMode::Skip,
             ..default()
         },
         RenderTarget::Image(image.into()),
@@ -35,8 +37,8 @@ pub(crate) fn camera(
         // There are no lamps, and too few figures to let the graphics card pick them.
         ClusterConfig::Single,
         NoIndirectDrawing,
-        // Other curves would change the colors, which the legend explains.
-        Tonemapping::Linear,
+        // A curve would change the colors, which the legend explains.
+        (Tonemapping::None, DebandDither::Disabled),
         Smaa::default(),
         RenderLayers::layer(VIEW_LAYER),
     )

@@ -1,7 +1,9 @@
 //! Has the cameras that draw the map, each of which sees the same as its parent.
 
 use bevy::camera::visibility::RenderLayers;
-use bevy::camera::{CameraProjection, Hdr, ImageRenderTarget, RenderTarget, SubCameraView};
+use bevy::camera::{
+    CameraOutputMode, CameraProjection, Hdr, ImageRenderTarget, RenderTarget, SubCameraView,
+};
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::image::ToExtents;
@@ -109,15 +111,19 @@ pub fn add_camera(commands: &mut Commands, images: &mut Assets<Image>, view: Ent
             Camera {
                 order,
                 is_active: false,
-                clear_color: Color::NONE.into(),
+                clear_color: ClearColorConfig::None,
+                output_mode: CameraOutputMode::Skip,
                 ..default()
             },
             RenderTarget::Image(picture.into()),
             Projection::custom(Copied(Mat4::IDENTITY)),
             (MapView::default(), Haze::default()),
             (Hdr, Msaa::Off, DepthPrepass, OcclusionCulling),
-            // Water needs a picture of everything behind it.
-            ScreenSpaceTransmission::default(),
+            // Water and glass get the picture of everything behind them from `blur`.
+            ScreenSpaceTransmission {
+                steps: 0,
+                ..default()
+            },
             // The colors have to stay as they are until the voxels are in front of them.
             (Tonemapping::None, DebandDither::Disabled),
             ClusterConfig::Single,

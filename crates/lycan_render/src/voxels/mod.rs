@@ -9,15 +9,19 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
+use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{
-    BindGroup, BindGroupEntries, PipelineCache, StoreOp, TextureView,
+    BindGroup, BindGroupEntries, LoadOp, PipelineCache, RenderPipeline, StoreOp, TextureView,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::sync_world::MainEntity;
+use bevy::render::texture::GpuImage;
 use bevy::render::view::{ViewDepthStencilTexture, ViewTarget, ViewUniformOffset, ViewUniforms};
 
 use self::pipelines::{Pass, Pipelines};
 use self::textures::Textures;
+use crate::colors;
+use crate::finish::shown;
 use crate::layer::{Layer, half};
 use crate::map::camera::{Backdrop, MapView};
 use crate::rest::Rest;
@@ -108,6 +112,21 @@ impl Canvas<'_> {
         paint(context, self.group, stroke);
     }
 
+    /// Shows the map in this frame and nothing else.
+    fn show_map(&self, context: &mut RenderContext, onto: &TextureView, pipeline: &RenderPipeline) {
+        let mut onto = emptied(onto);
+        onto.ops.load = LoadOp::Clear(colors::color(colors::NIGHT).to_linear().into());
+        let stroke = Stroke {
+            name: "show map",
+            pipelines: &[pipeline],
+            before: None,
+            onto,
+            depth: None,
+            size: self.layer.pixels(),
+        };
+        paint(context, self.group, stroke);
+    }
+
     /// Draws the picture of the voxels.
     fn draw_voxels(&self, context: &mut RenderContext, look: Look) {
         let layer = self.layer;
@@ -171,13 +190,15 @@ pub(crate) fn draw(
         &Look,
         &Rest,
         &mut Layer,
-        Option<&Backdrop>,
+        (Option<&Backdrop>, &ExtractedCamera),
     )>,
     pass: Option<Res<Pass>>,
+    images: Res<RenderAssets<GpuImage>>,
     sources: Sources,
     mut context: RenderContext,
 ) {
-    let (target, depth, prepass, view, index, look, rest, mut layer, backdrop) = view.into_inner();
+    let (target, depth, prepass, view, index, look, rest, mut layer, (backdrop, camera)) =
+        view.into_inner();
     let (Some(pass), Some(_)) = (pass, &sources.textures) else {
         return;
     };
@@ -204,6 +225,16 @@ pub(crate) fn draw(
         cache,
     };
 
+    if layer.is_alone {
+        let onto = map.and_then(|_| shown(target, camera, &images));
+        let pipeline = cache.get_render_pipeline(pass.show_map);
+        if let (Some(onto), Some(pipeline)) = (onto, pipeline) {
+            canvas.show_map(&mut context, onto, pipeline);
+        }
+        let is_waiting = cache.waiting_pipelines().next().is_some();
+        rest.tell(is_waiting || onto.is_none() || pipeline.is_none());
+        return;
+    }
     if map.is_some() {
         canvas.draw_map(&mut context);
     }

@@ -156,3 +156,23 @@ fn what_is_hidden_on_the_map_is_not_drawn_and_not_missed() {
     let change = largest_difference(&culled, &all);
     assert!(change < 0.02, "culling changes a pixel by {change}");
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_map_alone_looks_the_same_as_with_voxels_out_of_sight() {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let wall = [(Vec3::ZERO, vec3(8.0, 4.0, 1.0), false)];
+    stage.world().insert_resource(Land::of(&wall));
+    let eye = Transform::from_xyz(0.0, 0.0, 15.0).looking_to(Vec3::NEG_Z, Vec3::Y);
+    put_camera(stage.world(), eye);
+    let mut shoot = |has_voxels| {
+        let mut settings = stage.world().resource_mut::<Settings>();
+        (settings.has_smooth_edges, settings.has_voxels) = (false, has_voxels);
+        take_last_picture(&mut stage)
+    };
+    let (with, alone) = (shoot(true), shoot(false));
+    let [middle, corner] = [alone.size() / 2, UVec2::ONE].map(|pixel| color_at(&alone, pixel));
+    assert!(difference(middle, corner) > 0.05, "there is no wall");
+    let change = largest_difference(&with, &alone);
+    assert!(change < 0.01, "a pixel changed by {change}");
+}

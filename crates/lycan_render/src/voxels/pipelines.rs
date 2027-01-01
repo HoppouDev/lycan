@@ -45,6 +45,8 @@ pub(crate) struct Pass {
     fog: [CachedRenderPipelineId; 2],
     /// Gives the picture of the map its final colors.
     draw_map: CachedRenderPipelineId,
+    /// Shows nothing but the map.
+    pub(super) show_map: CachedRenderPipelineId,
     show_surface: CachedRenderPipelineId,
     show_fog: CachedRenderPipelineId,
     /// Draws columns, and shows them.
@@ -64,7 +66,7 @@ struct Maker<'a> {
 }
 
 impl Maker<'_> {
-    /// Queues a pipeline for an entry point of a shader.
+    /// Queues a pipeline for an entry point of a shader, which draws a picture for other passes.
     ///
     /// `before` is the layout of a second group, for a pass that needs pictures of earlier ones.
     fn queue(
@@ -75,6 +77,23 @@ impl Maker<'_> {
         blend: Option<BlendState>,
         depth_stencil: Option<DepthStencilState>,
     ) -> CachedRenderPipelineId {
+        let target = ColorTargetState {
+            format: TextureFormat::Rgba16Float,
+            blend,
+            write_mask: ColorWrites::ALL,
+        };
+        self.queue_onto(target, shader, entry, before, depth_stencil)
+    }
+
+    /// Queues one that draws onto any picture.
+    fn queue_onto(
+        &self,
+        target: ColorTargetState,
+        shader: &Handle<Shader>,
+        entry: &'static str,
+        before: Option<&BindGroupLayoutDescriptor>,
+        depth_stencil: Option<DepthStencilState>,
+    ) -> CachedRenderPipelineId {
         let layouts = [Some(self.layout), before];
         self.cache.queue_render_pipeline(RenderPipelineDescriptor {
             label: Some(entry.into()),
@@ -83,11 +102,7 @@ impl Maker<'_> {
             fragment: Some(FragmentState {
                 shader: shader.clone(),
                 entry_point: Some(entry.into()),
-                targets: vec![Some(ColorTargetState {
-                    format: TextureFormat::Rgba16Float,
-                    blend,
-                    write_mask: ColorWrites::ALL,
-                })],
+                targets: vec![Some(target)],
                 ..default()
             }),
             depth_stencil,
@@ -135,6 +150,11 @@ pub(crate) fn prepare(
         ..depth(CompareFunction::Less)
     });
     let over = Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    let screen = ColorTargetState {
+        format: TextureFormat::Rgba8UnormSrgb,
+        blend: over,
+        write_mask: ColorWrites::ALL,
+    };
     let (before, finished) = (Some(&before_layout), Some(&finished_layout));
     commands.insert_resource(Pass {
         surface: maker.queue(&surface, "surface", None, None, any.clone()),
@@ -149,6 +169,7 @@ pub(crate) fn prepare(
         ],
         show_surface: maker.queue(&surface, "show_surface", finished, over, nearest),
         draw_map: maker.queue(&map, "draw_map", None, None, any.clone()),
+        show_map: maker.queue_onto(screen, &map, "show_map", None, None),
         show_fog: maker.queue(&fog, "show_fog", finished, over, any),
         flat: [
             maker.queue(&flat, "flat", None, None, None),

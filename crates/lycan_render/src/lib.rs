@@ -12,6 +12,7 @@
 
 pub mod colors;
 mod edges;
+mod finish;
 mod layer;
 mod map;
 mod rest;
@@ -21,7 +22,6 @@ mod voxels;
 use bevy::anti_alias::smaa::smaa;
 use bevy::asset::embedded_asset;
 use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d};
-use bevy::core_pipeline::tonemapping::tonemapping;
 use bevy::core_pipeline::{Core3d, Core3dSystems};
 use bevy::pbr::{MeshPipelineSystems, main_transmissive_pass_3d};
 use bevy::prelude::*;
@@ -93,6 +93,8 @@ impl Plugin for RenderPlugin {
                 (
                     // The shader gets the number of the frame together with everything else.
                     layer::prepare.in_set(RenderSystems::PrepareViews),
+                    // Until then, nobody knows what Bevy is going to draw.
+                    finish::choose.in_set(RenderSystems::PrepareBindGroups),
                     map::shadows::leave_out.in_set(RenderSystems::PrepareViews),
                     map::shadows::check.in_set(RenderSystems::Cleanup),
                     blur::replace
@@ -103,6 +105,9 @@ impl Plugin for RenderPlugin {
             .add_systems(
                 Core3d,
                 (
+                    finish::begin
+                        .in_set(Core3dSystems::MainPass)
+                        .before(main_opaque_pass_3d),
                     // Figures hide voxels by their depth, and voxels hide trails by theirs.
                     voxels::draw
                         .in_set(Core3dSystems::MainPass)
@@ -121,11 +126,8 @@ impl Plugin for RenderPlugin {
                         .after(haze::show)
                         .before(main_transmissive_pass_3d),
                     edges::enlarge.in_set(Core3dSystems::EarlyPostProcess),
-                    edges::bend
-                        .in_set(Core3dSystems::PostProcess)
-                        .after(tonemapping)
-                        .before(smaa),
-                    edges::unbend.in_set(Core3dSystems::PostProcess).after(smaa),
+                    edges::bend.in_set(Core3dSystems::PostProcess).before(smaa),
+                    edges::finish.in_set(Core3dSystems::PostProcess).after(smaa),
                 ),
             );
     }
@@ -139,6 +141,7 @@ impl Plugin for RenderPlugin {
 /// Puts all shaders into the program.
 fn embed_shaders(app: &mut App) {
     embedded_asset!(app, "edges.wesl");
+    load_shader_library!(app, "finish.wesl");
     embedded_asset!(app, "voxels/surface.wesl");
     embedded_asset!(app, "voxels/fog.wesl");
     embedded_asset!(app, "voxels/flat.wesl");
