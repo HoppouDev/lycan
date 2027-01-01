@@ -27,7 +27,7 @@ X11 can't lock it, so there the places have to do.
 In 2D, `Pilot::dimensions` keeps the camera straight above with north up, and it has no perspective.
 There, `Look::Flat` adds up the time in each column, whatever look is chosen for 3D.
 The mouse and the scale take the nearer of voxels and `Terrain::hit`.
-That looks through the whole map, so `camera::measure` only does it for the scale after the camera, the map or the voxels changed.
+That looks through the whole map, so `camera::measure` only does it for the scale after the camera, the map or the voxels changed, and at most ten times in a second.
 
 ### Recordings
 
@@ -117,7 +117,7 @@ Until the game has made them, their `Reach` is `Soon`, and their changes wait.
 Each layer of the view has a switch in `Settings`, such as `has_voxels`, `has_people` and `has_animals`.
 Hidden voxels are not built, because they take most of the memory and of the processor.
 `Built` is missing then, but `Places` always knows where people were.
-Their pass goes on with an empty box in `Rays`, because it also draws the map.
+Their last pass goes on with an empty box in `Rays`, because it also draws the map, but no rays are sent.
 `Settings::has_map` hides everything of it, and then only the sun is another one than without a map.
 
 ## Files

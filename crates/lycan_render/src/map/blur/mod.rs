@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::render_phase::{
-    DrawFunctions, PhaseItem, TrackedRenderPass, ViewSortedRenderPhases,
+    DrawFunctions, PhaseItem, SortedRenderPhase, TrackedRenderPass, ViewSortedRenderPhases,
 };
 use bevy::render::render_resource::binding_types::{
     sampler, texture_2d, texture_depth_2d, texture_storage_2d, uniform_buffer,
@@ -31,6 +31,7 @@ use bevy::render::view::{ExtractedView, ViewDepthStencilTexture, ViewTarget};
 
 use super::camera::MapView;
 use super::materials::face::Face;
+use super::materials::glass::Glass;
 use super::materials::surface::Surface;
 use crate::stroke::{cleared, emptied, kept};
 
@@ -39,6 +40,11 @@ const COARSER: u32 = 4;
 /// Are how many pixels on each side a group of the shaders fills.
 const MASKED: u32 = 8;
 const SHRUNK: u32 = 16;
+
+/// Is how many copies there are with the picture itself, as `glass.wesl` needs no blurrier ones.
+const LEVELS: usize = 8;
+/// Is how many smaller copies water needs, because the next frame reads the first one.
+const WATER_LEVELS: usize = 1;
 
 /// Has the pipelines and what they need.
 #[derive(Debug, Resource)]
@@ -244,7 +250,7 @@ impl Behind {
         let filled = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
         let size = size.max(UVec2::ONE);
         let coarse = (size / COARSER).max(UVec2::ONE);
-        let levels = size.min_element().ilog2() + 1;
+        let levels = (size.min_element().ilog2() + 1).min(LEVELS as u32);
         let seen = create("seen", size, 1, colors, drawn | TextureUsages::COPY_DST);
         let all = create("behind", size, levels, TextureFormat::Rgba16Float, filled);
         let copy = |level| {
@@ -360,13 +366,26 @@ pub(crate) fn fill(
     let groups = behind.size.map(|side| side.div_ceil(MASKED));
     filling.dispatch_workgroups(groups.x, groups.y, 1);
     filling.set_pipeline(shrink);
-    for (level, group) in (1..).zip(&behind.shrunk) {
+    let has_glass = has_glass(covers, world.resource::<RenderMaterialInstances>());
+    let levels = if has_glass { LEVELS } else { WATER_LEVELS };
+    for (level, group) in (1..).zip(&behind.shrunk).take(levels) {
         filling.set_bind_group(0, group, &[]);
         let size = behind.size.map(|side| (side >> level).max(1));
         let groups = size.map(|side| side.div_ceil(SHRUNK));
         filling.dispatch_workgroups(groups.x, groups.y, 1);
     }
     span.end(&mut filling);
+}
+
+/// Returns whether there is any glass and not only water.
+fn has_glass(
+    covers: &SortedRenderPhase<Transmissive3d>,
+    materials: &RenderMaterialInstances,
+) -> bool {
+    covers.items.values().any(|cover| {
+        let material = materials.instances.get(&cover.main_entity());
+        material.is_some_and(|material| material.asset_id.type_id() == TypeId::of::<Glass>())
+    })
 }
 
 /// Draws all faces, and the lenses before them.

@@ -63,13 +63,13 @@ The lowest level has a short shader of its own, which `light::choose` picks with
 The view from above always has that one, because it has no distance that could limit anything.
 Bevy only knows its own parts, so `light.rs` replaces them in each frame, and `clip_shadow` cuts off what is nearer to the sun than a part begins.
 `shadows.rs` keeps each part of the shadows until the camera or the map changes, or a bone or a carried object moves by half a pixel of that part.
-The sharpest part is drawn again with every movement, because plants sway in it, while they stand still in the others.
+The sharpest part is drawn again with every movement, because plants sway in it, while they stand still in the others and throw no shadow at the lowest level.
 It has to stay behind `MapSun` in the lights of a view, because the shaders take the first one for the map.
 
 Those shadows miss what is thinner than a few centimeters, or as close as that to what is behind it, such as hair before a face.
 `contact/` finds these in the depth of the picture like the game does, and puts them into a picture that `surface.wesl` and `ground.wesl` read.
 It does so in a compute pass before anything is drawn, where 64 pixels on the same ray share what they read, because each has to look at 60 others.
-`blocks` cuts the picture into the strips for that, and its test checks that no pixel is left out.
+`blocks` cuts the picture into the strips for that, and its test checks that exactly one ray draws each pixel, because these shadows would flicker with more.
 That picture only grows, in large steps, because all materials have to be prepared again for a new one.
 Only solid surfaces are in that depth, so balls of dust get no such shadows, and the lowest level leaves them out.
 
@@ -89,6 +89,7 @@ It reaches as far as in the game, and a few layers behind that have the haze tha
 That haze has the color of the sky, or its own color with a glow around the sun, or something in between.
 `show.wesl` puts it over everything solid, and the sky behind that, but not behind a map that is cut open.
 Whatever is drawn later, such as water, glass and sprites, has to read the picture itself with `haze.wesl`.
+Without mist, haze only depends on where the camera looks, so the picture is filled again only when that or the weather changes.
 The view from above has no haze, because nothing is farther away there.
 
 All clouds share one square on the whole view, whose shader goes through them from the front until nothing shines through.
@@ -134,6 +135,7 @@ Bevy draws water and glass after everything else on the map and gives them the p
 `map/blur/` replaces that picture, because Bevy's has no faces and no blurred copies for rough glass.
 Each copy is half as large as the last, with the filter of the game, and glass picks one by its roughness and by how far away things are behind it.
 What is in front of the nearest glass or water gets the blurred colors of the last frame instead, or it would smear into the glass around it.
+It is only made while water or glass is in the view, which the processor finds out, and water alone needs no blurred copies.
 Only faces and lenses are drawn again for it, so glass hides clouds behind it.
 Rain and small effects show through it, because they only look into the prepass.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.

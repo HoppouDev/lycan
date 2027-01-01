@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use bevy::light::ShadowFilteringMethod;
 use bevy::pbr::{ShadowView, ViewLightEntities, ViewShadowBindings};
 use bevy::prelude::*;
 use bevy::render::RenderApp;
@@ -75,7 +76,12 @@ pub(crate) fn leave_out(
     casters: Res<Casters>,
     backdrops: Query<&Backdrop>,
     mut views: Query<
-        (&MainEntity, &ViewShadowBindings, &mut ViewLightEntities),
+        (
+            &MainEntity,
+            &ViewShadowBindings,
+            &mut ViewLightEntities,
+            Option<&ShadowFilteringMethod>,
+        ),
         (With<MapView>, With<ExtractedCamera>),
     >,
     parts: Query<&ExtractedView, With<ShadowView>>,
@@ -85,9 +91,11 @@ pub(crate) fn leave_out(
     }
     let last = kept.0.take();
     // Several views draw into the same picture, one after the other.
-    let Ok((camera, bindings, mut lights)) = views.single_mut() else {
+    let Ok((camera, bindings, mut lights, filter)) = views.single_mut() else {
         return;
     };
+    // Plants throw no shadow at the lowest level, so nothing sways in any part.
+    let sways = filter != Some(&ShadowFilteringMethod::Hardware2x2);
     let is_behind = |backdrop: &&Backdrop| backdrop.camera == camera.id();
     let mut new = Drawn {
         picture: bindings.directional_light_depth_texture.id(),
@@ -101,7 +109,11 @@ pub(crate) fn leave_out(
             .enumerate()
             .map(|(index, part)| Part {
                 clip: part.clip_from_world.unwrap_or_default(),
-                moves: if index == 0 { casters.moves } else { 0 },
+                moves: if index == 0 && sways {
+                    casters.moves
+                } else {
+                    0
+                },
                 bones: Arc::clone(&casters.bones),
             })
             .collect(),

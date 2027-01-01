@@ -429,14 +429,16 @@ fn spawn_copies(
                     range: range.clone(),
                 },
                 range,
-                NoCpuCulling,
                 RenderLayers::layer(MAP_LAYER),
                 ChildOf(parent(&copy)),
             );
+            // The processor looks for water and glass in the view, because the picture behind them takes long to make.
             match coat {
                 Coat::Water(water) => wet.push((part, water.clone(), NotShadowCaster)),
                 Coat::Glass(glass) => clear.push((part, glass.clone(), NotShadowCaster)),
-                Coat::Face(face) => faces.push((part, face.clone(), NotShadowCaster)),
+                Coat::Face(face) => {
+                    faces.push((part, face.clone(), NotShadowCaster, NoCpuCulling));
+                }
                 // Only animals have some, which are no part of a map.
                 Coat::Wings(_) => {}
                 Coat::Surface {
@@ -445,11 +447,11 @@ fn spawn_copies(
                     is_plant,
                     ..
                 } if copy.casts_shadow => match is_plant {
-                    true => leafy.push((part, material.clone(), Leafy)),
-                    false => solid.push((part, material.clone())),
+                    true => leafy.push((part, material.clone(), Leafy, NoCpuCulling)),
+                    false => solid.push((part, material.clone(), NoCpuCulling)),
                 },
                 Coat::Surface { material, .. } => {
-                    lit.push((part, material.clone(), NotShadowCaster));
+                    lit.push((part, material.clone(), NotShadowCaster, NoCpuCulling));
                 }
             }
         }
@@ -515,7 +517,6 @@ fn spawn_dew(
             Drop::new(number, dewdrop),
             Visibility::Hidden,
             NotShadowCaster,
-            NoCpuCulling,
             RenderLayers::layer(MAP_LAYER),
             ChildOf(root),
         ));

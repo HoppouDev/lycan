@@ -41,6 +41,8 @@ pub(super) struct Layer {
     shown: Shown,
     /// Says whether the view shows nothing but the map in this frame.
     pub(super) is_alone: bool,
+    /// Says whether the picture of the voxels has nothing in it.
+    pub(super) is_empty: bool,
     /// Says whether the voxels were drawn since they had to change.
     pub(super) is_drawn: bool,
 }
@@ -79,6 +81,11 @@ impl Layer {
     /// Returns whether the map is shown.
     pub(super) fn has_map(&self) -> bool {
         self.shown.map > 0
+    }
+
+    /// Returns whether there are any voxels, which the user can hide.
+    pub(super) fn has_voxels(&self) -> bool {
+        self.shown.rays.blocks != UVec3::ZERO
     }
 
     /// Returns how many pixels are drawn, which start in the upper left corner.
@@ -122,6 +129,7 @@ impl Layer {
             coarse_depth: texture("coarse depth", half(size), CORE_3D_DEPTH_FORMAT),
             shown,
             is_alone: false,
+            is_empty: false,
             is_drawn: false,
         }
     }

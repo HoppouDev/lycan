@@ -125,6 +125,11 @@ impl Haze {
         }
     }
 
+    /// Returns whether there is no mist.
+    fn is_clear(&self) -> bool {
+        self.strength <= 0.0
+    }
+
     /// Returns where the haze for far away starts and ends, and its falloff.
     pub(crate) fn range(&self) -> Vec3 {
         vec3(self.start, self.end, self.falloff)

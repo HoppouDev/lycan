@@ -19,7 +19,6 @@ use crate::layer::Layer;
 use crate::map::camera::MapView;
 use crate::rest::Rest;
 use crate::stroke::emptied;
-use crate::voxels::Rays;
 
 /// Returns the picture that the user sees of a camera.
 pub(crate) fn shown<'a>(
@@ -41,7 +40,6 @@ pub(crate) fn shown<'a>(
 pub(crate) fn choose(
     mut views: Query<(
         &ExtractedView,
-        &Rays,
         &Rest,
         &mut Layer,
         Has<Smaa>,
@@ -51,15 +49,14 @@ pub(crate) fn choose(
     cut: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
     clear: Res<ViewSortedRenderPhases<Transparent3d>>,
 ) {
-    for (view, rays, rest, mut layer, is_smooth, is_halved) in &mut views {
+    for (view, rest, mut layer, is_smooth, is_halved) in &mut views {
         let view = &view.retained_view_entity;
         let has_others = solid.get(view).is_some_and(|phase| !phase.is_empty())
             || cut.get(view).is_some_and(|phase| !phase.is_empty())
             || clear.get(view).is_some_and(|phase| !phase.items.is_empty());
-        let has_voxels = rays.blocks != UVec3::ZERO;
         // Only a map that goes on is drawn in each frame.
         let has_map = layer.has_map() && rest.is_live;
-        layer.is_alone = has_map && !has_others && !has_voxels && !is_smooth && !is_halved;
+        layer.is_alone = has_map && !has_others && !layer.has_voxels() && !is_smooth && !is_halved;
     }
 }
 

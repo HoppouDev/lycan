@@ -11,7 +11,8 @@ use bevy::render::camera::ExtractedCamera;
 use bevy::render::extract_component::{ComponentUniforms, DynamicUniformIndex};
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{
-    BindGroup, BindGroupEntries, LoadOp, PipelineCache, RenderPipeline, StoreOp, TextureView,
+    BindGroup, BindGroupEntries, LoadOp, PipelineCache, RenderPassDescriptor, RenderPipeline,
+    StoreOp, TextureView,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::sync_world::MainEntity;
@@ -144,6 +145,16 @@ impl Canvas<'_> {
         }
     }
 
+    /// Empties the picture of the voxels, which spares looking for them.
+    fn draw_nothing(&self, context: &mut RenderContext) {
+        drop(context.begin_tracked_render_pass(RenderPassDescriptor {
+            label: Some("no voxels"),
+            color_attachments: &[Some(emptied(&self.layer.color))],
+            depth_stencil_attachment: Some(cleared(&self.layer.depth, 0.0)),
+            ..default()
+        }));
+    }
+
     /// Draws the fog for more and more pixels, where `last` is the pass for all of them.
     fn draw_fog(&self, context: &mut RenderContext, last: Stroke) {
         let layer = self.layer;
@@ -203,7 +214,12 @@ pub(crate) fn draw(
         return;
     };
     let cache = sources.cache.as_ref();
-    let Some(pipelines) = pass.find(cache, *look) else {
+    // A surface takes the least work when there is none.
+    let look = match layer.has_voxels() {
+        true => *look,
+        false => Look::Surface,
+    };
+    let Some(pipelines) = pass.find(cache, look) else {
         rest.tell(true);
         return;
     };
@@ -240,10 +256,15 @@ pub(crate) fn draw(
     }
     // Without the picture of the map, this frame would have to be drawn again.
     if !layer.is_drawn && (map.is_some() || !layer.has_map()) {
-        if map.is_some() {
-            layer.keep_map(&mut context);
+        if layer.has_voxels() {
+            if map.is_some() {
+                layer.keep_map(&mut context);
+            }
+            canvas.draw_voxels(&mut context, look);
+        } else if !layer.is_empty {
+            canvas.draw_nothing(&mut context);
         }
-        canvas.draw_voxels(&mut context, *look);
+        layer.is_empty = !layer.has_voxels();
         layer.is_drawn = true;
     }
     // Parts of the map and figures are missing until all of their shaders are ready.
@@ -259,7 +280,7 @@ pub(crate) fn draw(
         pipelines: &[pipelines.show],
         before: Some(&finished),
         onto: target.get_color_attachment(),
-        depth: (*look != Look::Flat).then(|| depth.get_attachment(StoreOp::Store)),
+        depth: (look != Look::Flat).then(|| depth.get_attachment(StoreOp::Store)),
         size: layer.pixels(),
     };
     paint(&mut context, group, stroke);

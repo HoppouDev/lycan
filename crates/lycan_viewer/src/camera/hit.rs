@@ -1,9 +1,12 @@
 //! Finds what the camera looks at.
 
+use std::time::Duration;
+
 use bevy::camera_controller::pan_orbit_camera::prelude::*;
 use bevy::ecs::change_detection::Tick;
 use bevy::math::DVec3;
 use bevy::prelude::*;
+use bevy::window::RequestRedraw;
 use lycan_render::{Backdrop, Rays, Terrain};
 
 use crate::settings::{Settings, Viewpoint};
@@ -13,6 +16,9 @@ use crate::workshop::Built;
 /// Is how far away the middle of the view is in meters.
 #[derive(Debug, Default, Resource)]
 pub(crate) struct Middle(pub(crate) f32);
+
+/// Is how long the distance to the middle stays at least while the camera moves.
+const PAUSE: Duration = Duration::from_millis(100);
 
 /// Returns the smaller distance of two things that a ray may have hit.
 fn nearest(one: Option<f32>, other: Option<f32>) -> Option<f32> {
@@ -38,13 +44,20 @@ pub(super) fn middle(
 }
 
 /// Keeps [`Middle`] up to date, except while the view is out of someone's eyes.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy gives systems everything they use as a parameter"
+)]
 pub(crate) fn measure(
     camera: Single<(&Transform, &PanOrbitCamera, &Rays, &Backdrop), With<View>>,
     built: Option<Res<Built>>,
     settings: Res<Settings>,
     mut terrain: Terrain,
     mut distance: ResMut<Middle>,
+    time: Res<Time<Real>>,
     mut last: Local<Option<(Transform, f64, f32, u32, Option<Tick>)>>,
+    mut next: Local<Duration>,
+    mut redraw: MessageWriter<RequestRedraw>,
 ) {
     let (transform, controller, rays, backdrop) = *camera;
     let seen = Some((
@@ -58,6 +71,12 @@ pub(crate) fn measure(
     if settings.viewpoint == Viewpoint::Eyes || *last == seen {
         return;
     }
+    // Nobody reads a number that changes faster.
+    if time.elapsed() < *next {
+        redraw.write(RequestRedraw);
+        return;
+    }
+    *next = time.elapsed() + PAUSE;
     // While voxels are being written, the last distance is good enough.
     if let Some(new) = middle(built.as_deref(), &mut terrain, transform, controller, rays) {
         (distance.0, *last) = (new, seen);

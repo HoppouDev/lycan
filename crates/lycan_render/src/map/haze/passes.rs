@@ -6,6 +6,7 @@ use bevy::asset::load_embedded_asset;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::ecs::system::SystemParam;
+use bevy::math::Mat3A;
 use bevy::pbr::{
     LightMeta, LightProbesBuffer, LightProbesUniform, MAX_VIEW_LIGHT_PROBES, MeshPipeline,
     RenderViewLightProbes, ShadowSamplers, ViewLightProbesUniformOffset, ViewLightsUniformOffset,
@@ -25,11 +26,11 @@ use bevy::render::render_resource::{
     CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites,
     ComputePassDescriptor, ComputePipelineDescriptor, FragmentState, PipelineCache,
     RenderPipelineDescriptor, SamplerBindingType, ShaderStages, StorageTextureAccess,
-    TextureFormat, TextureSampleType,
+    TextureFormat, TextureSampleType, TextureViewId,
 };
 use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::texture::GpuImage;
-use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
+use bevy::render::view::{ExtractedView, ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 
 use super::{HAZE, Haze, SIZE};
 use crate::map::camera::MapView;
@@ -178,7 +179,18 @@ impl Sources<'_> {
     }
 }
 
-/// Fills the picture of the haze for a camera of the map.
+/// Is everything that the picture of the haze shows while there is no mist.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Filled {
+    haze: Haze,
+    clip: Mat4,
+    /// Is how the camera is turned, because haze without mist is the same from everywhere.
+    turn: Mat3A,
+    to_sun: Vec3,
+    pictures: [TextureViewId; 2],
+}
+
+/// Fills the picture of the haze for a camera of the map, unless it has that already.
 pub(crate) fn fill(
     view: ViewQuery<(
         &MapView,
@@ -189,14 +201,15 @@ pub(crate) fn fill(
             &ViewLightProbesUniformOffset,
             &RenderViewLightProbes<EnvironmentMapLight>,
         ),
-        &DynamicUniformIndex<Haze>,
+        (&DynamicUniformIndex<Haze>, &Haze, &ExtractedView),
     )>,
     sources: Sources,
     (lights, probes): (Res<LightMeta>, Res<LightProbesBuffer>),
     samplers: Res<ShadowSamplers>,
+    mut last: Local<Option<Filled>>,
     mut context: RenderContext,
 ) {
-    let (map, view, light, shadows, (probe, around), index) = view.into_inner();
+    let (map, view, light, shadows, (probe, around), (index, air, eye)) = view.into_inner();
     let cache = &sources.cache;
     let (Some(pass), Some([haze, sky])) = (&sources.pass, sources.pictures(map)) else {
         return;
@@ -211,6 +224,18 @@ pub(crate) fn fill(
     ) else {
         return;
     };
+    // Mist has shafts of light, which change with everything that moves.
+    let filled = air.is_clear().then(|| Filled {
+        haze: *air,
+        clip: eye.clip_from_view,
+        turn: eye.world_from_view.affine().matrix3,
+        to_sun: map.sun,
+        pictures: [haze, sky].map(|picture| picture.texture_view.id()),
+    });
+    if filled.is_some() && *last == filled {
+        return;
+    }
+    *last = filled;
     let device = context.render_device();
     let lit = device.create_bind_group(
         "lit haze",
