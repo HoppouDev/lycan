@@ -10,6 +10,7 @@ use std::mem;
 use bevy::camera::primitives::{Aabb, MeshAabb};
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
 use bevy::light::NotShadowCaster;
+use bevy::mesh::morph::{MeshMorphWeights, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use lycan_map::{
@@ -30,6 +31,7 @@ use super::things::{self, Things};
 ///
 /// They look to the east when it is not turned, like in the game.
 /// They are only there while [`Cast`] has a wardrobe for their species, and then also have a [`Rig`].
+/// Those with morphs have `MorphWeights` then, in the order of the wardrobe.
 #[derive(Clone, Component, Debug, Default, Eq, PartialEq)]
 #[require(Transform, Visibility)]
 pub struct Character {
@@ -291,6 +293,11 @@ impl Shared {
         if let Some(physique) = &self.wardrobe.physique {
             commands.entity(character).insert(Moves(physique.clone()));
         }
+        let morphs = vec![0.0; self.wardrobe.morphs.len()];
+        // Nobody has as many as would be too many.
+        if let (false, Ok(morphs)) = (morphs.is_empty(), MorphWeights::new(morphs, None)) {
+            commands.entity(character).insert(morphs);
+        }
         let limbs = &self.wardrobe.ragdoll.limbs;
         for limb in limbs {
             let fall = Falls(limb.body.clone());
@@ -323,7 +330,7 @@ impl Shared {
         stock: &mut Stock,
         rig: &mut Rig,
         body: &Piece,
-        character: &Character,
+        (entity, character): (Entity, &Character),
     ) {
         let known = body.bones.iter().zip(&rig.bones);
         let known: HashMap<_, _> = known.map(|(bone, on)| (&*bone.name, *on)).collect();
@@ -360,6 +367,9 @@ impl Shared {
                             },
                             DynamicSkinnedMeshBounds,
                         ));
+                    }
+                    if one.piece == 0 && !self.wardrobe.morphs.is_empty() {
+                        part.insert(MeshMorphWeights::Reference(entity));
                     }
                     if !(piece.casts_shadow && material.casts_shadow) {
                         part.insert(NotShadowCaster);
@@ -481,7 +491,9 @@ pub(super) fn dress(
         else {
             if let Some(rig) = rig {
                 commands.entity(rig.root).despawn();
-                commands.entity(entity).remove::<(Rig, Moves)>();
+                commands
+                    .entity(entity)
+                    .remove::<(Rig, Moves, MorphWeights)>();
             }
             continue;
         };
@@ -495,7 +507,13 @@ pub(super) fn dress(
                     continue;
                 }
                 is_dressed = true;
-                shared.dress(&mut commands, &mut stock, &mut rig, body, &character);
+                shared.dress(
+                    &mut commands,
+                    &mut stock,
+                    &mut rig,
+                    body,
+                    (entity, &character),
+                );
             }
             old => {
                 is_dressed = true;
@@ -503,7 +521,13 @@ pub(super) fn dress(
                     commands.entity(old.root).despawn();
                 }
                 let mut rig = shared.rig(&mut commands, entity, body);
-                shared.dress(&mut commands, &mut stock, &mut rig, body, &character);
+                shared.dress(
+                    &mut commands,
+                    &mut stock,
+                    &mut rig,
+                    body,
+                    (entity, &character),
+                );
                 commands.entity(entity).insert(rig);
             }
         }
@@ -519,7 +543,13 @@ pub(super) fn notice(
     mut casters: ResMut<Casters>,
     objects: Res<Objects>,
     bones: Query<(&GlobalTransform, &InheritedVisibility), With<Moving>>,
-    moved: Query<(), (With<Moving>, Changed<GlobalTransform>)>,
+    moved: Query<
+        (),
+        Or<(
+            (With<Moving>, Changed<GlobalTransform>),
+            Changed<MorphWeights>,
+        )>,
+    >,
     shown: Query<(), (With<Moving>, Changed<InheritedVisibility>)>,
     mut left: RemovedComponents<Moving>,
 ) {

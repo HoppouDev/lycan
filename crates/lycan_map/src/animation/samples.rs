@@ -17,7 +17,7 @@ impl Animations {
     /// It turns back once `move_speed` is more than 1, and both take no time to begin.
     #[must_use]
     pub fn sample(body: &[Bone]) -> Self {
-        let rest: Pose = body
+        let rest: Vec<Placed> = body
             .iter()
             .map(|bone| Placed {
                 place: bone.place,
@@ -82,6 +82,7 @@ impl Animations {
                 first: 0,
             },
         ];
+        let [rest, turned] = [rest, turned].map(Pose::from);
         let still = Clip::new(1.0, vec![rest.clone(), rest.clone()]);
         Animations {
             graph: Graph {

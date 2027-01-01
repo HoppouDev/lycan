@@ -14,6 +14,8 @@ import bevy_pbr::render::{
     },
     view_transformations::{depth_ndc_to_view_z, position_world_to_clip},
 };
+@if(MORPH_TARGETS)
+import bevy_pbr::render::morph::{layer_count, morph_normal, morph_position, weight_at};
 @if(SKINNED)
 import bevy_pbr::render::skinning::{skin_model, skin_normals};
 @if(PREPASS_PIPELINE)
@@ -233,7 +235,19 @@ fn linear(curved: f32) -> f32 {
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     choose(packed.instance_index);
-    let corner = decompress_vertex(packed, packed.instance_index);
+    var corner = decompress_vertex(packed, packed.instance_index);
+    @if(MORPH_TARGETS) {
+        let first = mesh[packed.instance_index].first_vertex_index;
+        let morphs = mesh[packed.instance_index].morph_descriptor_index;
+        for (var i = 0u; i < layer_count(morphs); i++) {
+            let share = weight_at(i, morphs);
+            if share != 0.0 {
+                corner.position += share * morph_position(corner.index - first, i, morphs);
+                @if(VERTEX_NORMALS)
+                corner.normal += share * morph_normal(corner.index - first, i, morphs);
+            }
+        }
+    }
     // All passes have to move corners in the same way, also with bones.
     @if(SKINNED)
     let world = skin_model(corner.joint_indices, corner.joint_weights, packed.instance_index);

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use glam::{Mat2, Quat, Vec2, Vec3};
 use heatel::kv3::Value as Data;
 
-use super::{Placed, Skeleton};
+use super::{Pose, Skeleton};
 use crate::error::Error;
 use crate::json;
 use crate::kv3::{float, list, number, numbers, real};
@@ -141,7 +141,7 @@ pub(super) enum Node {
         share: Side,
     },
     /// Is the pose in which the body was modeled.
-    Rest(Arc<[Placed]>),
+    Rest(Arc<Pose>),
     /// Moves no bone, so that nothing is added.
     Zero,
     /// Mixes two neighbors of a row by a number.
@@ -606,7 +606,7 @@ impl Fields<'_> {
                 backward: self.index("m_playInReverseValueNodeIdx"),
             }),
             "CAnimationPoseNode" => self.still(),
-            "CReferencePoseNode" => Ok(Node::Rest(self.skeleton.rest.as_slice().into())),
+            "CReferencePoseNode" => Ok(Node::Rest(Arc::new(self.skeleton.rest.clone().into()))),
             "CZeroPoseNode" => Ok(Node::Zero),
             "CBlend1DNode" => self.row(),
             "CBlend2DNode" => self.plane(),
@@ -945,6 +945,7 @@ pub(super) mod tests {
         let skeleton = Skeleton {
             bones: Vec::new(),
             rest: Vec::new(),
+            morphs: Vec::new(),
             masks: vec![("arms".to_owned(), [0.0, 1.0].into())],
         };
         Graph::read(&data, &body, &skeleton, 9, problems)

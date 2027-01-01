@@ -7,6 +7,7 @@ use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
 };
 use bevy::math::Affine3A;
+use bevy::mesh::morph::MorphAttributes;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
@@ -251,6 +252,12 @@ pub(super) fn mesh(from: lycan_map::Mesh) -> Mesh {
         let bones = VertexAttributeValues::Uint16x4(corners.bones);
         mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, bones);
         mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, corners.weights);
+    }
+    if !corners.morphs.is_empty() {
+        let changes = corners.morphs.iter().flatten();
+        let changes =
+            changes.map(|[place, normal]| MorphAttributes::new(*place, *normal, Vec3::ZERO));
+        mesh.set_morph_targets(changes.collect());
     }
     mesh
 }

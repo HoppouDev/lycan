@@ -32,24 +32,27 @@ pub struct Animations {
 struct Skeleton {
     /// Are the numbers of the bones of the body, in the order of animations.
     bones: Vec<Option<usize>>,
-    /// Is the pose in which the body was modeled.
-    rest: Pose,
+    /// Is where the bones were when the body was modeled.
+    rest: Vec<Placed>,
     /// Are the named shares by which bones of the body follow.
     masks: Vec<(String, Mask)>,
+    /// Are the numbers of the morphs of the body, in the order of animations.
+    morphs: Vec<Option<usize>>,
 }
 
 impl Animations {
-    /// Reads a graph and the animations that it names, for a body with these bones.
+    /// Reads a graph and the animations that it names, for a body with these bones and morphs.
     pub(crate) fn read(
         folders: &Folders,
         graph: &str,
         body: &[Bone],
+        morphs: &[String],
         problems: &mut Vec<String>,
     ) -> Result<Self, Error> {
         let file = folders.open(graph, "animation graph")?;
         let data = kv3::read(file.block("DATA")?)?;
         let skeleton = kv3::path(&data, "m_skeleton").ok_or(Error::Missing("skeleton"))?;
-        let skeleton = Skeleton::read(folders, skeleton, body)?;
+        let skeleton = Skeleton::read(folders, skeleton, body, morphs)?;
         let names = list(&data, "m_animationSlots").iter();
         let names: Vec<&str> = names.map(|slot| kv3::name(slot).unwrap_or("")).collect();
         let graph = Graph::read(&data, body, &skeleton, names.len(), problems)?;
@@ -70,7 +73,12 @@ impl Animations {
 }
 
 impl Skeleton {
-    fn read(folders: &Folders, name: &str, body: &[Bone]) -> Result<Self, Error> {
+    fn read(
+        folders: &Folders,
+        name: &str,
+        body: &[Bone],
+        morphs: &[String],
+    ) -> Result<Self, Error> {
         let file = folders.open(name, "skeleton")?;
         let data = kv3::read(file.block("DATA")?)?;
         let names: Vec<_> = list(&data, "m_boneIDs")
@@ -97,7 +105,16 @@ impl Skeleton {
             }
             Some((mask.get("m_ID")?.as_str()?.to_owned(), shares.into()))
         });
+        let sets = list(&data, "m_floatChannelSets").iter();
+        let mut sets =
+            sets.filter(|set| set.get("m_ID").and_then(|name| name.as_str()) == Some(clip::MORPHS));
+        let names = sets.next().map_or(&[][..], |set| list(set, "m_channelIDs"));
+        let morphs = names.iter().map(|name| {
+            let name = name.as_str()?;
+            morphs.iter().position(|morph| morph == name)
+        });
         Ok(Skeleton {
+            morphs: morphs.collect(),
             bones: bones.collect(),
             rest: body
                 .iter()
@@ -141,7 +158,8 @@ pub(crate) mod tests {
     fn bones_without_a_share_follow_like_the_one_they_hang_on() {
         let folder = std::env::temp_dir().join(format!("lycan_map-mask-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let data = json!({ "m_boneIDs": ["hand", "root", "tail"], "m_maskDefinitions": [
+        let morphs = json!([{ "m_ID": "MorphChannel", "m_channelIDs": ["Hide", "Move"] }]);
+        let data = json!({ "m_floatChannelSets": morphs, "m_boneIDs": ["hand", "root", "tail"], "m_maskDefinitions": [
             { "m_ID": "arms", "m_primaryWeightList": { "m_boneIDs": ["arm"], "m_weights": [0.5] } },
         ] });
         let bytes = file(&[("DATA", &write(&data, Packing::Packed))], b"");
@@ -153,10 +171,16 @@ pub(crate) mod tests {
             place: glam::Vec3::ZERO,
             turn: glam::Quat::IDENTITY,
         });
-        let skeleton = Skeleton::read(&Folders::only(folder.clone()), "body.skel", &body);
+        let skeleton = Skeleton::read(
+            &Folders::only(folder.clone()),
+            "body.skel",
+            &body,
+            &["Move".to_owned()],
+        );
         std::fs::remove_dir_all(folder).unwrap();
         let skeleton = skeleton.unwrap();
         assert_eq!(skeleton.bones, [Some(2), Some(0), None]);
+        assert_eq!(skeleton.morphs, [None, Some(0)]);
         assert_eq!(
             skeleton.masks,
             [("arms".to_owned(), [0.0, 0.5, 0.5].into())]

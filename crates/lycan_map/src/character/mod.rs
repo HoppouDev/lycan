@@ -74,6 +74,8 @@ pub struct Wardrobe {
     /// The one without a bone is seen from between the feet.
     /// It stays where it is on a wall while a character climbs.
     pub attachments: Vec<Bone>,
+    /// Are the names of the morphs of the body, in the order of those in its corners.
+    pub morphs: Vec<String>,
     /// Says how the body falls over.
     pub ragdoll: Ragdoll,
     /// Says how the body moves until then, unless that is broken.
@@ -166,6 +168,7 @@ impl Wardrobe {
             place: Affine3A::IDENTITY,
             pieces: pieces.collect(),
             attachments: Vec::new(),
+            morphs: Vec::new(),
             ragdoll: Ragdoll::default(),
             physique: None,
             animations: None,
@@ -234,7 +237,7 @@ impl Wardrobe {
         let surface = check(&mut problems, SURFACE, surface);
         let ragdoll = physics::read(&model, &body.model.bones, surface, &mut problems);
         let ragdoll = check(&mut problems, "ragdoll", ragdoll);
-        let animations = Animations::read(folders, GRAPH, &body.model.bones, &mut problems);
+        let animations = Animations::read(folders, GRAPH, &body.model.bones, &[], &mut problems);
         let animations = check(&mut problems, "animations", animations.map(Some));
         let physique = Physique::read(&player, surface);
         let physique = check(&mut problems, "physique", physique.map(Some));
@@ -400,7 +403,7 @@ impl Item {
 /// Opens the model that a component shows.
 fn open_model(folders: &Folders, shown: &Value) -> Result<(Resource, Rigged), Error> {
     let file = folders.open(path(&shown["Model"]).unwrap_or_default(), "model")?;
-    let model = bones::read(&file)?;
+    let model = bones::read(folders, &file)?;
     Ok((file, model))
 }
 

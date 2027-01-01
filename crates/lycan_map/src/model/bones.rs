@@ -3,8 +3,10 @@
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use heatel::kv3::Value;
 
+use super::morph::Morphs;
 use super::{Choice, Part, Shown, meshes};
 use crate::error::Error;
+use crate::folders::Folders;
 use crate::json;
 use crate::kv3::{self, list, numbers};
 use crate::resource::Resource;
@@ -40,6 +42,8 @@ pub(crate) struct Rigged {
     pub(crate) attachments: Vec<Bone>,
     /// Has the parts of each mesh, and its bones in the order in which its corners count them.
     pub(crate) meshes: Vec<(Vec<Bind>, Vec<Part>)>,
+    /// Are the names of its morphs, in the order of those in its corners.
+    pub(crate) morphs: Vec<String>,
     /// Says for each mesh which form of which part of the body it is, if there are others.
     choices: Vec<Option<Choice>>,
 }
@@ -61,6 +65,7 @@ impl Rigged {
                         bones: self.bones.clone(),
                         attachments: Vec::new(),
                         meshes: vec![mesh],
+                        morphs: Vec::new(),
                         choices: Vec::new(),
                     };
                     taken.push((choice, model));
@@ -77,15 +82,17 @@ pub(crate) fn skeleton(file: &Resource) -> Result<Vec<Bone>, Error> {
     all(&data).ok_or(Error::Unknown("skeleton"))
 }
 
-/// Reads the most detailed form of a model with its bones.
-pub(crate) fn read(file: &Resource) -> Result<Rigged, Error> {
+/// Reads the most detailed form of a model with its bones and morphs.
+pub(crate) fn read(folders: &Folders, file: &Resource) -> Result<Rigged, Error> {
     let data = kv3::read(file.block("DATA")?)?;
     let bones = all(&data).ok_or(Error::Unknown("skeleton"))?;
+    let morphs = Morphs::read(folders, file)?;
     let corners = |buffer: &super::Buffer| {
         let mut corners = buffer.vertices()?;
         if buffer.has_bones() {
             buffer.add_bones(&mut corners)?;
         }
+        morphs.add_to(&mut corners);
         Ok(corners)
     };
     let (mut attachments, mut choices) = (Vec::new(), Vec::new());
@@ -113,6 +120,7 @@ pub(crate) fn read(file: &Resource) -> Result<Rigged, Error> {
         bones,
         attachments,
         meshes: all,
+        morphs: morphs.names,
         choices,
     })
 }
@@ -194,6 +202,11 @@ pub(crate) mod tests {
     use crate::model::buffer::tests::square;
     use crate::resource::tests::{Packing, file};
 
+    /// Has no files, because these models have no morphs.
+    fn nowhere() -> Folders {
+        Folders::only("nowhere".into())
+    }
+
     fn model(parents: [i32; 2], names: [&str; 2], packing: Packing) -> Resource {
         Resource::new(compile(parents, names, packing, &["a.vmat"], &[])).unwrap()
     }
@@ -274,7 +287,7 @@ pub(crate) mod tests {
     #[test]
     fn bones_move_the_corners_that_they_hold() {
         for packing in [Packing::Plain, Packing::Packed] {
-            let mut model = read(&model([-1, 0], ["arm", "root"], packing)).unwrap();
+            let mut model = read(&nowhere(), &model([-1, 0], ["arm", "root"], packing)).unwrap();
             let corners = &model.meshes[0].1[0].mesh.corners().positions;
             for (held, corner) in held(&model).iter().zip(corners) {
                 assert!(held.abs_diff_eq(*corner, 1e-5), "{held} is not {corner}");
@@ -291,7 +304,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_named_place_hangs_on_its_bone() {
-        let model = read(&model([-1, 0], ["arm", "root"], Packing::Packed)).unwrap();
+        let model = read(
+            &nowhere(),
+            &model([-1, 0], ["arm", "root"], Packing::Packed),
+        )
+        .unwrap();
         let hold = Bone {
             name: "hold".to_owned(),
             parent: Some(1),
@@ -304,7 +321,10 @@ pub(crate) mod tests {
     #[test]
     fn rejects_bones_that_hang_on_nothing_or_on_each_other() {
         for parents in [[1, 0], [0, 0], [-1, 1], [-1, 2], [-1, -2]] {
-            let model = read(&model(parents, ["arm", "root"], Packing::Packed));
+            let model = read(
+                &nowhere(),
+                &model(parents, ["arm", "root"], Packing::Packed),
+            );
             assert!(
                 matches!(model, Err(Error::Unknown("skeleton"))),
                 "{parents:?}"
@@ -314,7 +334,7 @@ pub(crate) mod tests {
 
     #[test]
     fn rejects_meshes_with_bones_that_are_missing() {
-        let model = read(&model([-1, 0], ["arm", "leg"], Packing::Packed));
+        let model = read(&nowhere(), &model([-1, 0], ["arm", "leg"], Packing::Packed));
         assert!(matches!(model, Err(Error::Unknown("skeleton"))));
     }
 }

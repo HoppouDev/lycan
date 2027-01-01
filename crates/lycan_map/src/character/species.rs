@@ -146,7 +146,8 @@ fn read(folders: &Folders, map: &str, most: u32, files: &Files) -> Result<Wardro
     let (object, shown) = shown.ok_or(Error::Missing("body"))?;
     let (_, mut body) = open_model(folders, shown)?;
     let attachments = body.attachments.clone();
-    let animations = Animations::read(folders, files.graph, &body.bones, &mut problems);
+    let morphs = body.morphs.clone();
+    let animations = Animations::read(folders, files.graph, &body.bones, &morphs, &mut problems);
     let animations = check(&mut problems, "animations", animations.map(Some));
     let face = files.face.map(|name| {
         let face = Element::read(folders, "", name);
@@ -176,6 +177,7 @@ fn read(folders: &Folders, map: &str, most: u32, files: &Files) -> Result<Wardro
     Ok(Wardrobe {
         place: object.place,
         attachments,
+        morphs,
         animations,
         pieces,
         materials: materials.iter().map(|one| one.with(&mut find)).collect(),
@@ -227,6 +229,12 @@ mod tests {
             let faces = faces.filter(|material| matches!(material.kind, Kind::Face(_)));
             let has_face = matches!(species, Species::Hamster | Species::Rat);
             assert_eq!(faces.count(), usize::from(has_face), "{species:?}");
+            let morphs = match species {
+                Species::Cat => 6,
+                Species::Snail => 3,
+                _ => 0,
+            };
+            assert_eq!(wardrobe.morphs.len(), morphs, "{species:?}");
             let swings = wardrobe.pieces[0].swings.len();
             assert_eq!(swings > 0, species == Species::Rat, "{species:?}");
         }

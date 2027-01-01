@@ -18,6 +18,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `resource/`, `kv3.rs`, `json.rs` | Read and write the container of all compiled files, and the two kinds of data in it, of which `heatel` decodes the binary one |
 | `scene/` | Finds everything that stands on a map, in its scene, prefabs and painted plants, and the shopkeepers with the areas where they notice people |
 | `mesh.rs`, `model/`, `texture.rs` | Describe meshes, and read them, their textures, and the bones, bodies and joints that move them |
+| `model/morph.rs` | Reads how the faces of the cat and the body of the snail change their form |
 | `model/raw.rs` | Writes models with some triangles of another one |
 | `material/` | Reads how surfaces look, with a file for each shader of the game that needs values |
 | `light.rs` | Reads the light of a map, and what the game does with colors at the end |

@@ -916,7 +916,7 @@ mod tests {
     }
 
     fn height(actor: &Actor, animations: &Animations) -> f32 {
-        actor.pose(animations)[1].place.z
+        actor.pose(animations).bones[1].place.z
     }
 
     #[track_caller]
@@ -1231,7 +1231,7 @@ mod tests {
         /// Returns by how many degrees a bone is turned otherwise than in another one.
         fn differs(&self, other: &Self, bone: &str) -> f32 {
             let bone = self.names.iter().position(|name| name == bone).unwrap();
-            let turns = [self, other].map(|one| one.actor.pose(&one.animations)[bone].turn);
+            let turns = [self, other].map(|one| one.actor.pose(&one.animations).bones[bone].turn);
             let turn: Quat = turns[0].inverse() * turns[1];
             turn.angle_between(Quat::IDENTITY).to_degrees()
         }

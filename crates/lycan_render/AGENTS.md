@@ -131,6 +131,7 @@ Players, shopkeepers and animals are all characters, but only players have thing
 Whoever wants to show someone spawns a `Character` with an outfit, and moves its entity.
 Its `Rig` then has an entity for each bone, and turning those is all that a pose needs, for which `Cast::animations` has the animations.
 Bones stay in inches with z up, like all their values from the game, because an entity between them and the character turns and scales everything.
+Those with morphs also have `MorphWeights` on their entity, which are 0 until somebody sets them.
 Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
 A new outfit replaces the clothes with those bones, so the pose stays.
 A new `Character::face` only replaces the material of the face, so nothing blinks.

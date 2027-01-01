@@ -25,6 +25,10 @@ pub struct Corners {
     pub bones: Vec<[u16; 4]>,
     /// Are how much each of these bones moves it, or nothing.
     pub weights: Vec<[f32; 4]>,
+    /// Are the changes of place and direction by each morph, for all corners.
+    ///
+    /// Like bones, only some characters have them.
+    pub morphs: Vec<Vec<[Vec3; 2]>>,
 }
 
 impl Corners {
@@ -37,6 +41,10 @@ impl Corners {
         self.colors.extend(from.colors.get(corner));
         self.bones.extend(from.bones.get(corner));
         self.weights.extend(from.weights.get(corner));
+        self.morphs.resize(from.morphs.len(), Vec::new());
+        for (own, morph) in self.morphs.iter_mut().zip(&from.morphs) {
+            own.push(morph[corner]);
+        }
         self.positions.len() as u32 - 1
     }
 

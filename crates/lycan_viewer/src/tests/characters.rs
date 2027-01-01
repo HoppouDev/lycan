@@ -5,10 +5,11 @@ use std::{env, fs};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+use bevy::mesh::morph::MorphWeights;
 use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
-use lycan_map::{Corners, Kind, Light, Mesh, Piece, Skinned, Species, Wardrobe, Wings};
+use lycan_map::{Bind, Bone, Corners, Kind, Light, Mesh, Piece, Skinned, Species, Wardrobe, Wings};
 use lycan_recording::motion::Motion;
 use lycan_recording::{METERS, MapId, PlayerId, UnixTime};
 use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
@@ -205,6 +206,67 @@ fn only_the_copies_of_wings_near_them_can_be_seen() {
     });
     assert!(difference(near, ground) > 0.1, "no wing is at {near:?}");
     assert!(difference(far, ground) < 0.02, "a copy shows as {far:?}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_morph_also_changes_the_shadow() {
+    // The body is a square above the ground, which a morph moves to the east.
+    let corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+    let mesh = Mesh::new(
+        Corners {
+            positions: corners.map(|[x, y]| vec3(x, y, 1.0) / METERS).into(),
+            normals: vec![Vec3::Z; 4],
+            uvs: vec![Vec2::ZERO; 4],
+            bones: vec![[0; 4]; 4],
+            weights: vec![[1.0, 0.0, 0.0, 0.0]; 4],
+            morphs: vec![vec![[Vec3::X * 1.5 / METERS, Vec3::ZERO]; 4]],
+            ..default()
+        },
+        vec![0, 1, 2, 0, 2, 3],
+    );
+    let bone = Bone {
+        name: "root".to_owned(),
+        parent: None,
+        place: Vec3::ZERO,
+        turn: Quat::IDENTITY,
+    };
+    let bind = Bind {
+        bone: 0,
+        from_mesh: default(),
+    };
+    let skin = Skinned {
+        binds: vec![bind],
+        parts: vec![mesh],
+    };
+    let body = Piece::new("", "", vec![bone], vec![skin]);
+    let mut wardrobe = Wardrobe::new(vec![(body, vec![default()])]);
+    wardrobe.morphs = vec!["away".to_owned()];
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    let ground = (Vec3::NEG_Y * 0.05, vec3(20.0, 0.1, 20.0), false);
+    world.insert_resource(Land::of(&[ground]).lit(super::light(), [0.5; 3]));
+    let costumes = Costumes::new(wardrobe);
+    world.resource_mut::<Cast>().show(costumes);
+    let someone = world.spawn(Character::default()).id();
+    let above = Transform::from_xyz(0.0, 8.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::NEG_Z);
+    put_camera(world, above);
+    // The sun is in the east, so each shadow is to the west of the square.
+    for share in [0.0, 1.0, 0.0] {
+        if let Some(mut weights) = stage.world().get_mut::<MorphWeights>(someone) {
+            weights.weights_mut()[0] = share;
+        }
+        let picture = take_last_picture(&mut stage);
+        let world = stage.world();
+        let mut view = world.query_filtered::<(&Camera, &GlobalTransform), With<View>>();
+        let (camera, transform) = view.single(world).unwrap();
+        let [west, east] = [-1.0, 0.65].map(|east| {
+            let pixel = camera.world_to_viewport(transform, Vec3::X * east);
+            color_at(&picture, pixel.unwrap().as_uvec2()).red
+        });
+        assert!(west != east, "there is no shadow with {share}");
+        assert_eq!(west > east, share > 0.5, "{west} and {east} with {share}");
+    }
 }
 
 #[test]

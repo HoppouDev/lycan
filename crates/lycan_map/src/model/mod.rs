@@ -2,6 +2,7 @@
 
 pub(crate) mod bones;
 mod buffer;
+pub(crate) mod morph;
 pub(crate) mod physics;
 pub(crate) mod raw;
 

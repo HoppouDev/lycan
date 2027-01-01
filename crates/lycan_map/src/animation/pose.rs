@@ -1,14 +1,21 @@
 //! Has the poses of a body, and mixes them.
 
+use std::iter;
 use std::sync::Arc;
 
-use glam::{EulerRot, Quat, Vec3};
+use glam::{EulerRot, FloatExt, Quat, Vec3};
 
 use super::Animations;
 use super::graph::{Aim, Graph, Mask, Node};
 
-/// Has where each bone of the body is, seen from the one that it hangs on.
-pub type Pose = Vec<Placed>;
+/// Says what form a body has at a moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pose {
+    /// Says where each bone of the body is, seen from the one that it hangs on.
+    pub bones: Vec<Placed>,
+    /// Says how much of each of its morphs can be seen, in which all that are missing are 0.
+    pub morphs: Vec<f32>,
+}
 
 /// Is where a bone is, seen from the one that it hangs on.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -29,7 +36,7 @@ pub(super) enum Blended {
         clip: usize,
         share: f32,
     },
-    Held(Arc<[Placed]>),
+    Held(Arc<Pose>),
     /// Has something on top of something else.
     Both(Box<Cover>),
     /// Turns some bones to an aim.
@@ -52,6 +59,27 @@ pub(super) struct Cover {
     mask: Option<Mask>,
     /// Says whether it is added instead of replacing the other one.
     adds: bool,
+}
+
+impl From<Vec<Placed>> for Pose {
+    fn from(bones: Vec<Placed>) -> Self {
+        Pose {
+            bones,
+            morphs: Vec::new(),
+        }
+    }
+}
+
+impl Pose {
+    /// Returns what is a share of the way from here to another pose of the same body.
+    pub(crate) fn toward(&self, other: &Self, share: f32) -> Self {
+        let bones = self.bones.iter().zip(&other.bones);
+        let morphs = self.morphs.iter().zip(&other.morphs);
+        Pose {
+            bones: bones.map(|(from, to)| from.toward(to, share)).collect(),
+            morphs: morphs.map(|(from, to)| from.lerp(*to, share)).collect(),
+        }
+    }
 }
 
 impl Placed {
@@ -88,14 +116,14 @@ impl Blended {
     /// Calculates the pose.
     pub(super) fn pose(&self, animations: &Animations) -> Pose {
         let graph = &animations.graph;
-        let still = || vec![Placed::default(); graph.parents.len()];
+        let still = || Pose::from(vec![Placed::default(); graph.parents.len()]);
         match self {
             Blended::Zero => still(),
             Blended::Clip { clip, share } => {
                 let clip = animations.clip(*clip);
                 clip.map_or_else(still, |clip| clip.pose(*share))
             }
-            Blended::Held(pose) => pose.to_vec(),
+            Blended::Held(pose) => Pose::clone(pose),
             Blended::Both(cover) => cover.pose(animations),
             Blended::Aimed {
                 below,
@@ -106,7 +134,7 @@ impl Blended {
             } => {
                 let mut pose = below.pose(animations);
                 if let Node::Aim(aim) = &graph.nodes[*node] {
-                    aim.turn(graph, &mut pose, [*yaw, *pitch], *weight);
+                    aim.turn(graph, &mut pose.bones, [*yaw, *pitch], *weight);
                 }
                 pose
             }
@@ -118,7 +146,7 @@ impl Cover {
     fn pose(&self, animations: &Animations) -> Pose {
         let mut pose = self.below.pose(animations);
         let above = self.above.pose(animations);
-        for (bone, (below, above)) in pose.iter_mut().zip(&above).enumerate() {
+        for (bone, (below, above)) in pose.bones.iter_mut().zip(&above.bones).enumerate() {
             let own = self.mask.as_ref().and_then(|mask| mask.get(bone));
             let share = self.share * own.copied().unwrap_or(1.0);
             if share == 0.0 {
@@ -129,6 +157,16 @@ impl Cover {
                 false => below.toward(above, share),
             };
         }
+        // No mask has a share for morphs.
+        let count = pose.morphs.len().max(above.morphs.len());
+        pose.morphs.resize(count, 0.0);
+        let others = above.morphs.iter().copied().chain(iter::repeat(0.0));
+        for (below, above) in pose.morphs.iter_mut().zip(others) {
+            *below = match self.adds {
+                true => *below + above * self.share,
+                false => below.lerp(above, self.share),
+            };
+        }
         pose
     }
 }
@@ -137,7 +175,7 @@ impl Aim {
     /// Turns the bones to where something aims, as the engine of the game does it.
     ///
     /// The angles are in degrees, with a positive yaw to the left and a positive pitch down.
-    fn turn(&self, graph: &Graph, pose: &mut Pose, [yaw, pitch]: [f32; 2], weight: f32) {
+    fn turn(&self, graph: &Graph, pose: &mut [Placed], [yaw, pitch]: [f32; 2], weight: f32) {
         let (reference, ahead) = self.seen_from;
         let ahead = turn_of(graph, pose, reference) * ahead;
         let way = ahead.inverse() * way(yaw, pitch);
@@ -162,7 +200,7 @@ impl Aim {
 }
 
 /// Returns how a bone is turned, seen from the whole body.
-fn turn_of(graph: &Graph, pose: &Pose, bone: usize) -> Quat {
+fn turn_of(graph: &Graph, pose: &[Placed], bone: usize) -> Quat {
     let mut turn = pose[bone].turn;
     let mut above = graph.parents[bone];
     while let Some(bone) = above {
@@ -240,7 +278,11 @@ mod tests {
             place: Vec3::Z * z,
             turn: Quat::IDENTITY,
         };
-        let held = |z: f32| Blended::Held(vec![placed(z); 2].into());
+        let held = |z: f32| {
+            let morphs = vec![z];
+            let bones = vec![placed(z); 2];
+            Blended::Held(Pose { bones, morphs }.into())
+        };
         let animations = Animations {
             graph: read(
                 &[],
@@ -255,7 +297,9 @@ mod tests {
             let pose = held(2.0)
                 .under(held(4.0), 1.0, mask, adds)
                 .pose(&animations);
-            assert_eq!(pose, expected.map(placed));
+            assert_eq!(pose.bones, expected.map(placed));
+            // Morphs follow completely.
+            assert_eq!(pose.morphs, [if adds { 6.0 } else { 4.0 }]);
         }
     }
 }

@@ -648,7 +648,7 @@ mod tests {
                 }
                 let turns = bones(&session.look(&samples).1, sample);
                 let Ok(Some(turns)) = turns else { continue };
-                let pose = double.actor.pose(animations);
+                let pose = double.actor.pose(animations).bones;
                 let mut sum = 0.0;
                 let mut count = 0.0;
                 for (bone, placed) in body.iter().zip(&pose) {

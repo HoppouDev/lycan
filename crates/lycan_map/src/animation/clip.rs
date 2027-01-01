@@ -17,8 +17,10 @@ use crate::resource::Resource;
 const MOST_FRAMES: usize = 4096;
 /// Is the largest part of a packed rotation.
 const LARGEST_TURN: u16 = 0x7fff;
-/// Is the largest part of a packed place.
+/// Is the largest part of a packed place or morph.
 const LARGEST_PLACE: f32 = u16::MAX as f32;
+/// Is what animations call the curves of morphs.
+pub(super) const MORPHS: &str = "MorphChannel";
 
 /// Is something that the game does at a moment of an animation, such as a step.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +52,16 @@ struct Track {
     low: Vec3,
     /// Is how far it moves from there, if it does.
     way: Option<Vec3>,
+}
+
+/// Says how morphs change in a file.
+struct Curves<'a> {
+    /// Are the lowest value of each, and how far it goes from there, if it does.
+    all: Vec<(f32, Option<f32>)>,
+    /// Are the packed numbers of all frames.
+    numbers: &'a [Value],
+    /// Are where those of each frame start.
+    starts: &'a [Value],
 }
 
 impl Clip {
@@ -84,7 +96,8 @@ impl Clip {
             Some(true) => vec![Placed::default(); skeleton.rest.len()],
             _ => skeleton.rest.clone(),
         };
-        let frames = starts.iter().map(|start| {
+        let morphs = Curves::read(&data).filter(|curves| curves.all.len() == skeleton.morphs.len());
+        let frames = starts.iter().enumerate().map(|(frame, start)| {
             let start = usize::try_from(start.as_u64()?).ok()?;
             let numbers = packed.get(start..)?;
             let mut pose = still.clone();
@@ -94,7 +107,13 @@ impl Clip {
                     pose[*bone] = placed;
                 }
             }
-            Some(pose)
+            Some(Pose {
+                bones: pose,
+                morphs: match &morphs {
+                    Some(curves) => curves.unpack(frame, &skeleton.morphs)?,
+                    None => Vec::new(),
+                },
+            })
         });
         Ok(Clip {
             seconds: float(&data, "m_flDuration").unwrap_or(0.0).max(0.0),
@@ -124,11 +143,8 @@ impl Clip {
         let at = share.clamp(0.0, 1.0) * last as f32;
         let before = (at as usize).min(last);
         let after = (before + 1).min(last);
-        let bones = self.frames[before].iter().zip(&self.frames[after]);
         let share = at - before as f32;
-        bones
-            .map(|(before, after)| before.toward(after, share))
-            .collect()
+        self.frames[before].toward(&self.frames[after], share)
     }
 }
 
@@ -148,6 +164,51 @@ fn event(event: &Value) -> Option<(f32, Event)> {
             number: number.unwrap_or(0.0),
         },
     ))
+}
+
+impl<'a> Curves<'a> {
+    /// Reads the curves of morphs, which most animations have none of.
+    fn read(data: &'a Value) -> Option<Self> {
+        let sets = list(data, "m_floatChannelData").iter();
+        let mut sets =
+            sets.filter(|set| set.get("m_setID").and_then(Value::as_str) == Some(MORPHS));
+        let set = sets.next()?;
+        let all = list(set, "m_channelSettings").iter().map(|curve| {
+            let range = curve.get("m_range")?;
+            let length = float(range, "m_flRangeLength")?;
+            let is_still = curve.get("m_bIsStatic")?.as_bool()?;
+            Some((
+                float(range, "m_flRangeStart")?,
+                (!is_still).then_some(length),
+            ))
+        });
+        Some(Curves {
+            all: all.collect::<Option<_>>()?,
+            numbers: list(set, "m_compressedData"),
+            starts: list(set, "m_compressedOffsets"),
+        })
+    }
+
+    /// Returns how much of each morph of the body can be seen in a frame, from their numbers in the file.
+    fn unpack(&self, frame: usize, numbers: &[Option<usize>]) -> Option<Vec<f32>> {
+        let count = numbers.iter().flatten().max().map_or(0, |last| last + 1);
+        let mut morphs = vec![0.0; count];
+        let start = usize::try_from(self.starts.get(frame)?.as_u64()?).ok()?;
+        let mut packed = self.numbers.get(start..)?.iter();
+        for ((low, range), number) in self.all.iter().zip(numbers) {
+            let value = match range {
+                Some(range) => {
+                    let share = u16::try_from(packed.next()?.as_u64()?).ok()?;
+                    low + range * f32::from(share) / LARGEST_PLACE
+                }
+                None => *low,
+            };
+            if let Some(number) = number {
+                morphs[*number] = value;
+            }
+        }
+        Some(morphs)
+    }
 }
 
 impl Track {
@@ -255,7 +316,7 @@ pub(super) mod tests {
         let frames = heights.map(|height| {
             let place = Vec3::Z * height;
             let turn = Quat::IDENTITY;
-            vec![Placed::default(), Placed { place, turn }]
+            Pose::from(vec![Placed::default(), Placed { place, turn }])
         });
         Clip {
             seconds,
@@ -274,6 +335,8 @@ pub(super) mod tests {
             bones: vec![Some(2), Some(0)],
             rest: vec![rest; 3],
             masks: Vec::new(),
+            // The body has no number for the second one.
+            morphs: vec![Some(1), None, Some(0)],
         }
     }
 
@@ -286,12 +349,33 @@ pub(super) mod tests {
         let clip = read(compile(&[(NONE, 0), (QUARTER, u16::MAX)], false)).unwrap();
         assert_eq!(clip.seconds, 2.0);
         for (share, angle, height) in [(0.0, 0.0, 1.0), (0.5, 45.0, 3.0), (1.0, 90.0, 5.0)] {
-            let pose = clip.pose(share);
+            let pose = clip.pose(share).bones;
             let turn = Quat::from_rotation_z(f32::to_radians(angle));
             assert!(pose[0].turn.abs_diff_eq(turn, 1e-3), "{:?}", pose[0]);
             assert!(pose[0].place.abs_diff_eq(Vec3::Z * height, 1e-3));
             // This bone is in no animation.
             assert_eq!(pose[1].place, Vec3::X);
+        }
+    }
+
+    #[test]
+    fn a_clip_moves_morphs() {
+        let range = |start: f32, length: f32, is_still: bool| -> Json {
+            let range = json!({ "m_flRangeStart": start, "m_flRangeLength": length });
+            json!({ "m_range": range, "m_bIsStatic": is_still })
+        };
+        let data = json!({ "m_compressedPoseOffsets": [0, 0], "m_floatChannelData": [{
+            "m_setID": MORPHS, "m_compressedOffsets": [0, 2], "m_compressedData": [0, 9, 65535, 9],
+            "m_channelSettings": [range(-1.0, 3.0, false), range(0.0, 1.0, false), range(0.5, 7.0, true)],
+        }] });
+        let bytes = file(&[("DATA", &write(&data, Packing::Packed))], b"");
+        let skeleton = Skeleton {
+            bones: Vec::new(),
+            ..skeleton()
+        };
+        let clip = Clip::read(&Resource::new(bytes).unwrap(), &skeleton).unwrap();
+        for (share, expected) in [(0.0, [0.5, -1.0]), (0.5, [0.5, 0.5]), (1.0, [0.5, 2.0])] {
+            assert_eq!(clip.pose(share).morphs, expected);
         }
     }
 
@@ -329,7 +413,7 @@ pub(super) mod tests {
     #[test]
     fn what_is_added_moves_no_other_bones() {
         let clip = read(compile(&[(NONE, 0)], true)).unwrap();
-        assert_eq!(clip.pose(0.7)[1], Placed::default());
+        assert_eq!(clip.pose(0.7).bones[1], Placed::default());
     }
 
     #[test]

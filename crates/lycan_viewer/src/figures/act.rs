@@ -315,7 +315,7 @@ pub(crate) fn act(
         if character.face != *act.face {
             (*act.face).clone_into(&mut character.face);
         }
-        for (bone, placed) in rig.bones.iter().zip(&act.pose) {
+        for (bone, placed) in rig.bones.iter().zip(&act.pose.bones) {
             if let Ok(mut bone) = bones.get_mut(*bone) {
                 *bone = Transform::from_translation(placed.place).with_rotation(placed.turn);
             }
@@ -372,7 +372,7 @@ mod tests {
         };
         let turn = |moment| {
             act.go_to(Duration::from_millis(moment), PlayerId::YOU, script);
-            let (yaw, ..) = act.pose[0].turn.to_euler(EulerRot::ZYX);
+            let (yaw, ..) = act.pose.bones[0].turn.to_euler(EulerRot::ZYX);
             yaw.to_degrees()
         };
         moments.into_iter().map(turn).collect()
