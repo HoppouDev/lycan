@@ -26,7 +26,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `probe.rs` | Reads the pictures that surfaces reflect, and which of them are in front |
 | `weather/` | Reads the weather of a map with everything that shows it, and picks it by the clock like the game |
 | `ground/` | Reads the painted ground, gives it fewer triangles, and knows where feet leave which prints |
-| `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
+| `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler forms of moss and of everything solid for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
 | `character/species.rs` | Reads animals and shopkeepers from the same parts |
@@ -54,6 +54,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
   Only faces are left out then, because their material has no pictures of its own.
   A material without a value has the default from the shader of the game.
   Colors in files stay as they are, because only the standard shader converts its own.
+- Simpler forms of what bones move are made while all bones are bent, because a straight tail shows no need for the corners between its ends.
 - Places are in inches with z up, like in recordings, and triangles are counterclockwise from outside.
 - Every `Placement` belongs to an `Object`, except for drops of dew, whose places are not in `Map::placements`.
   The game merges most of a landscape into a few models, so `map.rs` makes an object of each of their pieces and names it after its material.

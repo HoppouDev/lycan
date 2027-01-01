@@ -8,7 +8,10 @@ use bevy::image::{
 };
 use bevy::math::Affine3A;
 use bevy::mesh::morph::MorphAttributes;
-use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::mesh::{
+    Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology,
+    VertexAttributeValues,
+};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDataOrder, TextureDimension, TextureFormat, TextureViewDescriptor,
@@ -216,8 +219,29 @@ pub(super) fn image(texture: lycan_map::Texture) -> Image {
     image
 }
 
-/// Returns a mesh for Bevy.
+/// Returns a mesh for Bevy in a form that takes little memory.
 pub(super) fn mesh(from: lycan_map::Mesh) -> Mesh {
+    packed(unpacked(from))
+}
+
+/// Packs everything that stays the same in the picture, which weak graphics cards read faster.
+///
+/// Places and those in the texture need all of their digits.
+pub(super) fn packed(mut mesh: Mesh) -> Mesh {
+    use MeshAttributeCompressionFlags as Flags;
+    let how = MeshCompressionArgs {
+        compress_attributes: Flags::COMPRESS_NORMAL | Flags::COMPRESS_TANGENT,
+        compress_indices: false,
+        ..MeshCompressionArgs::regular()
+    };
+    if let Err(e) = mesh.compress_mesh(&how) {
+        warn!("A mesh stays larger than it has to be: {e:?}");
+    }
+    mesh
+}
+
+/// Returns a mesh for Bevy with all of its numbers, which its bounds need.
+pub(super) fn unpacked(from: lycan_map::Mesh) -> Mesh {
     let (corners, indices) = from.into_parts();
     let places: Vec<[f32; 3]> = corners
         .positions

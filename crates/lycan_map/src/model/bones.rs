@@ -9,6 +9,7 @@ use crate::error::Error;
 use crate::folders::Folders;
 use crate::json;
 use crate::kv3::{self, list, numbers};
+use crate::mesh::Mesh;
 use crate::resource::Resource;
 
 /// Is a bone, or a named place on one, such as where a hand holds things.
@@ -31,6 +32,44 @@ pub struct Bind {
     pub bone: usize,
     /// Turns places on the mesh into what the bone sees.
     pub from_mesh: Affine3A,
+}
+
+/// Is how far each bone turns on its own to bend a mesh, in radians.
+const BEND: f32 = 0.4;
+
+/// Returns where the corners of a mesh are while all of its bones are bent.
+///
+/// A tail that is straight needs no corners in between until it bends, so only this shows which ones have to stay.
+pub(crate) fn bent(mesh: &Mesh, bones: &[Bone], binds: &[Bind]) -> Vec<Vec3> {
+    let bend = Quat::from_axis_angle(Vec3::ONE.normalize(), BEND);
+    let mut places: Vec<Affine3A> = Vec::with_capacity(bones.len());
+    for bone in bones {
+        let own = Affine3A::from_rotation_translation(bone.turn * bend, bone.place);
+        places.push(bone.parent.map_or(own, |parent| places[parent] * own));
+    }
+    let moves: Vec<Affine3A> = binds
+        .iter()
+        .map(|bind| places[bind.bone] * bind.from_mesh)
+        .collect();
+    let corners = mesh.corners();
+    if corners.bones.is_empty() {
+        return corners.positions.clone();
+    }
+    let moved = corners
+        .positions
+        .iter()
+        .zip(&corners.bones)
+        .zip(&corners.weights);
+    let moved = moved.map(|((place, bones), weights)| {
+        let parts = bones
+            .iter()
+            .zip(weights)
+            .filter(|(_, weight)| **weight > 0.0);
+        let parts = parts
+            .map(|(bone, weight)| moves[usize::from(*bone)].transform_point3(*place) * *weight);
+        parts.sum()
+    });
+    moved.collect()
 }
 
 /// Is a model that bones can move.
@@ -197,8 +236,14 @@ pub(crate) mod tests {
 
     use serde_json::{Value as Json, json};
 
+    use std::collections::BTreeSet;
+    use std::f32::consts::TAU;
+
+    use glam::Vec2;
+
     use super::*;
     use crate::kv3::tests::write;
+    use crate::mesh::Corners;
     use crate::model::buffer::tests::square;
     use crate::resource::tests::{Packing, file};
 
@@ -336,5 +381,51 @@ pub(crate) mod tests {
     fn rejects_meshes_with_bones_that_are_missing() {
         let model = read(&nowhere(), &model([-1, 0], ["arm", "leg"], Packing::Packed));
         assert!(matches!(model, Err(Error::Unknown("skeleton"))));
+    }
+
+    #[test]
+    fn a_straight_tail_keeps_the_corners_that_it_needs_to_bend() {
+        // Each ring of the tail follows a bone of its own.
+        const RINGS: usize = 12;
+        const SIDES: usize = 16;
+        let mut corners = Corners::default();
+        for ring in 0..RINGS {
+            for side in 0..SIDES {
+                let around = Vec2::from_angle(side as f32 / SIDES as f32 * TAU);
+                corners.positions.push(around.extend(ring as f32 * 4.0));
+                corners.normals.push(around.extend(0.0));
+                corners.uvs.push(Vec2::ZERO);
+                corners.bones.push([ring as u16, 0, 0, 0]);
+                corners.weights.push([1.0, 0.0, 0.0, 0.0]);
+            }
+        }
+        let number = |ring: usize, side: usize| (ring * SIDES + side % SIDES) as u32;
+        let sides = (0..RINGS - 1).flat_map(|ring| (0..SIDES).map(move |side| [ring, side]));
+        let indices = sides.flat_map(|[ring, side]| {
+            let [a, b] = [number(ring, side), number(ring, side + 1)];
+            let [c, d] = [number(ring + 1, side), number(ring + 1, side + 1)];
+            [a, b, d, a, d, c]
+        });
+        let tail = Mesh::new(corners, indices.collect());
+        let bones = (0..RINGS).map(|ring| Bone {
+            name: ring.to_string(),
+            parent: ring.checked_sub(1),
+            place: if ring == 0 { Vec3::ZERO } else { Vec3::Z * 4.0 },
+            turn: Quat::IDENTITY,
+        });
+        let bones: Vec<Bone> = bones.collect();
+        let binds: Vec<Bind> = (0..RINGS)
+            .map(|bone| Bind {
+                bone,
+                from_mesh: Affine3A::from_translation(Vec3::NEG_Z * 4.0 * bone as f32),
+            })
+            .collect();
+        let rings = |places: &[Vec3]| {
+            let simpler = tail.simpler(places, 0.1, 0.02).unwrap();
+            let bones = simpler.corners().bones.iter();
+            bones.map(|bones| bones[0]).collect::<BTreeSet<_>>().len()
+        };
+        assert!(rings(&tail.corners().positions) < RINGS / 2);
+        assert!(rings(&bent(&tail, &bones, &binds)) > RINGS * 2 / 3);
     }
 }

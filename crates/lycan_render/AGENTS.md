@@ -41,6 +41,7 @@ It only draws when `Rest::needs_map` says so, and the voxels wait for its pictur
 
 Bevy draws all copies of a shape together, and leaves out what is hidden behind others by `OcclusionCulling`.
 Moss is a third of all triangles, so each copy stands there once per form in `Shape::forms`, and its `VisibilityRange` picks the one for its distance.
+Everything else with many triangles has such forms too, each of which is only used where nobody could see the difference.
 The view from above always has the simplest form, because its camera is 2 km high.
 Crowns of trees and far scenery are below `Land::outside`, which only shows while the camera is in the area where one can walk, or with `Scenery::Whole`.
 
@@ -147,6 +148,8 @@ Bones stay in inches with z up, like all their values from the game, because an 
 Those with morphs also have `MorphWeights` on their entity, which are 0 until somebody sets them.
 Clothes follow the bones of the body with the same names, and only bring the bones that it lacks.
 A new outfit replaces the clothes with those bones, so the pose stays.
+`forms.rs` gives characters that are small in the view meshes with fewer triangles, because a single hairstyle can have more than 60,000.
+Each part of a mesh only names the bones that move it, because all of them go to the graphics card in each frame.
 A new `Character::face` only replaces the material of the face, so nothing blinks.
 `Gaze` says where its eyes look, and reaches `face.wesl` as the `MeshTag` of the face, so all with the same face still share a material.
 Whatever they hold is a `Thing`, which is no part of an outfit, because a new outfit spawns all of its parts again.
@@ -186,6 +189,7 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/contact/` | Finds shadows of what is too thin or too close for those of the sun |
+| `map/forms.rs` | Shows characters with fewer triangles when they are small |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/blur/` | Makes the picture that glass and water show of what is behind them |
 | `map/sprites/` | Shows clouds, and lists small effects such as splashes |

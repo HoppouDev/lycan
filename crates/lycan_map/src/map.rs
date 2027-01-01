@@ -17,7 +17,7 @@ use crate::model;
 use crate::names::Names;
 use crate::object::{Ids, Object, join, stem};
 use crate::obstacle::{Form, Obstacle, Wire};
-use crate::pieces::{Group, arrange, thinner};
+use crate::pieces::{Group, arrange, simpler, thinner};
 use crate::probe::Probe;
 use crate::scene::{Collider, Collides, Keeper, Scene, Standing};
 use crate::shape::{Placement, Shape};
@@ -342,7 +342,9 @@ impl Map {
         let mesh = group.mesh;
         let far = match self.materials[material].kind {
             Kind::Fuzz(_) => thinner(&mesh),
-            _ => Vec::new(),
+            // The wind moves corners by their colors, and light bends at all of these.
+            Kind::Plant(_) | Kind::Water(_) | Kind::Glass(_) => Vec::new(),
+            _ => simpler(&mesh),
         };
         self.shapes.push(Shape {
             mesh,

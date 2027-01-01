@@ -7,12 +7,14 @@
 mod connected;
 mod copies;
 mod fit;
+mod simpler;
 mod split;
 mod thinner;
 
 use glam::Affine3A;
 
 pub(crate) use self::copies::{Copies, take_apart};
+pub(crate) use self::simpler::simpler;
 use self::split::split;
 pub(crate) use self::thinner::thinner;
 use crate::cut::{Area, Side};

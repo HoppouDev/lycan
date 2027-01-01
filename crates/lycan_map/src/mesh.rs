@@ -1,6 +1,10 @@
 //! Is a mesh, which can be taken apart and put together.
 
 use glam::{Affine3A, Vec2, Vec3, Vec4};
+use meshopt::SimplifyOptions;
+
+/// Is how many of its triangles a simpler mesh has at most, or it would not be worth its memory.
+const WORTH: f32 = 0.7;
 
 /// Has the corners of triangles, with the same place in each list for the same one.
 ///
@@ -124,6 +128,35 @@ impl Mesh {
     #[must_use]
     pub fn into_parts(self) -> (Corners, Vec<u32>) {
         (self.corners, self.indices)
+    }
+
+    /// Returns a mesh with about this share of the triangles, if it can have far fewer.
+    ///
+    /// No corner is off by more than `error` while all of them are at `places`, as a share of the size.
+    /// Corners stay as they are, so bones and morphs still move them.
+    pub(crate) fn simpler(&self, places: &[Vec3], share: f32, error: f32) -> Option<Mesh> {
+        self.simplified(places, share, error, SimplifyOptions::None)
+    }
+
+    /// Returns a mesh with as few triangles as possible whose places are off by this many inches at most.
+    pub(crate) fn simpler_within(&self, inches: f32) -> Option<Mesh> {
+        let places = &self.corners.positions;
+        self.simplified(places, 0.0, inches, SimplifyOptions::ErrorAbsolute)
+    }
+
+    fn simplified(
+        &self,
+        places: &[Vec3],
+        share: f32,
+        error: f32,
+        options: SimplifyOptions,
+    ) -> Option<Mesh> {
+        let places: Vec<[f32; 3]> = places.iter().map(Vec3::to_array).collect();
+        let count = (self.len() as f32 * share) as usize * 3;
+        let indices =
+            meshopt::simplify_decoder(&self.indices, &places, count, error, options, None);
+        let is_worth = (indices.len() as f32) < self.indices.len() as f32 * WORTH;
+        (is_worth && !indices.is_empty()).then(|| self.corners.part(indices))
     }
 
     /// Returns how many triangles there are.

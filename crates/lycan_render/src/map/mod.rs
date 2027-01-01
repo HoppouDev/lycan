@@ -8,6 +8,7 @@ pub(crate) mod cascades;
 pub(crate) mod characters;
 pub(crate) mod contact;
 pub(crate) mod dew;
+mod forms;
 pub(crate) mod haze;
 mod heights;
 pub(crate) mod land;
@@ -164,7 +165,7 @@ impl Plugin for MapPlugin {
                 rain::fill.after(EffectSystems::TickSpawners),
                 contact::grow.after(MapSystems::Aim),
                 camera::rest.in_set(MapSystems::Rest),
-                characters::notice.after(TransformSystems::Propagate),
+                (characters::notice, forms::simplify).after(TransformSystems::Propagate),
                 (light::shine, dew::follow)
                     .before(TransformSystems::Propagate)
                     .before(VisibilitySystems::VisibilityPropagate),

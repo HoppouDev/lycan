@@ -3,9 +3,9 @@
 //! Nothing here moves them, but whatever turns their bones also moves all that they wear.
 //! [`Cast::animations`] says how to turn them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::FRAC_PI_2;
-use std::mem;
+use std::{iter, mem};
 
 use bevy::camera::primitives::{Aabb, MeshAabb};
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers};
@@ -15,15 +15,16 @@ use bevy::mesh::morph::{MeshMorphWeights, MorphWeights};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use lycan_map::{
-    Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Species, Sprite, Swing,
-    Wardrobe, Weight,
+    Animations, Bone, Catch, Grip, Joint, Kind, Physique, Piece, Placed, Skinned, Species, Sprite,
+    Swing, Wardrobe, Weight,
 };
 use lycan_recording::METERS;
 
 use super::MAP_LAYER;
+use super::forms::{FORMS, Forms};
 use super::land::{Coat, FRESH, Stock};
 use super::objects::Objects;
-use super::ready::{image, mesh};
+use super::ready::{image, packed, unpacked};
 use super::repaint::Repaint;
 use super::shadows::Casters;
 use super::things::{self, Things};
@@ -62,9 +63,11 @@ pub struct Rig {
     /// Is what they wear now.
     outfit: String,
     /// Is everything that goes away with the outfit.
-    worn: Vec<Entity>,
+    pub(super) worn: Vec<Entity>,
     /// Are the parts of it that show a face.
     faces: Vec<Entity>,
+    /// Is which form of their meshes is shown, where 0 has everything.
+    pub(super) form: usize,
 }
 
 /// Says how a character moves as a whole.
@@ -112,11 +115,19 @@ pub struct Costumes {
     things: Vec<Vec<(Mesh, Aabb)>>,
 }
 
-/// Is a mesh that bones move, with where it sees them and its parts.
+/// Has the parts of a mesh that bones move.
+type Skin<B, M> = Vec<Cut<B, M>>;
+
+/// Is a part of a mesh that has a material of its own.
 #[derive(Debug)]
-struct Skin<B, M> {
+struct Cut<B, M> {
+    /// Are the places of its bones among those of the whole mesh, because most parts need only a few.
+    bones: Vec<usize>,
+    /// Is where it sees them.
     binds: B,
-    parts: Vec<(M, Aabb)>,
+    /// Are the mesh and simpler ones for when it is far away.
+    forms: Vec<M>,
+    space: Aabb,
 }
 
 impl Costumes {
@@ -134,9 +145,9 @@ impl Costumes {
                     parts: Vec::new(),
                 })
                 .collect();
-            let skins = skins.into_iter().map(|skin| Skin {
-                binds: skin.binds.iter().map(|b| b.from_mesh.into()).collect(),
-                parts: skin.parts.into_iter().map(part).collect(),
+            let skins = skins.into_iter().map(|skin| {
+                let parts = skin.parts.iter();
+                parts.map(|part| cut(part, &skin, &piece.bones)).collect()
             });
             skins.collect()
         });
@@ -153,13 +164,49 @@ impl Costumes {
     }
 }
 
+/// Takes a part out of a mesh that these bones move, and makes its simpler forms.
+fn cut(from: &lycan_map::Mesh, skin: &Skinned, bones: &[Bone]) -> Cut<Vec<Mat4>, Mesh> {
+    let own = own_bones(from);
+    let simpler = FORMS.map(|(share, error)| skin.simpler(from, bones, share, error));
+    let (mesh, space) = part(renumbered(from.clone(), &own));
+    let simpler = simpler.into_iter().flatten();
+    let simpler = simpler.map(|mesh| part(renumbered(mesh, &own)).0);
+    let places = own.iter().map(|bone| skin.binds[*bone].from_mesh.into());
+    Cut {
+        binds: places.collect(),
+        forms: iter::once(mesh).chain(simpler).collect(),
+        bones: own,
+        space,
+    }
+}
+
+/// Returns the numbers of all bones that move a mesh.
+fn own_bones(mesh: &lycan_map::Mesh) -> Vec<usize> {
+    let corners = mesh.corners();
+    let all = corners.bones.iter().zip(&corners.weights);
+    let all = all.flat_map(|(bones, weights)| bones.iter().zip(weights));
+    let own = all.filter(|(_, weight)| **weight > 0.0);
+    let own: BTreeSet<usize> = own.map(|(bone, _)| usize::from(*bone)).collect();
+    own.into_iter().collect()
+}
+
+/// Lets a mesh count only these bones, which are sorted.
+fn renumbered(mesh: lycan_map::Mesh, own: &[usize]) -> lycan_map::Mesh {
+    let (mut corners, indices) = mesh.into_parts();
+    for bone in corners.bones.iter_mut().flatten() {
+        // Bones that don't move a corner at all may be missing, and any other can stand for them.
+        *bone = own.binary_search(&usize::from(*bone)).unwrap_or(0) as u16;
+    }
+    lycan_map::Mesh::new(corners, indices)
+}
+
 /// Returns a mesh for Bevy that says how much space each bone needs.
 fn part(from: lycan_map::Mesh) -> (Mesh, Aabb) {
-    let mut mesh = mesh(from);
+    let mut mesh = unpacked(from);
     // Without any bones, the space of the mesh is enough.
     mesh.generate_skinned_mesh_bounds().ok();
     let space = mesh.get_aabb().unwrap_or_default();
-    (mesh, space)
+    (packed(mesh), space)
 }
 
 /// Has everything that characters of each species share.
@@ -283,13 +330,18 @@ impl Shared {
         let images: Vec<_> = images.map(|image| stock.images.add(image)).collect();
         let things = things::prepare(&costumes.wardrobe, costumes.things, stock, &images);
         let pieces = costumes.pieces.into_iter().map(|skins| {
-            let skins = skins.into_iter().map(|skin| Skin {
-                binds: binds.add(skin.binds),
-                parts: (skin.parts.into_iter())
-                    .map(|(mesh, space)| (stock.meshes.add(mesh), space))
+            let mut keep = |cut: Cut<Vec<Mat4>, Mesh>| Cut {
+                bones: cut.bones,
+                binds: binds.add(cut.binds),
+                forms: (cut.forms.into_iter())
+                    .map(|mesh| stock.meshes.add(mesh))
                     .collect(),
-            });
-            skins.collect()
+                space: cut.space,
+            };
+            let skins = skins.into_iter();
+            skins
+                .map(|skin| skin.into_iter().map(&mut keep).collect())
+                .collect()
         });
         Shared {
             pieces: pieces.collect(),
@@ -342,6 +394,7 @@ impl Shared {
             outfit: String::new(),
             worn: Vec::new(),
             faces: Vec::new(),
+            form: 0,
         }
     }
 
@@ -373,19 +426,22 @@ impl Shared {
             let mut materials = one.materials.iter();
             for (skin, from) in self.pieces[one.piece].iter().zip(&piece.meshes) {
                 let joints: Vec<_> = from.binds.iter().map(|bind| bones[bind.bone]).collect();
-                for ((mesh, space), material) in skin.parts.iter().zip(&mut materials) {
+                for (cut, material) in skin.iter().zip(&mut materials) {
+                    let forms = Forms(cut.forms.clone());
                     let mut part = commands.spawn((
-                        Mesh3d(mesh.clone()),
-                        *space,
+                        Mesh3d(forms.get(rig.form).clone()),
+                        forms,
+                        cut.space,
                         RenderLayers::layer(MAP_LAYER),
                         ChildOf(rig.root),
                     ));
                     // A stiff mesh stays where the whole body is.
-                    if !joints.is_empty() {
+                    if !cut.bones.is_empty() {
+                        let joints = cut.bones.iter().map(|bone| joints[*bone]);
                         part.insert((
                             SkinnedMesh {
-                                inverse_bindposes: skin.binds.clone(),
-                                joints: joints.clone(),
+                                inverse_bindposes: cut.binds.clone(),
+                                joints: joints.collect(),
                             },
                             DynamicSkinnedMeshBounds,
                         ));

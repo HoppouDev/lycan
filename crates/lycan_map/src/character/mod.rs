@@ -151,6 +151,16 @@ impl Piece {
     }
 }
 
+impl Skinned {
+    /// Returns a part with about this share of the triangles, if it can have far fewer.
+    ///
+    /// `bones` are those of the piece, and `error` is how far off places can be as a share of the size.
+    #[must_use]
+    pub fn simpler(&self, part: &Mesh, bones: &[Bone], share: f32, error: f32) -> Option<Mesh> {
+        part.simpler(&bones::bent(part, bones, &self.binds), share, error)
+    }
+}
+
 impl Wardrobe {
     /// Creates a wardrobe without files, such as for tests.
     ///
