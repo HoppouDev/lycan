@@ -24,8 +24,9 @@ use slint::{
 
 use self::desk::Desk;
 pub(crate) use self::mouse::Ear;
+use crate::opening::Worry;
 use crate::picture::Saved;
-use crate::saved::{Frame, Memory};
+use crate::saved::{self, Memory, Window};
 use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::wake::Wake;
@@ -81,11 +82,12 @@ impl Interface {
     /// Makes everything look as it did at the end of the last time.
     pub(crate) fn recall(&self, memory: &Memory) {
         let window = self.window.window();
-        window.set_size(LogicalSize::new(memory.width, memory.height));
-        window.set_maximized(memory.is_maximized);
+        let last = &memory.window;
+        window.set_size(LogicalSize::new(last.width, last.height));
+        window.set_maximized(last.is_maximized);
         let show = self.window.global::<Show>();
-        show.set_has_single_keys(memory.has_single_keys);
-        self.window.set_keeps_list(memory.has_list);
+        show.set_has_single_keys(last.has_single_keys);
+        self.window.set_keeps_list(last.has_list);
         let mut stage = self.desk.stage.borrow_mut();
         memory.restore(&mut stage.world().resource_mut::<Settings>());
     }
@@ -95,14 +97,24 @@ impl Interface {
         let window = self.window.window();
         let size = window.size().to_logical(self.desk.scale.screen.get());
         let mut stage = self.desk.stage.borrow_mut();
-        let frame = Frame {
+        let settings = stage.world().resource::<Settings>();
+        let window = Window {
             width: size.width,
             height: size.height,
             is_maximized: window.is_maximized(),
+            text: settings.text,
             has_single_keys: self.window.global::<Show>().get_has_single_keys(),
             has_list: self.window.get_keeps_list(),
         };
-        Memory::new(frame, stage.world().resource::<Settings>())
+        Memory::new(window, settings)
+    }
+
+    /// Tells the user that the settings of the last time can't be used.
+    pub(crate) fn complain(&self, error: &saved::Error) {
+        let mut stage = self.desk.stage.borrow_mut();
+        stage.world().insert_resource(Worry(Some(format!(
+            "Can't read your settings in config.hcl, so they are the defaults until you correct it: {error}"
+        ))));
     }
 
     /// Shows the window until it is closed.

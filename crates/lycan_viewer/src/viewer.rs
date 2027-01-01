@@ -19,7 +19,7 @@ use crate::map::ReadingPlugin;
 use crate::objects::handles::{self, Handles};
 use crate::objects::remote::{self, Remote};
 use crate::objects::{self, Edit, Inspector};
-use crate::opening::{self, NOTHING, Open};
+use crate::opening::{self, NOTHING, Open, Worry};
 use crate::people::{self, Chosen, Crowd, Now};
 use crate::picture::{self, Painter, Saved, TakePicture};
 use crate::playback::{self, Playback};
@@ -72,6 +72,7 @@ fn add_resources(app: &mut App) {
         .init_resource::<Middle>()
         .init_resource::<Saved>()
         .init_resource::<Remote>()
+        .init_resource::<Worry>()
         .add_message::<Open>()
         .add_message::<TakePicture>()
         .add_message::<Move>()

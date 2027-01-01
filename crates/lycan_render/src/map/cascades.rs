@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 use bevy::light::cascade::Cascade;
 use bevy::prelude::*;
 use lycan_recording::METERS;
+use serde::{Deserialize, Serialize};
 
 /// Is how far inner parts look for what throws shadows, from their edge toward the sun.
 const TOWARD_SUN: f32 = 4096.0;
@@ -20,7 +21,7 @@ const STEPS: f32 = 8.0;
 const GROWTH: f32 = 0.6875;
 
 /// Says how good the shadows of the sun are, with the levels of the game.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect, Resource)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource, Serialize, Deserialize)]
 pub enum Shadows {
     /// Has a single small picture, in which plants throw no shadow.
     Low,

@@ -46,7 +46,7 @@ use lycan::recorder::{self, background};
 
 use crate::interface::{Ear, Interface};
 use crate::recording::MapChoice;
-use crate::saved::Store;
+use crate::saved::{Memory, Store};
 use crate::stage::Stage;
 use crate::viewer::{ViewerPlugin, first};
 use crate::workshop::Source;
@@ -60,6 +60,9 @@ pub enum Error {
     /// Can't open the window.
     #[error(transparent)]
     Interface(#[from] interface::Error),
+    /// Can't save the settings.
+    #[error("can't save the settings: {0}")]
+    Settings(#[from] saved::Error),
 }
 
 /// Runs the program with the arguments from the command line until its window closes.
@@ -84,8 +87,11 @@ pub fn run() -> Result<(), Error> {
         .map_err(interface::Error::from)?;
     let interface = Interface::new(stage, &ear)?;
     let mut store = Store::open();
-    interface.recall(&store.read());
+    let memory = store.read().unwrap_or_else(|e| {
+        interface.complain(&e);
+        Memory::default()
+    });
+    interface.recall(&memory);
     interface.run()?;
-    store.write(interface.memory());
-    Ok(())
+    Ok(store.write(&interface.memory())?)
 }

@@ -80,6 +80,10 @@ pub(crate) fn open(
     ));
 }
 
+/// Is a problem that the user gets to see once something is open, because opening has notes of its own.
+#[derive(Debug, Default, Resource)]
+pub(crate) struct Worry(pub(crate) Option<String>);
+
 /// Takes what the background thread finished.
 #[expect(
     clippy::too_many_arguments,
@@ -99,6 +103,7 @@ pub(crate) fn receive(
     mut moves: MessageWriter<Move>,
     mut is_framed: Local<bool>,
     mut remote: ResMut<Remote>,
+    mut worry: ResMut<Worry>,
 ) {
     let Some(mut workshop) = workshop else {
         return;
@@ -106,7 +111,7 @@ pub(crate) fn receive(
     while let Some(news) = workshop.bypass_change_detection().news() {
         match news {
             News::Opened(opened) => {
-                *status = Status::Idle;
+                *status = worry.0.take().map_or(Status::Idle, Status::Problem);
                 // A picture can't go on without its recording.
                 painters
                     .iter()

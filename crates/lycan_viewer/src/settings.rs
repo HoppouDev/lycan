@@ -6,6 +6,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use lycan_recording::Moment;
 use lycan_render::{Look, Shadows};
+use serde::{Deserialize, Serialize};
 
 /// Are the least and the most time that [`Settings::least`] can have.
 pub(crate) const LEAST: RangeInclusive<f32> = 0.05..=300.0;
@@ -35,7 +36,7 @@ pub(crate) enum PictureSize {
 }
 
 /// Is the weather on the map.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum WeatherChoice {
     /// Is the one that the game had at the shown moment.
     #[default]
@@ -61,7 +62,7 @@ impl WeatherChoice {
 }
 
 /// Is how sharp the textures of the map and of characters are.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) enum TextureQuality {
     /// Leaves more memory of the graphics card to the game.
     Low,
@@ -183,7 +184,7 @@ impl Default for Settings {
 }
 
 /// Is how fine voxels are.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Detail {
     Coarse,
     #[default]

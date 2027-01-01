@@ -18,6 +18,7 @@ half.workspace = true
 lycan_map.workspace = true
 lycan_recording.workspace = true
 lycan_volume.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

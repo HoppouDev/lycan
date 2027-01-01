@@ -4,9 +4,12 @@ use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::extract_component::ExtractComponent;
 use bevy::render::render_resource::ShaderType;
+use serde::{Deserialize, Serialize};
 
 /// Is how voxels look.
-#[derive(Clone, Component, Copy, Debug, Default, Eq, ExtractComponent, PartialEq, Reflect)]
+#[derive(
+    Clone, Component, Copy, Debug, Default, Eq, ExtractComponent, PartialEq, Serialize, Deserialize,
+)]
 #[extract_app(RenderApp)]
 pub enum Look {
     /// Shows a solid shape with light and shadow.

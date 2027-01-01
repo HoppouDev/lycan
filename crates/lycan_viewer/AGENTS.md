@@ -137,7 +137,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `view.rs`, `wake.rs` | Have what the camera and all that it shows share, and let threads wake up the program |
 | `camera/` | Moves the camera with the mouse, with keys, on planned ways and with people, and lets it rest |
 | `picture.rs` | Saves pictures |
-| `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers |
+| `settings.rs`, `status.rs`, `saved.rs` | Have the settings, messages, and what the next start remembers from `config.hcl` |
 | `objects/` | Knows which object of the map is picked, marks it, and changes it, also in the running game |
 | `map.rs` | Reads the map of the game, and what characters wear |
 | `clock.rs` | Lets water and wind move |
@@ -178,6 +178,7 @@ Several at once make shaders so late that a view can rest before someone's figur
 A view with a map only draws on its beat, so let time pass with `draw` instead of `Stage::update`.
 
 Tests must not read or change the settings of the user, so only `run` in `lib.rs` may open `Store`.
+Those of `saved.rs` have a folder of their own.
 
 ## Speed
 

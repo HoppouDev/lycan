@@ -33,6 +33,7 @@ These folders are no source code of this project:
 
 The recordings of the user are in `lycan/recordings` of their data folder, which is `~/.local/share` or `XDG_DATA_HOME`.
 `lycan/addon` there has a copy of Mouse Fishing, which the program makes from the files of Steam.
+Their settings are in `lycan/config.hcl` of the folder for settings, which is `~/.config` or `XDG_CONFIG_HOME`.
 
 ## Commands
 
