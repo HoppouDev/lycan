@@ -1,0 +1,341 @@
+import { IconButton, MaterialText, MaterialTypography, ScrollView, SegmentedButton, Slider } from "@material";
+import { Action, Do, Show } from "../data.slint";
+import { Icons } from "../icons.slint";
+import { Theme } from "../theme.slint";
+import { Card } from "../components/card.slint";
+import { SwitchRow } from "../components/switch_row.slint";
+
+// Has a setting with its name above it.
+component Setting inherits VerticalLayout {
+    in property <string> name;
+    in property <string> value;
+
+    HorizontalLayout {
+        MaterialText {
+            horizontal-stretch: 1;
+            text: root.name;
+            color: Theme.text;
+        }
+
+        MaterialText {
+            text: root.value;
+            color: Theme.quiet;
+        }
+    }
+
+    @children
+}
+
+// Says what the view shows.
+component ViewPage inherits VerticalLayout {
+    spacing: 12px;
+
+    SwitchRow {
+        text: "Voxels";
+        tooltip: "How long people spent in each place";
+        checked <=> Show.has-voxels;
+
+        toggled => {
+            Do.act(Action.voxels, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "People";
+        tooltip: "Figures of everyone who is there";
+        checked <=> Show.has-people;
+
+        toggled => {
+            Do.act(Action.people, 0);
+        }
+    }
+
+    if Show.has-people : SwitchRow {
+        text: "Names";
+        tooltip: "Names above the figures";
+        checked <=> Show.has-names;
+
+        toggled => {
+            Do.act(Action.names, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "Animals and shopkeepers";
+        tooltip: "Everyone on the map who is no player";
+        checked <=> Show.has-animals;
+
+        toggled => {
+            Do.act(Action.animals, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "Trails";
+        tooltip: "The way that everyone took";
+        checked <=> Show.has-trails;
+
+        toggled => {
+            Do.act(Action.trails, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "Map";
+        hint: Show.map-problem;
+        tooltip: Do.tip("Trees, rocks and water of the game", Action.map, 0);
+        checked <=> Show.has-map;
+
+        toggled => {
+            Do.act(Action.map, 0);
+        }
+    }
+
+    if Show.has-map : SwitchRow {
+        text: "Cut trees";
+        tooltip: "Leaves out crowns and far scenery, which hide the map from outside";
+        checked <=> Show.cuts-trees;
+
+        toggled => {
+            Do.act(Action.cut, 0);
+        }
+    }
+
+    if Show.has-map && Show.has-weather : Setting {
+        name: "Weather";
+        spacing: 6px;
+
+        SegmentedButton {
+            accessible-label: "Weather";
+            items: [{ text: "Real" }, { text: "Clear" }, { text: "Rain" }, { text: "Fog" }];
+            current_index <=> Show.weather;
+
+            index_changed(index) => {
+                Do.act(Action.weather, index);
+            }
+        }
+    }
+
+    if Show.has-voxels : VerticalLayout {
+        spacing: 12px;
+
+        Setting {
+            name: "Look";
+            spacing: 6px;
+
+            SegmentedButton {
+                accessible-label: "Look";
+                items: [{ text: "Surface" }, { text: "Fog" }];
+                current_index <=> Show.look;
+
+                index_changed(index) => {
+                    Do.act(Action.look, index);
+                }
+            }
+        }
+
+        Setting {
+            name: "Size of voxels";
+            spacing: 6px;
+
+            SegmentedButton {
+                accessible-label: "Size of voxels";
+                items: [{ text: "25 cm" }, { text: "12 cm" }, { text: "6 cm" }];
+                current_index <=> Show.detail;
+
+                index_changed(index) => {
+                    Do.act(Action.detail, index);
+                }
+            }
+        }
+
+        Setting {
+            name: "Smoothness";
+            value: Show.reach;
+
+            Slider {
+                accessible-label: "Smoothness";
+                enabled: true;
+                minimum: 1;
+                maximum: Show.most-reach;
+                stop_count: Show.most-reach - 1;
+                value <=> Show.reach;
+
+                value_changed(value) => {
+                    Do.act(Action.reach, value);
+                }
+            }
+        }
+
+        Setting {
+            name: "Hide stays shorter than";
+            value: Show.least-text;
+
+            Slider {
+                accessible-label: "Hide stays shorter than";
+                accessible-description: Show.least-text;
+                enabled: true;
+                minimum: 0;
+                maximum: Show.least-steps;
+                stop_count: Show.least-steps;
+                value <=> Show.least;
+
+                value_changed(value) => {
+                    Do.act(Action.least, value);
+                }
+            }
+        }
+
+        SwitchRow {
+            text: "Grow while playing";
+            tooltip: Do.tip("Voxels end at the shown moment", Action.grow, 0);
+            checked <=> Show.is-growing;
+
+            toggled => {
+                Do.act(Action.grow, 0);
+            }
+        }
+    }
+}
+
+// Says how well everything is drawn.
+component GraphicsPage inherits VerticalLayout {
+    spacing: 12px;
+
+    if Show.has-map || Show.has-people : Setting {
+        name: "Textures";
+        spacing: 6px;
+
+        SegmentedButton {
+            accessible-label: "Textures";
+            items: [{ text: "Low" }, { text: "Medium" }, { text: "High" }];
+            current_index <=> Show.textures;
+
+            index_changed(index) => {
+                Do.act(Action.textures, index);
+            }
+        }
+    }
+
+    if Show.has-map : Setting {
+        name: "Shadows";
+        value: Show.shadows-text;
+
+        Slider {
+            accessible-label: "Shadows";
+            accessible-description: Show.shadows-text;
+            enabled: true;
+            minimum: 0;
+            maximum: Show.most-shadows;
+            stop_count: Show.most-shadows;
+            value <=> Show.shadows;
+
+            value_changed(value) => {
+                Do.act(Action.shadows, value);
+            }
+        }
+    }
+
+    if Show.has-map && Show.has-weather : SwitchRow {
+        text: "Mist";
+        tooltip: "Shafts of light, as in the game with volumetric fog";
+        checked <=> Show.has-mist;
+
+        toggled => {
+            Do.act(Action.mist, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "Smooth edges";
+        tooltip: "Without this, edges look like stairs, but each picture is done earlier";
+        checked <=> Show.has-smooth-edges;
+
+        toggled => {
+            Do.act(Action.edges, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "30 fps while the camera rests";
+        tooltip: "Leaves more to the game, but people, water and leaves move less smoothly";
+        checked <=> Show.is-steady;
+
+        toggled => {
+            Do.act(Action.steady, 0);
+        }
+    }
+
+    SwitchRow {
+        text: "15 fps in the background";
+        tooltip: "Leaves more to the game while another window has the focus";
+        checked <=> Show.is-calm;
+
+        toggled => {
+            Do.act(Action.calm, 0);
+        }
+    }
+}
+
+// Changes what the view shows and how, beside the view that shows every change at once.
+export component SettingsCard inherits Card {
+    in property <length> max-size;
+    // Is the page that shows, which are the view and the graphics.
+    in-out property <int> page;
+
+    callback closed();
+
+    height: min(head.min-height + content.min-height, root.max-size);
+
+    VerticalLayout {
+        head := VerticalLayout {
+            vertical-stretch: 0;
+            padding: 16px;
+            padding-top: 8px;
+            padding-right: 12px;
+            padding-bottom: 12px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                height: 40px;
+
+                MaterialText {
+                    horizontal-stretch: 1;
+                    text: "Settings";
+                    style: MaterialTypography.title_medium;
+                    color: Theme.text;
+                    vertical-alignment: TextVerticalAlignment.center;
+                }
+
+                IconButton {
+                    icon: Icons.close;
+                    tooltip: "Close";
+
+                    clicked => {
+                        root.closed();
+                    }
+                }
+            }
+
+            SegmentedButton {
+                accessible-label: "Page";
+                items: [{ text: "View" }, { text: "Graphics" }];
+                current_index <=> root.page;
+            }
+        }
+
+        ScrollView {
+            // Otherwise it keeps room for a bar at the bottom, and always seems to have more.
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+            content := VerticalLayout {
+                padding: 16px;
+                padding-top: 0px;
+                padding-right: 12px;
+
+                if root.page == 0 : ViewPage { }
+                if root.page == 1 : GraphicsPage { }
+            }
+        }
+    }
+}

@@ -20,7 +20,7 @@ const STEPS: f32 = 8.0;
 const GROWTH: f32 = 0.6875;
 
 /// Says how good the shadows of the sun are, with the levels of the game.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Resource)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Reflect, Resource)]
 pub enum Shadows {
     /// Has a single small picture, in which plants throw no shadow.
     Low,

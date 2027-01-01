@@ -4,7 +4,6 @@ import { Icons } from "icons.slint";
 import { Theme } from "theme.slint";
 import { Card } from "components/card.slint";
 import { PersonMark } from "components/mark.slint";
-import { Appearance } from "parts/appearance.slint";
 import { Deleting, Help, Recordings, Stopping } from "parts/dialogs.slint";
 import { Legend } from "parts/legend.slint";
 import { Message } from "parts/message.slint";
@@ -12,6 +11,7 @@ import { ObjectCard } from "parts/object.slint";
 import { People } from "parts/people.slint";
 import { PersonCard } from "parts/person.slint";
 import { Player } from "parts/player.slint";
+import { SettingsCard } from "parts/settings.slint";
 import { Toolbar } from "parts/toolbar.slint";
 import { ViewButtons } from "parts/view_buttons.slint";
 
@@ -30,7 +30,9 @@ export component MainWindow inherits Window {
     in property <image> view;
     // Is false while the user wants to see nothing but the view.
     in-out property <bool> has-cards: true;
-    in-out property <bool> has-appearance;
+    in-out property <bool> has-settings;
+    // Is the page of that card, which are the view and the graphics.
+    in-out property <int> settings-page <=> settings.page;
     // Is about the list of people in a narrow window, which it covers.
     in-out property <bool> has-list;
     // Is about the list in a wide window, which has room for it all the time.
@@ -72,7 +74,7 @@ export component MainWindow inherits Window {
     property <length> side-bottom: (view-buttons.is-shown ? view-buttons.y : player.y) - 12px;
     property <bool> is-open: root.has-cards && Show.has-recording;
     property <bool> shows-list: root.is-narrow ? root.has-list : root.keeps-list;
-    property <bool> has-side: root.is-open && !root.is-covered && (root.has-appearance || root.has-card);
+    property <bool> has-side: root.is-open && !root.is-covered && (root.has-settings || root.has-card);
     // Tells that there is a card about what is picked.
     property <bool> has-card: people.is-scene ? Show.has-object : Show.has-person;
     property <bool> has-object: people.is-scene && Show.has-object;
@@ -351,12 +353,12 @@ export component MainWindow inherits Window {
         }
 
         person := PersonCard {
-            is-shown: root.has-side && !people.is-scene && Show.has-person && (!root.has-appearance || self.has-room);
+            is-shown: root.has-side && !people.is-scene && Show.has-person && (!root.has-settings || self.has-room);
             x: root.side;
-            y: root.side-top + (appearance.is-shown ? appearance.height + 12px : 0px) - (1 - self.presence) * 24px;
+            y: root.side-top + (settings.is-shown ? settings.height + 12px : 0px) - (1 - self.presence) * 24px;
             width: root.card-width;
             max-size: root.side-bottom - self.y;
-            property <bool> has-room: root.side-bottom - root.side-top - appearance.height > 300px;
+            property <bool> has-room: root.side-bottom - root.side-top - settings.height > 300px;
 
             lost-focus => {
                 keys.focus();
@@ -364,9 +366,9 @@ export component MainWindow inherits Window {
         }
 
         object := ObjectCard {
-            is-shown: root.has-side && root.has-object && (!root.has-appearance || person.has-room);
+            is-shown: root.has-side && root.has-object && (!root.has-settings || person.has-room);
             x: root.side;
-            y: root.side-top + (appearance.is-shown ? appearance.height + 12px : 0px) - (1 - self.presence) * 24px;
+            y: root.side-top + (settings.is-shown ? settings.height + 12px : 0px) - (1 - self.presence) * 24px;
             width: root.card-width;
             max-size: root.side-bottom - self.y;
 
@@ -375,15 +377,15 @@ export component MainWindow inherits Window {
             }
         }
 
-        appearance := Appearance {
-            is-shown: root.has-side && root.has-appearance;
+        settings := SettingsCard {
+            is-shown: root.has-side && root.has-settings;
             x: root.side;
             y: root.side-top - (1 - self.presence) * 24px;
             width: root.card-width;
             max-size: root.side-bottom - root.side-top;
 
             closed => {
-                root.has-appearance = false;
+                root.has-settings = false;
                 keys.focus();
             }
         }
@@ -391,7 +393,7 @@ export component MainWindow inherits Window {
         toolbar := Toolbar {
             is-shown: root.has-cards;
             has-text: !root.is-narrow;
-            has-appearance: root.has-appearance;
+            has-settings: root.has-settings;
             x: root.width - self.width - Theme.gap;
             y: Theme.gap;
             width: self.preferred-width;

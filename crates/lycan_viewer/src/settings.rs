@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use lycan_recording::Moment;
-use lycan_render::Look;
+use lycan_render::{Look, Shadows};
 
 /// Are the least and the most time that [`Settings::least`] can have.
 pub(crate) const LEAST: RangeInclusive<f32> = 0.05..=300.0;
@@ -112,6 +112,8 @@ pub(crate) struct Settings {
     pub(crate) has_people: bool,
     /// Shows the names of people who are shown.
     pub(crate) has_names: bool,
+    /// Shows animals and shopkeepers.
+    pub(crate) has_animals: bool,
     /// Shows the way that everyone took.
     pub(crate) has_trails: bool,
     /// Shows the map of the game, if it is on this computer.
@@ -119,9 +121,12 @@ pub(crate) struct Settings {
     /// Leaves out what hides the map from outside, such as crowns of trees.
     pub(crate) cuts_trees: bool,
     pub(crate) textures: TextureQuality,
+    pub(crate) shadows: Shadows,
     pub(crate) weather: WeatherChoice,
     /// Shows mist with shafts of light, which the game only has with volumetric fog.
     pub(crate) has_mist: bool,
+    /// Smooths edges, which otherwise look like stairs.
+    pub(crate) has_smooth_edges: bool,
     /// Draws a map 30 times in a second while the camera rests, and not with every refresh.
     pub(crate) is_steady: bool,
     /// Draws at most 15 pictures in a second while another window has the focus.
@@ -162,12 +167,15 @@ impl Default for Settings {
             has_voxels: true,
             has_people: true,
             has_names: true,
+            has_animals: true,
             has_trails: true,
             has_map: true,
             cuts_trees: true,
             textures: TextureQuality::default(),
+            shadows: Shadows::default(),
             weather: WeatherChoice::default(),
             has_mist: true,
+            has_smooth_edges: true,
             is_steady: false,
             is_calm: false,
         }

@@ -6,7 +6,7 @@ use std::thread;
 
 use bevy::prelude::*;
 use lycan_map::{Map, Species, Wardrobe};
-use lycan_render::{Cast, Character, Costumes, Land, MapSystems, Ready, Repaint, Scenery};
+use lycan_render::{Cast, Character, Costumes, Land, MapSystems, Ready, Repaint, Scenery, Shadows};
 
 use crate::recording::Opened;
 use crate::settings::{Settings, TextureQuality};
@@ -350,8 +350,9 @@ fn repaint(
     });
 }
 
-/// Shows as much of the map as the settings ask for.
-fn choose(settings: Res<Settings>, mut scenery: ResMut<Scenery>) {
+/// Shows as much of the map as the settings ask for, with their shadows.
+fn choose(settings: Res<Settings>, mut scenery: ResMut<Scenery>, mut shadows: ResMut<Shadows>) {
+    shadows.set_if_neq(settings.shadows);
     scenery.set_if_neq(match (settings.has_map, settings.cuts_trees) {
         (false, _) => Scenery::Hidden,
         (true, true) => Scenery::Cut,

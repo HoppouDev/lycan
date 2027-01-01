@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::settings::{ReflectSettingsGroup, SaveSettingsSync, SettingsGroup, SettingsPlugin};
-use lycan_render::Look;
+use lycan_render::{Look, Shadows};
 use lycan_volume::FARTHEST;
 
 use crate::settings::{Detail, LEAST, Settings, TextureQuality, WeatherChoice};
@@ -29,12 +29,15 @@ pub(crate) struct Memory {
     pub(crate) has_voxels: bool,
     pub(crate) has_people: bool,
     pub(crate) has_names: bool,
+    pub(crate) has_animals: bool,
     pub(crate) has_trails: bool,
     pub(crate) has_map: bool,
     pub(crate) cuts_trees: bool,
     pub(crate) textures: TextureQuality,
+    pub(crate) shadows: Shadows,
     pub(crate) weather: WeatherChoice,
     pub(crate) has_mist: bool,
+    pub(crate) has_smooth_edges: bool,
     pub(crate) is_steady: bool,
     pub(crate) is_calm: bool,
 }
@@ -80,12 +83,15 @@ impl Memory {
             has_voxels: settings.has_voxels,
             has_people: settings.has_people,
             has_names: settings.has_names,
+            has_animals: settings.has_animals,
             has_trails: settings.has_trails,
             has_map: settings.has_map,
             cuts_trees: settings.cuts_trees,
             textures: settings.textures,
+            shadows: settings.shadows,
             weather: settings.weather,
             has_mist: settings.has_mist,
+            has_smooth_edges: settings.has_smooth_edges,
             is_steady: settings.is_steady,
             is_calm: settings.is_calm,
         }
@@ -101,12 +107,15 @@ impl Memory {
         settings.has_voxels = self.has_voxels;
         settings.has_people = self.has_people;
         settings.has_names = self.has_names;
+        settings.has_animals = self.has_animals;
         settings.has_trails = self.has_trails;
         settings.has_map = self.has_map;
         settings.cuts_trees = self.cuts_trees;
         settings.textures = self.textures;
+        settings.shadows = self.shadows;
         settings.weather = self.weather;
         settings.has_mist = self.has_mist;
+        settings.has_smooth_edges = self.has_smooth_edges;
         settings.is_steady = self.is_steady;
         settings.is_calm = self.is_calm;
     }
@@ -165,12 +174,15 @@ mod tests {
             has_voxels: false,
             has_people: false,
             has_names: false,
+            has_animals: false,
             has_trails: false,
             has_map: false,
             cuts_trees: false,
             textures: TextureQuality::High,
+            shadows: Shadows::Whole,
             weather: WeatherChoice::Fog,
             has_mist: false,
+            has_smooth_edges: false,
             is_steady: true,
             is_calm: true,
             ..Settings::default()

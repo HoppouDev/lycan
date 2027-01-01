@@ -183,20 +183,30 @@ fn edges_in_the_dark_are_smooth_while_the_camera_moves() {
     draw(&mut stage, 60);
     eye.translation.z = 14.9;
     put_camera(stage.world(), eye);
-    let picture = take_picture(&mut stage);
+    let share = smoothness(&take_picture(&mut stage));
+    assert!(share > 0.4, "only {share} of the edge is smooth");
 
+    stage.world().resource_mut::<Settings>().has_smooth_edges = false;
+    draw(&mut stage, 60);
+    eye.translation.z = 15.0;
+    put_camera(stage.world(), eye);
+    let share = smoothness(&take_picture(&mut stage));
+    assert!(share < 0.05, "{share} of the edge is still smooth");
+}
+
+/// Returns how much of the left edge of a wall is smooth in a picture.
+fn smoothness(picture: &Image) -> f32 {
     let size = picture.size();
-    let night = color_at(&picture, uvec2(0, size.y / 2));
+    let night = color_at(picture, uvec2(0, size.y / 2));
     let is_smooth = |y: &u32| {
-        let mut row = (0..size.x / 2).map(|x| color_at(&picture, uvec2(x, *y)));
+        let mut row = (0..size.x / 2).map(|x| color_at(picture, uvec2(x, *y)));
         let edge = row.find(|color| difference(*color, night) > 0.01);
         let (edge, wall) = (edge.unwrap(), row.nth(1).unwrap());
         let contrast = difference(wall, night);
         assert!((0.1..0.2).contains(&contrast), "the edge has {contrast}");
         difference(edge, wall) > contrast * 0.2
     };
-    let share = (0..size.y).filter(is_smooth).count() as f32 / size.y as f32;
-    assert!(share > 0.4, "only {share} of the edge is smooth");
+    (0..size.y).filter(is_smooth).count() as f32 / size.y as f32
 }
 
 #[test]

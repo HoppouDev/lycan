@@ -15,7 +15,7 @@ use crate::interface::parts::Front;
 use crate::interface::parts::objects::{self, Catalog};
 use crate::interface::parts::people::{List, SORTS};
 use crate::interface::parts::player::{End, Hovered, SPEEDS, set_end};
-use crate::interface::parts::voxels::{DETAILS, LOOKS, TEXTURES, WEATHERS, least};
+use crate::interface::parts::voxels::{DETAILS, LOOKS, SHADOWS, TEXTURES, WEATHERS, least};
 use crate::objects::Inspector;
 use crate::people::{Chosen, Selection};
 use crate::picture::TakePicture;
@@ -149,12 +149,19 @@ impl Controls<'_> {
             Action::Voxels => self.settings.has_voxels = !self.settings.has_voxels,
             Action::People => self.settings.has_people = !self.settings.has_people,
             Action::Names => self.settings.has_names = !self.settings.has_names,
+            Action::Animals => self.settings.has_animals = !self.settings.has_animals,
             Action::Trails => self.settings.has_trails = !self.settings.has_trails,
             Action::Map => self.settings.has_map = !self.settings.has_map,
             Action::Cut => self.settings.cuts_trees = !self.settings.cuts_trees,
             Action::Mist => self.settings.has_mist = !self.settings.has_mist,
             Action::Textures => {
                 self.settings.textures = TEXTURES[value as usize % TEXTURES.len()];
+            }
+            Action::Shadows => {
+                (self.settings.shadows, _) = SHADOWS[value as usize % SHADOWS.len()];
+            }
+            Action::Edges => {
+                self.settings.has_smooth_edges = !self.settings.has_smooth_edges;
             }
             Action::Weather => {
                 let weather = WEATHERS[value as usize % WEATHERS.len()];

@@ -65,7 +65,7 @@ component Tool {
 // Has everything that is not about the time or about people.
 export component Toolbar inherits Card {
     in property <bool> has-text: true;
-    in property <bool> has-appearance;
+    in property <bool> has-settings;
 
     public function open-pictures() {
         pictures.show();
@@ -92,15 +92,15 @@ export component Toolbar inherits Card {
         }
 
         Tool {
-            icon: Icons.tune;
-            text: "Appearance";
-            tooltip: Do.tip("How voxels look", Action.appearance, 0);
+            icon: Icons.settings;
+            text: "Settings";
+            tooltip: Do.tip("What the view shows, and how well", Action.settings, 0);
             has-text: root.has-text;
             can-stay-on: true;
-            is-on: root.has-appearance;
+            is-on: root.has-settings;
 
             clicked => {
-                Do.act(Action.appearance, 0);
+                Do.act(Action.settings, 0);
             }
         }
 

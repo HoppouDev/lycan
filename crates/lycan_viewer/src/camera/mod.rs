@@ -10,7 +10,7 @@ mod pose;
 mod rest;
 mod room;
 
-pub(crate) use self::create::{camera, create};
+pub(crate) use self::create::{camera, create, smooth};
 pub(crate) use self::flight::{Drive, Flight, drive};
 pub(crate) use self::follow::{EYES, FOLLOW_DISTANCE, Followed, follow};
 pub(crate) use self::hit::{Middle, measure};

@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 use lycan_render::{HIGH, Halved, Look, Rays, Rest, SUN, add_camera, colors};
 
+use crate::settings::Settings;
 use crate::view::{VIEW_LAYER, View, deep};
 
 /// Returns everything that a camera for voxels needs.
@@ -39,6 +40,21 @@ pub(crate) fn camera(
         Smaa::default(),
         RenderLayers::layer(VIEW_LAYER),
     )
+}
+
+/// Smooths the edges of the view and of pictures, unless the settings say otherwise.
+pub(crate) fn smooth(
+    mut commands: Commands,
+    settings: Res<Settings>,
+    cameras: Query<(Entity, Has<Smaa>), With<Rays>>,
+) {
+    for (camera, is_smooth) in &cameras {
+        match settings.has_smooth_edges {
+            true if !is_smooth => drop(commands.entity(camera).insert(Smaa::default())),
+            false if is_smooth => drop(commands.entity(camera).remove::<Smaa>()),
+            _ => {}
+        }
+    }
 }
 
 /// Creates the camera and the light for figures.

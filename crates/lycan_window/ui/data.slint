@@ -62,6 +62,7 @@ export enum Action {
     voxels,
     people,
     names,
+    animals,
     trails,
     // Shows or hides the map of the game.
     map,
@@ -71,6 +72,10 @@ export enum Action {
     mist,
     // Shows textures of a quality from the list.
     textures,
+    // Shows shadows of a quality from the list.
+    shadows,
+    // Makes edges smooth or not.
+    edges,
     // Shows a weather from the list, of which the first one is that of the game.
     weather,
     // Draws less often while another window has the focus.
@@ -96,7 +101,8 @@ export enum Action {
     // Shows or hides the list.
     list,
 
-    appearance,
+    // Shows or hides the card with all settings.
+    settings,
     next-look,
     look,
     detail,
@@ -363,6 +369,7 @@ export global Show {
     in-out property <bool> has-voxels;
     in-out property <bool> has-people;
     in-out property <bool> has-names;
+    in-out property <bool> has-animals;
     in-out property <bool> has-trails;
     in-out property <bool> has-map;
     in-out property <bool> cuts-trees;
@@ -370,6 +377,10 @@ export global Show {
     in property <bool> has-weather;
     in-out property <bool> has-mist;
     in-out property <int> textures;
+    in-out property <float> shadows;
+    in property <string> shadows-text;
+    in property <float> most-shadows;
+    in-out property <bool> has-smooth-edges;
     in-out property <int> weather;
     // Says why there is no map, or nothing.
     in property <string> map-problem;

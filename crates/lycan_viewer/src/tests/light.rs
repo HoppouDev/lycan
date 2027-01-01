@@ -8,6 +8,7 @@ use lycan_render::{Cast, Character, Costumes, Land, Repaint, Shadows};
 
 use super::{color_at, difference, draw, light, open_with_someone_at};
 use super::{put_camera, take_last_picture, take_picture};
+use crate::settings::Settings;
 use crate::stage::Stage;
 use crate::view::View;
 
@@ -40,7 +41,7 @@ fn high_trees_throw_shadows_wherever_the_camera_looks() {
         let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
         let world = stage.world();
         world.insert_resource(Land::of(shapes).lit(light(), [0.1; 3]));
-        world.insert_resource(Shadows::Whole);
+        world.resource_mut::<Settings>().shadows = Shadows::Whole;
         let turn = Quat::from_rotation_z(tilt) * Quat::from_rotation_x(-FRAC_PI_2);
         put_camera(
             world,
@@ -70,7 +71,7 @@ fn rock_below(shadows: Shadows, height: f32, toward_sun: f32) -> Srgba {
     let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
     let world = stage.world();
     world.insert_resource(Land::of(&[rock, crown]).lit(light(), [0.1; 3]));
-    world.insert_resource(shadows);
+    world.resource_mut::<Settings>().shadows = shadows;
     let eye = Transform::from_xyz(0.0, height * METERS, 0.0);
     put_camera(world, eye.looking_to(Vec3::NEG_Y, Vec3::NEG_Z));
     let picture = take_last_picture(&mut stage);

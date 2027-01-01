@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use lycan_render::colors::heat_at_night;
-use lycan_render::{Land, Look};
+use lycan_render::{Land, Look, Shadows};
 use lycan_volume::{FARTHEST, density};
 use lycan_window::Show;
 use slint::{Color, ComponentHandle};
@@ -36,6 +36,15 @@ pub(crate) const TEXTURES: [TextureQuality; 3] = [
     TextureQuality::High,
 ];
 
+/// Has how good shadows can be in the order of the slider, with what it says.
+pub(crate) const SHADOWS: [(Shadows, &str); 5] = [
+    (Shadows::Low, "Low"),
+    (Shadows::Medium, "Medium"),
+    (Shadows::High, "High"),
+    (Shadows::Ultra, "Ultra"),
+    (Shadows::Whole, "Whole map, unlike the game"),
+];
+
 /// Has the weathers in the order of their buttons.
 pub(crate) const WEATHERS: [WeatherChoice; 4] = [
     WeatherChoice::Real,
@@ -63,6 +72,7 @@ pub(super) fn prepare(show: &Show<'_>) {
     show.set_heat(model(shades));
     show.set_most_reach(FARTHEST as f32);
     show.set_least_steps(step(*LEAST.end()) as i32);
+    show.set_most_shadows((SHADOWS.len() - 1) as f32);
 }
 
 /// Shows the settings.
@@ -82,6 +92,12 @@ pub(super) fn show_settings(
     let weather = WEATHERS.iter().position(|one| *one == settings.weather);
     let textures = TEXTURES.iter().position(|one| *one == settings.textures);
     show.set_textures(textures.unwrap_or_default() as i32);
+    let shadows = SHADOWS.iter().position(|(one, _)| *one == settings.shadows);
+    let shadows = shadows.unwrap_or_default();
+    show.set_shadows(shadows as f32);
+    show.set_shadows_text(SHADOWS[shadows].1.into());
+    show.set_has_smooth_edges(settings.has_smooth_edges);
+    show.set_has_animals(settings.has_animals);
     show.set_weather(weather.unwrap_or_default() as i32);
     show.set_has_mist(settings.has_mist);
     show.set_has_weather(land.weather().is_some());

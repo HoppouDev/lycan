@@ -100,6 +100,7 @@ impl Plugin for ViewerPlugin {
                     .chain()
                     .before(PanOrbitCamera::update_camera_positions),
             )
+            .add_systems(Update, camera::smooth)
             .add_systems(Update, objects::edit.before(MapSystems::Place))
             .add_systems(
                 Update,

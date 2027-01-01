@@ -15,7 +15,7 @@ Trails and capsules are drawn in front of both pictures.
 `Rest::is_live` lets the map go on, with water that flows and plants that sway.
 Otherwise the last picture of the map stays until the view changes.
 
-No frame is mixed with others, so each one gets smooth edges from Bevy's `Smaa`.
+No frame is mixed with others, so each one gets smooth edges from Bevy's `Smaa`, unless its camera has none.
 That compares colors as if they were spread as eyes see them, so `edges.rs` bends them before it and undoes that afterwards.
 Without this, edges in the dark stay jagged.
 

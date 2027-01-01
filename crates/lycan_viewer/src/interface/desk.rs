@@ -97,14 +97,14 @@ impl Desk {
             Action::Hide if is_open => self.hide(&window),
             Action::List if is_open => window.invoke_toggle_list(),
             Action::ShowPictures => self.show_pictures(),
-            Action::Appearance if is_open => {
+            Action::Settings if is_open => {
                 window.set_has_cards(true);
                 window.set_has_list(false);
-                window.set_has_appearance(!window.get_has_appearance());
+                window.set_has_settings(!window.get_has_settings());
             }
             Action::Pictures if is_open => self.open_pictures(&window),
             Action::Search | Action::Hide | Action::List => {}
-            Action::Appearance | Action::Pictures => {}
+            Action::Settings | Action::Pictures => {}
             Action::Help => window.invoke_open_help(),
             Action::Recordings => self.open_recordings(&window, None),
             Action::Open => self.open(value),
@@ -123,7 +123,7 @@ impl Desk {
             // The window can only fail to hide when it is already gone.
             Action::Quit => drop(window.hide()),
             Action::Leave if !window.get_has_cards() => window.set_has_cards(true),
-            Action::Leave if window.get_has_appearance() => window.set_has_appearance(false),
+            Action::Leave if window.get_has_settings() => window.set_has_settings(false),
             Action::Leave if window.get_is_covered() => window.set_has_list(false),
             // The last row of a screen is the first one of the next.
             Action::WalkPages => {

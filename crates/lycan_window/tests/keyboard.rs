@@ -97,7 +97,7 @@ impl Typist {
         show.set_next_event(1);
         show.set_note(Note::Jumped);
         self.main.set_has_cards(true);
-        self.main.set_has_appearance(false);
+        self.main.set_has_settings(false);
         self.main.set_has_list(false);
         self.main.set_keeps_list(true);
         self.main.set_tab(0);
@@ -200,11 +200,25 @@ fn keys_arrive_after_every_control_of_a_narrow_window() {
     keys_arrive_after_every_control(700, &PERSON, |_| {});
 }
 
+/// Opens a page of the settings with everything that it can have.
+fn show_settings(typist: &Typist, page: i32) {
+    let show = typist.main.global::<Show>();
+    show.set_has_voxels(true);
+    show.set_has_map(true);
+    typist.main.set_has_settings(true);
+    typist.main.set_settings_page(page);
+}
+
 #[test]
-fn keys_arrive_after_every_control_with_the_appearance() {
-    keys_arrive_after_every_control(1600, &[Action::Look, Action::Grow], |typist| {
-        typist.main.set_has_appearance(true);
-    });
+fn keys_arrive_after_every_control_with_the_settings_of_the_view() {
+    let expected = [Action::Look, Action::Grow, Action::Animals];
+    keys_arrive_after_every_control(1600, &expected, |typist| show_settings(typist, 0));
+}
+
+#[test]
+fn keys_arrive_after_every_control_with_the_settings_of_the_graphics() {
+    let expected = [Action::Textures, Action::Edges, Action::Calm];
+    keys_arrive_after_every_control(1600, &expected, |typist| show_settings(typist, 1));
 }
 
 #[test]

@@ -27,6 +27,7 @@ use lycan_render::{Cast, Character, Land};
 
 use self::act::Act;
 use self::keepers::Attendant;
+use self::reel::Reel;
 use self::things::Swings;
 use self::wake::Wake;
 use crate::camera::{Followed, Stir};
@@ -173,12 +174,14 @@ fn stand(someone: &Someone, swings: &Swings) -> Transform {
     Transform::from_translation(someone.place).with_rotation(turn)
 }
 
-/// Hides the figure whose eyes the camera looks out of, or all of them, and shopkeepers without a map.
+/// Hides the figure whose eyes the camera looks out of, and everyone that the settings leave out.
+///
+/// Without a map, its shopkeepers would stand in the air.
 pub(crate) fn hide(
     followed: Followed,
     settings: Res<Settings>,
     mut figures: Query<(&Figure, &mut Visibility)>,
-    mut attendants: Query<&mut Visibility, (With<Attendant>, Without<Figure>)>,
+    mut others: Query<(&mut Visibility, Has<Attendant>), (With<Reel>, Without<Figure>)>,
     mut stir: ResMut<Stir>,
 ) {
     let eyes = followed.eyes();
@@ -188,8 +191,9 @@ pub(crate) fn hide(
             false => Visibility::Hidden,
         });
     }
-    for mut visibility in &mut attendants {
-        stir.0 |= visibility.set_if_neq(match settings.has_map {
+    for (mut visibility, needs_map) in &mut others {
+        let is_shown = settings.has_animals && (settings.has_map || !needs_map);
+        stir.0 |= visibility.set_if_neq(match is_shown {
             true => Visibility::Inherited,
             false => Visibility::Hidden,
         });
