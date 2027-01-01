@@ -14,6 +14,8 @@ use crate::texture::{Content, Format, Texture};
 
 /// Is more corners than any mesh with morphs has, so that a broken file can't take all of the memory.
 const MOST_CORNERS: usize = 1 << 20;
+/// Is more changes than all morphs of any model have together, for the same reason.
+const MOST_CHANGES: usize = 1 << 22;
 /// Is the largest side of a picture with changes.
 const LARGEST: u32 = 4096;
 /// Is how many bytes a pixel has.
@@ -64,8 +66,10 @@ impl Morphs {
         let count = size[0].checked_mul(size[1]);
         let count = count.filter(|count| (1..=MOST_CORNERS).contains(count));
         let count = count.ok_or(Error::Unknown("morph"))?;
+        let morphs = list(data, "m_morphDatas");
+        check(morphs.len(), count)?;
         let mut all = Morphs::default();
-        for morph in list(data, "m_morphDatas") {
+        for morph in morphs {
             let mut changes = vec![[Vec3::ZERO; 2]; count];
             for part in list(morph, "m_morphRectDatas") {
                 atlas.change(part, size[0], &mut changes)?;
@@ -78,14 +82,24 @@ impl Morphs {
     }
 
     /// Gives the corners of a whole mesh their changes.
-    pub(crate) fn add_to(&self, corners: &mut Corners) {
+    pub(crate) fn add_to(&self, corners: &mut Corners) -> Result<(), Error> {
         let count = corners.positions.len();
+        check(self.changes.len(), count)?;
         let changes = self.changes.iter().map(|changes| {
             let mut changes = changes.clone();
             changes.resize(count, [Vec3::ZERO; 2]);
             changes
         });
         corners.morphs = changes.collect();
+        Ok(())
+    }
+}
+
+/// Checks that there is enough memory for the changes of so many corners by each morph.
+fn check(morphs: usize, corners: usize) -> Result<(), Error> {
+    match morphs.saturating_mul(corners) <= MOST_CHANGES {
+        true => Ok(()),
+        false => Err(Error::Unknown("morph")),
     }
 }
 
@@ -170,7 +184,7 @@ mod tests {
             positions: vec![Vec3::ZERO; 7],
             ..Corners::default()
         };
-        morphs.add_to(&mut corners);
+        morphs.add_to(&mut corners).unwrap();
         let mut expected = [[Vec3::ZERO; 2]; 7];
         expected[4] = [Vec3::new(-1.0, 0.0, 0.0), Vec3::new(3.0, 0.0, 0.4)];
         expected[5] = [Vec3::new(-1.0, 0.0, 2.0), Vec3::new(3.0, 0.0, 0.0)];
@@ -188,5 +202,30 @@ mod tests {
     #[test]
     fn rejects_morphs_of_corners_that_are_missing() {
         assert!(matches!(read(2), Err(Error::Short)));
+    }
+    #[test]
+    fn rejects_more_morphs_than_fit_into_the_memory() {
+        let morphs = vec![json!({}); 5];
+        let data = json!({ "m_nWidth": 1024, "m_nHeight": 1024, "m_morphDatas": morphs });
+        let bytes = file(&[("DATA", &write(&data, Packing::Plain))], b"");
+        let data = Resource::new(bytes).unwrap();
+        let data = kv3::read(data.block("DATA").unwrap()).unwrap();
+        let pixels = Pixels {
+            content: Content::Numbers,
+            layout: Layout::Flat,
+            size: [1; 2],
+            format: Format::Rgba8,
+            levels: 1,
+        };
+        let picture = Texture::new(pixels, vec![0; 4]).unwrap();
+        let found = Morphs::unpack(&data, picture);
+        assert!(matches!(found, Err(Error::Unknown("morph"))));
+
+        // A mesh can have far more corners than the morphs say.
+        let mut corners = Corners {
+            positions: vec![Vec3::ZERO; MOST_CHANGES + 1],
+            ..Corners::default()
+        };
+        assert!(read(1).unwrap().add_to(&mut corners).is_err());
     }
 }

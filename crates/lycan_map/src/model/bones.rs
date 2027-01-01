@@ -131,7 +131,7 @@ pub(crate) fn read(folders: &Folders, file: &Resource) -> Result<Rigged, Error> 
         if buffer.has_bones() {
             buffer.add_bones(&mut corners)?;
         }
-        morphs.add_to(&mut corners);
+        morphs.add_to(&mut corners)?;
         Ok(corners)
     };
     let (mut attachments, mut choices) = (Vec::new(), Vec::new());
