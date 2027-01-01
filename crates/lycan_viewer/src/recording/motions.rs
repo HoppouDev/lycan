@@ -34,8 +34,8 @@ pub(crate) struct Motions {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Who {
     Player(PlayerId),
-    /// Is an animal with the name that [`Things`] has for it.
-    Animal(Arc<str>),
+    /// Is an animal or a part of fireworks with the name that [`Things`] has for it.
+    Thing(Arc<str>),
 }
 
 impl From<PlayerId> for Who {
@@ -75,7 +75,7 @@ impl Motions {
                         animals.entry(animal).or_default().push(motion);
                     }
                     for (animal, found) in animals {
-                        motions.add(Who::Animal(animal), capture.time(), found);
+                        motions.add(Who::Thing(animal), capture.time(), found);
                     }
                     continue;
                 };
@@ -345,7 +345,7 @@ pub(crate) mod tests {
         assert_eq!(all(YOU.into()), [(time(1000), value("wet", 1.0))]);
         assert_eq!(all(Who::Player(1.into())), [(time(980), clap)]);
         let steer = [(time(1000), value("steer", 0.5))];
-        assert_eq!(all(Who::Animal(duck.into())), steer);
+        assert_eq!(all(Who::Thing(duck.into())), steer);
 
         // Where no turn was recorded, there is still the direction.
         for (name, turn) in [

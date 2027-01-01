@@ -188,7 +188,7 @@ impl Habits {
         }
         let start = span.to.saturating_sub(BEFORE);
         self.splashes.retain(|splash| splash.begin >= start);
-        let who = Who::Animal(Arc::clone(name));
+        let who = Who::Thing(Arc::clone(name));
         let moves = if nature.motions.knows(who.clone()) {
             let first = span.is_first.then(|| {
                 let values = nature.motions.at(who.clone(), time(span.from));
@@ -360,7 +360,7 @@ pub(super) fn chance(input: impl std::hash::Hash) -> f32 {
     (hash(input) >> 40) as f32 / (1_u32 << 24) as f32
 }
 
-fn hash(input: impl std::hash::Hash) -> u64 {
+pub(super) fn hash(input: impl std::hash::Hash) -> u64 {
     FixedHasher.hash_one(input)
 }
 
@@ -521,7 +521,7 @@ mod tests {
     fn recorded_values_win_over_guesses() {
         let opened = open();
         let mut motions = motions("bee 1", vec![Vec3::ZERO; 80]);
-        let who = Who::Animal("bee 1".into());
+        let who = Who::Thing("bee 1".into());
         for (at, state) in [(0, "FLYING"), (3_000, "LANDED"), (5_000, "FLYING")] {
             let value = Setting::Text(state.into());
             let name = "bee_state".into();

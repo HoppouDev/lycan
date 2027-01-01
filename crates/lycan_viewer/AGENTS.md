@@ -67,6 +67,8 @@ The recorded value for sitting is also on while someone slides, so `Act` first f
 `dandelions.rs` puts the tops of dandelions on the map, which are no part of it because people take them along.
 It also finds out who flies with one, from `Channel::Dandelion` or from how fast they get up beside a whole one.
 Whoever has the motions of a recording must use `everyone_in` instead of `everyone`, which would wait for them forever.
+`fireworks.rs` shows launchers and works out from where rockets were what they leave in the air, so a moment looks the same after a jump.
+A rocket bursts once a later look finds it gone, and its name tells whether it comes from a player, a won raid or a new rank.
 `keepers.rs` puts the shopkeepers of the map into their shops and decides whom they look at.
 In the game they only see the player at each computer, so here the followed person comes first, then whoever tries on clothes, then whoever has their attention already, and then whoever came first.
 It looks at who is near on a fixed grid of times from 68 seconds before the shown moment, so that a moment looks the same after a jump.
@@ -125,7 +127,7 @@ Their pass goes on with an empty box in `Rays`, because it also draws the map.
 | `viewer.rs` | Lists the Bevy systems in their order |
 | `opening.rs` | Opens recordings, and shows what the workshop made of them |
 | `voxels.rs` | Orders voxels, and says how the view shows them |
-| `recording/` | Has the opened recording, with sums, outfits, where animals, shells and swings are, fishing gear with fish, what animations follow and a diary of who was there when |
+| `recording/` | Has the opened recording, with sums, outfits, where animals, shells, swings and fireworks are, fishing gear with fish, what animations follow and a diary of who was there when |
 | `workshop/` | Reads recordings, follows the running game, and builds voxels in the background |
 | `playback/` | Moves through a recording, and tells where everyone is and was, or guesses how they move |
 | `people/` | Knows who is there, who is chosen, and what everyone does |

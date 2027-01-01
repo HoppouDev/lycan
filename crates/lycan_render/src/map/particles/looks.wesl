@@ -11,6 +11,8 @@ import lycan_render::map::sprites::light::light_at;
 
 /// Is the brightest that anything gets.
 const BRIGHTEST: f32 = 8.0;
+/// Is the same for fireworks, which would be white otherwise, while bloom shows their color in the game.
+const VIVID: f32 = 1.6;
 /// Are how many pictures a splash has, and how many cells are on each side of its texture.
 const PICTURES: f32 = 36.0;
 const SHEET: f32 = 8.0;
@@ -232,8 +234,8 @@ fn halo(uv: vec2<f32>) -> f32 {
 }
 
 /// Returns a color that is not too bright to be seen, because the game has bloom for the rest.
-fn visible(color: vec3<f32>) -> vec3<f32> {
-    return color * min(1.0, BRIGHTEST / max(max(color.r, max(color.g, color.b)), 1e-4));
+fn visible(color: vec3<f32>, brightest: f32) -> vec3<f32> {
+    return color * min(1.0, brightest / max(max(color.r, max(color.g, color.b)), 1e-4));
 }
 
 /// Returns whether a pixel of something that vanishes is still there (`SurfaceFadeDither`).

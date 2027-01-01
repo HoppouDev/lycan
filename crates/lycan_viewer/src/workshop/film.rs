@@ -159,7 +159,7 @@ impl Film {
             let name = thing.name.into();
             let (place, turn) = (lycan_recording::place(thing.position), upright(thing.turn));
             motions.things.add(&name, now, place, turn);
-            motions.add(Who::Animal(name), now, thing.motions);
+            motions.add(Who::Thing(name), now, thing.motions);
         }
     }
 }

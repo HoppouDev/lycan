@@ -608,6 +608,7 @@ mod tests {
         let problems = [
             "physique: there is no Sandbox.PlayerController",
             "prefabs/gameplay/entities/dandelion.prefab: there is no prefab",
+            "prefabs/items/firework_launcher.prefab: there is no prefab",
             "rods: there is no prefab",
             "fx/shiny_sparks.prefab, shiny_sparks: there is no prefab",
             "fx/splash_mouse.prefab, Ripple: there is no prefab",

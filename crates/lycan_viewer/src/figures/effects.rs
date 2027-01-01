@@ -10,6 +10,7 @@ use lycan_render::{Cast, Effect, EffectKind, Effects, Flops, Land, Scenery, Thin
 use super::animals::Animal;
 use super::dandelions::{Flights, shed};
 use super::dew::Dew;
+use super::fireworks;
 use super::gear::Glitter;
 use super::wake::Wake;
 use crate::playback::Playback;
@@ -36,7 +37,11 @@ pub(crate) fn stir(
             seed: u32::from(flops.start),
         })
     });
-    let begin = opened.map(|opened| opened.begin.since_epoch());
+    let fireworks = opened.iter().flat_map(|opened| {
+        let now = opened.begin.since_epoch() + playback.moment;
+        fireworks::effects(&opened.motions(), now)
+    });
+    let begin = (opened.as_ref()).map(|opened| opened.begin.since_epoch());
     let fluff = begin.into_iter();
     let fluff = fluff.flat_map(|begin| shed(&land, *scenery, begin));
     let now = begin.map(|begin| begin + playback.moment);
@@ -47,6 +52,7 @@ pub(crate) fn stir(
         .chain(stirred)
         .chain(fluff)
         .chain(now.into_iter().flat_map(|now| flights.effects(now)))
+        .chain(fireworks)
         .chain(
             now.into_iter()
                 .flat_map(|now| animals.iter().flat_map(move |one| one.effects(now))),

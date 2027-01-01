@@ -20,6 +20,6 @@ pub(crate) use self::offers::{Offer, offers, throw_away};
 pub(crate) use self::opened::{MapChoice, Opened};
 pub(crate) use self::outfits::Outfits;
 pub(crate) use self::sums::{GRAPH, count, main_map};
-pub(crate) use self::things::Something;
 #[cfg(test)]
 pub(crate) use self::things::Things;
+pub(crate) use self::things::{Something, Stay};

@@ -798,6 +798,7 @@ impl Costumes {
             fish: 2,
             back: 0,
             stowed: Affine3A::from_translation(Vec3::X * -4.0 / METERS),
+            launcher: Affine3A::from_translation(Vec3::Y * 0.5 / METERS),
             bobber: Affine3A::from_translation(Vec3::Z * 2.0 / METERS),
         });
         let bobber = held("upgrades.bobber_1", Vec3::ZERO);

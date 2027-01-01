@@ -1,5 +1,6 @@
 //! Checks that skin, faces and clothes look like in the game.
 
+use std::sync::Arc;
 use std::time::Duration;
 use std::{env, fs};
 
@@ -12,7 +13,7 @@ use bevy::pbr::ViewLightEntities;
 use bevy::prelude::*;
 use bevy::render::RenderApp;
 use lycan_map::{Bind, Bone, Corners, Kind, Light, Mesh, Piece, Skinned, Species, Wardrobe, Wings};
-use lycan_recording::motion::Motion;
+use lycan_recording::motion::{Motion, Setting};
 use lycan_recording::{METERS, MapId, PlayerId, UnixTime};
 use lycan_render::{Backdrop, Cast, Character, Costumes, Land, Rig};
 
@@ -20,13 +21,14 @@ use super::{
     color_at, difference, draw, largest_difference, open_with_someone_at, put_camera, run_until,
     take_last_picture, take_picture,
 };
+use crate::figures::fireworks::Launcher;
 use crate::figures::{Figure, Heads};
 use crate::people::Chosen;
 use crate::picture::TakePicture;
 use crate::playback::Playback;
 use crate::recording::Opened;
-use crate::recording::Outfits;
 use crate::recording::live::samples::live;
+use crate::recording::{Outfits, Who};
 use crate::settings::{PictureSize, Settings, Viewpoint};
 use crate::stage::Stage;
 use crate::status::Status;
@@ -656,4 +658,49 @@ fn a_name_goes_where_the_head_of_someone_who_sits_is() {
     }
     let sitting = head(&mut stage);
     assert!(sitting.distance(place + Vec3::Y * 0.7) < 1e-3, "{sitting}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_launcher_is_in_the_hand_of_its_holder_until_they_put_it_down() {
+    let place = vec3(3.0, 1.0, -2.0);
+    let mut stage = open_with_someone_at(place);
+    let world = stage.world();
+    world.resource_mut::<Playback>().pause();
+    world.resource_mut::<Playback>().moment = Duration::from_millis(500);
+    world.insert_resource(Land::of(&[(Vec3::ZERO, Vec3::ONE, false)]));
+    world.resource_mut::<Cast>().show(Costumes::sample());
+    // The hand is 1.5 m before the body and 2 m high, and holds the launcher 0.5 m to its left.
+    let hand = place + vec3(1.5, 2.0, 0.0);
+    let held = hand + Vec3::NEG_Z * 0.5;
+    let recorded = held + Vec3::Y * 0.2;
+    let name: Arc<str> = "firework_launcher 1".into();
+    let mut find = |state: &str| {
+        let world = stage.world();
+        let opened = world.resource::<Opened>();
+        let begin = opened.begin;
+        let mut motions = opened.motions();
+        *motions = Default::default();
+        motions.things.add(&name, begin, recorded, Quat::IDENTITY);
+        let later = begin + Duration::from_secs(1);
+        motions.things.add(&name, later, recorded, Quat::IDENTITY);
+        let value = Motion::Value {
+            name: "state".into(),
+            value: Setting::Text(state.into()),
+        };
+        let soon = begin + Duration::from_millis(50);
+        motions.add(Who::Thing(Arc::clone(&name)), soon, vec![value]);
+        drop(motions);
+        draw(&mut stage, 4);
+        let world = stage.world();
+        let mut all = world.query_filtered::<&Transform, With<Launcher>>();
+        all.single(world).unwrap().translation
+    };
+    let there = find("AIMING");
+    assert!(there.distance(held) < 1e-2, "{there} instead of {held}");
+    let there = find("PLACED");
+    assert!(
+        there.distance(recorded) < 1e-3,
+        "{there} and not {recorded}"
+    );
 }

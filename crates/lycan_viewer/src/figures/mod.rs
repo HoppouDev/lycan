@@ -5,6 +5,7 @@ pub(crate) mod animals;
 pub(crate) mod dandelions;
 pub(crate) mod dew;
 pub(crate) mod effects;
+pub(crate) mod fireworks;
 mod fish;
 pub(crate) mod gear;
 pub(crate) mod keepers;

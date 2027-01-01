@@ -1,6 +1,6 @@
 //! Reads what characters hold, such as fishing rods.
 
-use glam::Affine3A;
+use glam::{Affine3A, EulerRot, Quat, Vec3};
 use rayon::prelude::*;
 
 use super::fish::Catch;
@@ -21,6 +21,10 @@ const UPGRADES: &str = "data/upgrades";
 const ROD: &str = "prefabs/items/fishingrod.prefab";
 /// Is the prefab of the top of a dandelion, with which people fly.
 const DANDELION: &str = "prefabs/gameplay/entities/dandelion.prefab";
+/// Is the prefab of a launcher for fireworks.
+const LAUNCHER: &str = "prefabs/items/firework_launcher.prefab";
+/// Is the component of a launcher that says how hands hold it.
+const LAUNCHING: &str = "Sandbox.Gameplay.Player.MouseItems.MouseItemFirework";
 /// Is the component of something to hold that says where it is while nobody does.
 const HELD: &str = "Sandbox.Gameplay.Equipment.EquippableInstance";
 /// Is the component of a rod that moves its bobber.
@@ -50,6 +54,8 @@ pub struct Thing {
 impl Thing {
     /// Is the name of the top of a dandelion, seen from where it grows.
     pub const DANDELION: &str = "dandelion";
+    /// Is the name of a launcher for fireworks, seen from its foot.
+    pub const LAUNCHER: &str = "firework_launcher";
 
     /// Creates something to hold without files.
     #[must_use]
@@ -76,6 +82,8 @@ pub struct Grip {
     pub stowed: Affine3A,
     /// Is where the bobber hangs while nobody fishes, seen from the hand that holds the rod.
     pub bobber: Affine3A,
+    /// Is where a launcher is, seen from the hand that holds it.
+    pub launcher: Affine3A,
 }
 
 /// Is a thing whose materials only have names.
@@ -125,12 +133,16 @@ pub(super) fn read_all(folders: &Folders, problems: &mut Vec<String>) -> Vec<Ite
         .into_iter()
         .flatten()
         .collect();
-    let dandelion = prefab(folders, DANDELION).map(|parts| Item {
-        name: Thing::DANDELION.to_owned(),
-        parts,
-        fish: None,
+    let others = [(Thing::DANDELION, DANDELION), (Thing::LAUNCHER, LAUNCHER)];
+    let others = others.map(|(name, file)| {
+        let item = prefab(folders, file).map(|parts| Item {
+            name: name.to_owned(),
+            parts,
+            fish: None,
+        });
+        (file, item)
     });
-    items.extend(keep(problems, vec![(DANDELION, dandelion)]));
+    items.extend(keep(problems, others.into()));
     items
 }
 
@@ -202,6 +214,23 @@ fn place(bones: &[Bone], bone: usize) -> Affine3A {
     at
 }
 
+/// Reads where a launcher is, seen from the hand that holds it.
+fn launcher(folders: &Folders) -> Result<Affine3A, Error> {
+    let file = folders.open(LAUNCHER, "prefab")?.json()?;
+    let held = Prefab::new(&file["RootObject"]).first(LAUNCHING)?;
+    let numbers = |name| {
+        let text = held[name].as_str().unwrap_or_default();
+        let mut numbers = text.split(',').map(|part| part.trim().parse::<f32>());
+        let mut next = || numbers.next()?.ok().filter(|number| number.is_finite());
+        Some(Vec3::new(next()?, next()?, next()?))
+    };
+    let place = numbers("HoldPosition").ok_or(Error::Missing("place in the hand"))?;
+    let angles = numbers("HoldRotation").ok_or(Error::Missing("turn in the hand"))?;
+    let [pitch, yaw, roll] = angles.to_array().map(f32::to_radians);
+    let turn = Quat::from_euler(EulerRot::ZYX, yaw, pitch, roll);
+    Ok(Affine3A::from_rotation_translation(turn, place))
+}
+
 impl Grip {
     /// Reads where a body with these bones and places has its rod.
     pub(super) fn read(
@@ -215,6 +244,8 @@ impl Grip {
         let origin = origin.ok_or(Error::Missing("place on the back"))?;
         let bobber = rod.object(&rod.first(FISHING)?["bobberRestPoint"]);
         let bobber = bobber.ok_or(Error::Missing("place of the bobber"))?;
+        // Older versions of the game have none, but still have rods.
+        let launcher = launcher(folders).unwrap_or(Affine3A::IDENTITY);
         let shown = rod.first(super::SHOWN)?;
         let model = folders.open(path(&shown["Model"]).unwrap_or_default(), "model")?;
         let find = |bones: &[Bone], name| {
@@ -228,14 +259,13 @@ impl Grip {
             stowed: origin.place.inverse() * hand(&bones::skeleton(&model)?)?,
             // It is below the hand in the prefab as well.
             bobber: transform(bobber.value),
+            launcher,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use glam::{Quat, Vec3};
-
     use super::*;
 
     #[test]

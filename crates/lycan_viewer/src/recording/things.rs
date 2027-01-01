@@ -1,4 +1,4 @@
-//! Knows where animals, shells and swings were when.
+//! Knows where animals, shells, swings and parts of fireworks were when.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +14,11 @@ const LINGER: Duration = Duration::from_millis(500);
 
 /// Has where everything was, which the oldest recordings don't know.
 #[derive(Debug, Default)]
-pub(crate) struct Things(HashMap<Arc<str>, Vec<Spot>>);
+pub(crate) struct Things {
+    spots: HashMap<Arc<str>, Vec<Spot>>,
+    /// Is the time of the last look at any of them.
+    last: UnixTime,
+}
 
 /// Is where something stood for some time.
 #[derive(Debug)]
@@ -75,7 +79,8 @@ impl Things {
 
     /// Adds where something is at a time, which must not be earlier than the last one.
     pub(crate) fn add(&mut self, name: &Arc<str>, time: UnixTime, place: Vec3, turn: Quat) {
-        let spots = self.0.entry(Arc::clone(name)).or_default();
+        self.last = self.last.max(time);
+        let spots = self.spots.entry(Arc::clone(name)).or_default();
         let turn = turn.to_array();
         match spots.last_mut() {
             Some(last)
@@ -94,17 +99,48 @@ impl Things {
 
     /// Returns the place and the turn of something at a time since 1970, in meters with y up.
     pub(crate) fn find(&self, name: &str, time: Duration) -> Option<(Vec3, Quat)> {
-        between(self.0.get(name)?, time)
+        between(self.spots.get(name)?, time)
     }
 
     /// Returns everything that is there at a time since 1970, in no particular order.
     pub(crate) fn at(&self, time: Duration) -> impl Iterator<Item = Something> {
-        self.0.iter().filter_map(move |(name, spots)| {
-            let (place, turn) = between(spots, time)?;
+        // A long recording has thousands of rockets, and nearly all of them are gone.
+        let there = self.during(time.saturating_sub(LINGER), time);
+        there.filter_map(move |stay| {
+            let (place, turn) = self.find(stay.name, time)?;
             Some(Something {
-                name: Arc::clone(name),
+                name: Arc::clone(stay.name),
                 place,
                 turn,
+            })
+        })
+    }
+}
+
+/// Is something between two looks, when it was there for the first and for the last time.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stay<'a> {
+    pub(crate) name: &'a Arc<str>,
+    /// Are times since 1970.
+    pub(crate) begin: Duration,
+    pub(crate) end: Duration,
+    /// Says whether a later look found it gone, which the running game may still tell.
+    pub(crate) is_over: bool,
+}
+
+impl Things {
+    /// Returns everything that was there at some time between two times since 1970.
+    pub(crate) fn during(&self, from: Duration, to: Duration) -> impl Iterator<Item = Stay<'_>> {
+        self.spots.iter().filter_map(move |(name, spots)| {
+            let begin = spots.first()?.since.since_epoch();
+            let end = spots.last()?.until;
+            let is_over = self.last > end;
+            let end = end.since_epoch();
+            (begin <= to && end >= from).then_some(Stay {
+                name,
+                begin,
+                end,
+                is_over,
             })
         })
     }
@@ -158,7 +194,15 @@ mod tests {
         add(1550, 90.0, FRAC_PI_2);
         // It comes back where it left.
         add(9000, 90.0, FRAC_PI_2);
-        assert_eq!(things.0[&duck].len(), 4);
+        assert_eq!(things.spots[&duck].len(), 4);
+        let during = |from, to| {
+            let (from, to) = (Duration::from_millis(from), Duration::from_millis(to));
+            things.during(from, to).count()
+        };
+        assert_eq!(
+            [during(1, 999), during(1, 1000), during(9001, 9999)],
+            [0, 1, 0]
+        );
         assert_eq!(at(&things, 999), None);
         assert_eq!(at(&things, 1200), Some((1.0, 0.0)));
         let (x, angle) = at(&things, 1375).unwrap();
