@@ -1,0 +1,155 @@
+//! Checks that small effects show where and when they should.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use lycan_render::{Cast, Costumes, EffectKind, Land};
+
+use super::{
+    color_at, draw, largest_difference, light, open_with_someone_at, put_camera, take_last_picture,
+    take_picture,
+};
+use crate::figures::wake::Wake;
+use crate::playback::Playback;
+use crate::recording::Opened;
+use crate::settings::Settings;
+use crate::stage::Stage;
+
+/// Shows an effect that begins at the middle of the map after 3 seconds, from 5 m to its south.
+///
+/// A wall of this color hides everything else.
+fn stage_with(kind: EffectKind, wall: f32) -> Stage {
+    let mut stage = open_with_someone_at(vec3(0.0, 0.0, 200.0));
+    let world = stage.world();
+    let shape = (Vec3::Z * -3.0, vec3(40.0, 40.0, 0.1), false);
+    world.insert_resource(Land::of(&[shape]).lit(light(), [wall; 3]));
+    let mut settings = world.resource_mut::<Settings>();
+    (settings.has_voxels, settings.has_trails) = (false, false);
+    world.resource_mut::<Playback>().pause();
+    let begin = world.resource::<Opened>().begin.since_epoch() + Duration::from_secs(3);
+    world.spawn(Wake::of(begin, kind, Vec3::ZERO));
+    world
+        .resource_mut::<Cast>()
+        .show(Box::new(Costumes::sample()));
+    let eye = Transform::from_xyz(0.0, 0.5, 5.0);
+    put_camera(world, eye.looking_at(Vec3::Y * 0.5, Vec3::Y));
+    // All shaders are there after a picture that already has the effect.
+    go_to(&mut stage, 3100);
+    take_last_picture(&mut stage);
+    stage
+}
+
+/// Jumps to a time in milliseconds.
+fn go_to(stage: &mut Stage, millis: u64) {
+    stage.world().resource_mut::<Playback>().moment = Duration::from_millis(millis);
+}
+
+/// Returns the middle of everything bright in a picture, and how many pixels that are.
+fn bright(picture: &Image) -> (Vec2, usize) {
+    let size = picture.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let found: Vec<_> = pixels
+        .filter(|pixel| color_at(picture, *pixel).to_vec3().min_element() > 0.3)
+        .map(|pixel| pixel.as_vec2())
+        .collect();
+    let middle = found.iter().sum::<Vec2>() / found.len().max(1) as f32;
+    (middle, found.len())
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_drop_shows_where_it_flies() {
+    let mut stage = stage_with(EffectKind::Burst, 0.0);
+    let mut look = |millis| {
+        go_to(&mut stage, millis);
+        draw(&mut stage, 2);
+        bright(&take_picture(&mut stage))
+    };
+    let (_, none) = look(2900);
+    assert_eq!(none, 0, "it is there before it begins");
+    let (early, count) = look(3050);
+    assert!(count > 20, "only {count} pixels show drops");
+    let (late, count) = look(3300);
+    assert!(count > 20, "only {count} pixels show drops");
+    // They fall by 0.5 * 1000 * t² inches, less than 1 m of which is more than 90 pixels here.
+    assert!(late.y > early.y + 60.0, "from {early} to {late}");
+    let (_, none) = look(6000);
+    assert_eq!(none, 0, "they never end");
+}
+
+/// Is a fall into the water to the right, in inches per second.
+const DIVE: EffectKind = EffectKind::Dive {
+    velocity: vec3(200.0, 0.0, -300.0),
+};
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_moment_looks_the_same_after_a_jump() {
+    // Particles move in steps of 1/60 s, and this is in the middle of one.
+    const LATER: u64 = 3608;
+    let mut stage = stage_with(DIVE, 0.0);
+    go_to(&mut stage, 2900);
+    // No step is as long as another one, like in a program that is busy.
+    for millis in (2900..3600).step_by(70) {
+        for after in [0, 16, 33, 62] {
+            go_to(&mut stage, millis + after);
+            draw(&mut stage, 1);
+        }
+    }
+    go_to(&mut stage, LATER);
+    draw(&mut stage, 1);
+    let played = take_picture(&mut stage);
+    assert!(bright(&played).1 > 1000, "nothing is there");
+    go_to(&mut stage, 8000);
+    draw(&mut stage, 1);
+    assert_eq!(bright(&take_picture(&mut stage)).1, 0);
+    go_to(&mut stage, LATER);
+    draw(&mut stage, 1);
+    let change = largest_difference(&played, &take_picture(&mut stage));
+    assert!(change < 0.05, "a color changes by {change}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn effects_hide_nothing_of_the_map_around_them() {
+    let mut stage = stage_with(DIVE, 0.5);
+    let mut look = |millis| {
+        go_to(&mut stage, millis);
+        draw(&mut stage, 2);
+        take_picture(&mut stage)
+    };
+    let (before, during) = (look(2900), look(3200));
+    let size = before.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let changes = pixels.map(|pixel| {
+        let [before, during] = [&before, &during].map(|picture| color_at(picture, pixel));
+        (during.to_vec3() - before.to_vec3()).max_element()
+    });
+    let changes: Vec<_> = changes.collect();
+    assert!(changes.iter().any(|change| *change > 0.1), "nothing shows");
+    // All of their pictures are bright, so only a hole in the map would be darker in all colors.
+    let darkest = changes.iter().copied().fold(0.0, f32::min);
+    assert!(darkest > -0.02, "it gets darker by {darkest}");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn each_sort_has_its_own_picture() {
+    let mut stage = stage_with(DIVE, 0.0);
+    // Only from above, the ring is as large as the splash.
+    let eye = Transform::from_xyz(0.0, 6.0, 0.0);
+    put_camera(stage.world(), eye.looking_at(Vec3::ZERO, Vec3::NEG_Z));
+    go_to(&mut stage, 3300);
+    draw(&mut stage, 2);
+    let picture = take_picture(&mut stage);
+    let size = picture.size();
+    let pixels = (0..size.y).flat_map(|y| (0..size.x).map(move |x| uvec2(x, y)));
+    let colors: Vec<_> = pixels.map(|pixel| color_at(&picture, pixel)).collect();
+    let red = colors
+        .iter()
+        .filter(|color| color.red > color.green + 0.2)
+        .count();
+    assert!(red > 100, "only {red} pixels show the ring");
+    let white = bright(&picture).1;
+    assert!(white > 100, "only {white} pixels show splashes and bubbles");
+}

@@ -58,7 +58,7 @@ fn sprites() -> impl Bundle {
 }
 
 /// Returns a number from 0 to 1 that looks random, but is always the same for the same input.
-fn chance(input: u32) -> f32 {
+pub(super) fn chance(input: u32) -> f32 {
     let mixed = (input ^ (input >> 15)).wrapping_mul(0x2c1b_3c6d);
     let mixed = (mixed ^ (mixed >> 12)).wrapping_mul(0x297a_2d39);
     (mixed ^ (mixed >> 15)) as f32 / u32::MAX as f32

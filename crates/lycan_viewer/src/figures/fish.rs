@@ -27,9 +27,9 @@ const HEIGHT: f32 = 150.0;
 const LARGER: f32 = 1.9;
 
 /// Is how long a shiny fish looks like any other after its animation shows it, and once more for special sizes.
-const HIDDEN: f32 = 1.5;
+const HIDDEN: Duration = Duration::from_millis(1500);
 /// Is how long it takes from then on until it shines.
-const REVEALING: f32 = 0.5;
+const REVEALING: Duration = Duration::from_millis(500);
 /// Is after how much time it shines, even if its animation is not known.
 const SURELY: Duration = Duration::from_secs(7);
 
@@ -45,7 +45,7 @@ pub(super) fn caught(
     let fish = fish.as_ref()?;
     let known = cast.catch(&fish.kind)?;
     let mut size = known.size(fish.length);
-    let age = fish.is_shiny.then(|| shines_for(act, now, since, size));
+    let shines = fish.is_shiny.then(|| shines_from(act, now, since, size));
     size *= left(act, now, since);
     if size <= 0.0 {
         return None;
@@ -65,8 +65,8 @@ pub(super) fn caught(
         Role::Catch,
         fish,
         Way::Caught,
-        now - since,
-        age,
+        [now, now - since],
+        shines,
         place,
     ))
 }
@@ -100,9 +100,16 @@ pub(super) fn shown(
         return None;
     }
     let way = if is_large { Way::Large } else { Way::Small };
-    let age = fish.is_shiny.then_some(REVEALING + since.as_secs_f32());
+    let shines = fish.is_shiny.then(|| now - since - REVEALING);
     let place = palm * hold.at(size * share);
-    Some(held(Role::Shown, fish, way, now - since, age, place))
+    Some(held(
+        Role::Shown,
+        fish,
+        way,
+        [now, now - since],
+        shines,
+        place,
+    ))
 }
 
 /// Returns how much is left of the size of a fish that an animation puts away.
@@ -111,13 +118,13 @@ fn left(act: &Act, now: Duration, since: Duration) -> f32 {
     last.map_or(1.0, |(ago, _)| 1.0 - ago.div_duration_f32(VANISHING))
 }
 
-/// Returns a fish that somebody has since this time, and that has been shining for `age` seconds.
+/// Returns a fish that somebody has `now` and since `begin`, and that begins to shine at a time.
 fn held(
     role: Role,
     fish: &Fish,
     way: Way,
-    begin: Duration,
-    age: Option<f32>,
+    [now, begin]: [Duration; 2],
+    shines: Option<Duration>,
     place: Affine3A,
 ) -> Held {
     Held {
@@ -127,26 +134,26 @@ fn held(
             way,
             // The time is as good as any number.
             start: begin.subsec_micros() as u16,
-            shine: age.map_or(0, shine),
+            shine: shines.map_or(0, |from| shine(now.saturating_sub(from))),
         },
-        glitter: Glitter(age.filter(|age| *age > 0.0)),
+        glitter: Glitter(shines.filter(|from| *from < now)),
         place,
     }
 }
 
-/// Returns for how many seconds a caught fish of this size has been shining, which is below 0 before that.
-fn shines_for(act: &Act, now: Duration, since: Duration, size: f32) -> f32 {
+/// Returns when a caught fish of this size begins to shine, which may be later than now.
+fn shines_from(act: &Act, now: Duration, since: Duration, size: f32) -> Duration {
     let Some((ago, _)) = act.last_within(&["fish_catch_fx_start"], now, since) else {
-        return since.as_secs_f32() - SURELY.as_secs_f32();
+        return now - since + SURELY;
     };
     // Very small and very large ones first get an effect for that.
     let is_special = !(0.85..1.1).contains(&size);
-    ago.as_secs_f32() - if is_special { 2.0 * HIDDEN } else { HIDDEN }
+    now - ago + HIDDEN * if is_special { 2 } else { 1 }
 }
 
-/// Returns how much a fish shines after this many seconds, from 0 to 255.
-fn shine(age: f32) -> u8 {
-    let share = (age / REVEALING).clamp(0.0, 1.0);
+/// Returns how much a fish shines after some time, from 0 to 255.
+fn shine(age: Duration) -> u8 {
+    let share = age.div_duration_f32(REVEALING).min(1.0);
     ((share * FRAC_PI_2).sin() * 255.0) as u8
 }
 
@@ -176,8 +183,9 @@ mod tests {
 
     #[test]
     fn a_shiny_fish_starts_to_shine() {
-        assert_eq!([-1.0, 0.0, 0.5, 9.0].map(shine), [0, 0, 255, 255]);
-        assert!((100..255).contains(&shine(0.25)));
+        let after = |millis| shine(Duration::from_millis(millis));
+        assert_eq!([0, 500, 9000].map(after), [0, 255, 255]);
+        assert!((100..255).contains(&after(250)));
     }
 
     #[test]

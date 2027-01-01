@@ -97,6 +97,12 @@ impl Wake {
             normal: Vec3::Z,
             has_shoes: true,
         };
+        Wake::of(at, kind, place)
+    }
+
+    /// Returns a wake with a single effect that began at a time since 1970, in inches with z up.
+    #[cfg(test)]
+    pub(crate) fn of(at: Duration, kind: EffectKind, place: Vec3) -> Self {
         Wake {
             stirred: [(at, kind, place)].into(),
             ..Wake::default()
@@ -105,14 +111,16 @@ impl Wake {
 
     /// Returns everything that can be seen of it at a time since 1970.
     pub(super) fn effects(&self, now: Duration) -> impl Iterator<Item = Effect> {
-        let all = self.stirred.iter().chain(&self.lasting);
-        all.filter_map(move |(at, kind, place)| {
-            Some(Effect {
-                kind: *kind,
-                place: Affine3A::from_translation(*place),
-                age: now.checked_sub(*at)?.as_secs_f32(),
-                seed: at.subsec_millis() ^ place.x.to_bits(),
-            })
+        // A bobber may move while its rings go on, which still are the same ones.
+        let lasting = self.lasting.iter().map(|lasting| (lasting, 0));
+        let all = self.stirred.iter();
+        let all = all.map(|stirred| (stirred, stirred.2.x.to_bits()));
+        let all = all.chain(lasting).filter(move |((at, ..), _)| *at <= now);
+        all.map(|((at, kind, place), other)| Effect {
+            kind: *kind,
+            place: Affine3A::from_translation(*place),
+            begin: *at,
+            seed: at.subsec_millis() ^ other,
         })
     }
 

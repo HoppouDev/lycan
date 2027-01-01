@@ -34,9 +34,9 @@ pub(crate) enum Role {
     Shown,
 }
 
-/// Is for how many seconds a shiny fish has been shining, if it is one.
+/// Is the time since 1970 at which a shiny fish began to shine, if it is one.
 #[derive(Clone, Component, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Glitter(pub(super) Option<f32>);
+pub(crate) struct Glitter(pub(super) Option<Duration>);
 
 /// Is a thing that somebody has.
 pub(super) struct Held {

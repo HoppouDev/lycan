@@ -3,6 +3,7 @@
 mod air;
 mod camera;
 mod characters;
+mod effects;
 mod gear;
 mod glass;
 mod layers;

@@ -90,7 +90,7 @@ pub(crate) fn drink(
         (age < EffectKind::Burst.lasts()).then(|| Effect {
             kind: EffectKind::Burst,
             place: Affine3A::from_translation(to(sip, begin)),
-            age,
+            begin,
             seed: sip.drop as u32,
         })
     });

@@ -89,6 +89,14 @@ Only the material of the clouds changes, whenever one of them ends, and that of 
 Rain ends at the heights of `heights.rs`, which leaves don't raise.
 Sprites leave the alpha of the picture alone, which says where there is a map and what keeps its own color.
 
+Small effects such as splashes are particles that `bevy_hanabi` moves on the graphics card.
+Everything about them goes through `Effect::births` in `map/particles/points.rs`, which says how each of their particles begins.
+Each sort of particles is a single effect of hanabi, whose look is a function in `looks.wesl`.
+`follow.rs` hands over what is born in a frame, and moves the clock of hanabi on by what passed in the recording.
+Particles move in steps of fixed length, so a moment looks the same after playing up to it and after a jump.
+After a jump, `generation` ends all older particles, and those that should be there by then are born with their age.
+Water writes its depth but hides no particles in the game, so they only end at what is in the prepass.
+
 ## Materials
 
 `surface.wesl` has ports of all shaders for things and plants, `ground.wesl` that for the ground, `water.wesl` that for water and `glass.wesl` that for glass.
@@ -110,7 +118,8 @@ Bevy draws water and glass after everything else on the map and gives them the p
 `map/blur/` replaces that picture, because Bevy's has no faces and no blurred copies for rough glass.
 Each copy is half as large as the last, with the filter of the game, and glass picks one by its roughness and by how far away things are behind it.
 What is in front of the nearest glass or water gets the blurred colors of the last frame instead, or it would smear into the glass around it.
-Only faces and lenses are drawn again for it, so glass hides rain, clouds and splashes behind it.
+Only faces and lenses are drawn again for it, so glass hides rain and clouds behind it.
+Small effects show through it, because they only look into the prepass.
 Water and wind follow the clock of Bevy (`globals.time` in shaders), which counts real seconds like that of the game.
 
 ## Characters
@@ -157,7 +166,8 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |
 | `map/blur/` | Makes the picture that glass and water show of what is behind them |
-| `map/sprites/` | Shows clouds, rain and small effects such as splashes |
+| `map/sprites/` | Shows clouds and rain, and lists small effects such as splashes |
+| `map/particles/` | Lets hanabi move and show the particles of small effects |
 | `map/prints.rs` | Tells the ground where feet left prints |
 | `map/heights.rs` | Finds how high the map is for the rain |
 | `map/materials/` | Has the materials of the map and their shaders |

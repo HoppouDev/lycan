@@ -15,6 +15,7 @@ pub(crate) mod line;
 pub(crate) mod materials;
 pub(crate) mod objects;
 mod outlines;
+mod particles;
 pub(crate) mod prints;
 pub(crate) mod probes;
 pub(crate) mod ready;
@@ -29,6 +30,7 @@ use bevy::camera::CameraUpdateSystems;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
+use bevy_hanabi::HanabiPlugin;
 use lycan_map::Change;
 
 use self::cascades::Shadows;
@@ -43,7 +45,7 @@ use self::materials::water::Water;
 use self::objects::Objects;
 use self::shadows::Casters;
 use self::sprites::clouds::{self, Cover};
-use self::sprites::effects::{self, Effects, Specks};
+use self::sprites::effects::Effects;
 use self::sprites::rain::{self, Fall};
 
 /// Keeps the map apart from everything that the other cameras draw.
@@ -94,7 +96,7 @@ impl Plugin for MapPlugin {
             MaterialPlugin::<Surface>::default(),
             MaterialPlugin::<Cover>::default(),
             MaterialPlugin::<Fall>::default(),
-            MaterialPlugin::<Specks>::default(),
+            HanabiPlugin,
         ))
         .init_resource::<Land>()
         .init_resource::<Objects>()
@@ -128,6 +130,7 @@ impl Plugin for MapPlugin {
                 probes::prepare,
                 haze::prepare,
                 prints::prepare,
+                particles::follow::stop_clock,
             ),
         )
         .add_systems(
@@ -139,7 +142,8 @@ impl Plugin for MapPlugin {
                 characters::dress,
                 things::show,
                 line::draw,
-                effects::draw,
+                particles::create,
+                particles::follow::follow,
                 prints::draw,
                 repaint::repaint,
             )

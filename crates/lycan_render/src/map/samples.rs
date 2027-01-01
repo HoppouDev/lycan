@@ -673,6 +673,7 @@ impl Costumes {
     /// Its `upgrades.rod_1` is green and 1 m above the hand that holds it, or 3 m to the west of that on the back.
     /// Its `upgrades.bobber_1` is red and 1 m above the rod while nobody fishes.
     /// Its `fish_22` is yellow with blue edges if it shines, with a length of 10 to 30 cm, and 1 m to the south of the hand.
+    /// All of its pictures for effects are white, and only that for rings is red.
     pub fn sample() -> Self {
         let body = vec![
             bone("root", None, Vec3::ZERO),
@@ -748,8 +749,11 @@ impl Costumes {
             large: hold,
         });
         let white = texture(1, lycan_map::Content::Colors, |_| [255; 4]);
-        wardrobe.textures.push(white);
-        wardrobe.sprites = vec![Some(0); lycan_map::Sprite::ALL.len()];
+        let red = texture(1, lycan_map::Content::Colors, |_| [255, 0, 0, 255]);
+        wardrobe.textures.extend([white, red]);
+        wardrobe.sprites = lycan_map::Sprite::ALL
+            .map(|sprite| Some(usize::from(sprite == lycan_map::Sprite::Ripple)))
+            .to_vec();
         wardrobe.add(fish, vec![scales()]);
         wardrobe.ragdoll = Ragdoll {
             limbs: [1, 2].map(limb).to_vec(),

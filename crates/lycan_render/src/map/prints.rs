@@ -1,5 +1,7 @@
 //! Tells the ground where feet left prints, which `prints.wesl` presses into it.
 
+use std::time::Duration;
+
 use bevy::asset::{RenderAssetUsages, uuid_handle};
 use bevy::prelude::*;
 use bevy::render::storage::ShaderBuffer;
@@ -35,7 +37,9 @@ pub(super) fn draw(
     if !effects.is_changed() {
         return Ok(());
     }
-    let mut prints: Vec<_> = effects.0.iter().filter_map(Print::of).collect();
+    let prints = effects.all.iter();
+    let prints = prints.filter_map(|effect| Print::of(effect, effects.now));
+    let mut prints: Vec<_> = prints.collect();
     if prints.is_empty() && !*had_any {
         return Ok(());
     }
@@ -60,7 +64,7 @@ struct Print {
 
 impl Print {
     /// Returns the print that an effect is, if there is anything left of it.
-    fn of(effect: &Effect) -> Option<Print> {
+    fn of(effect: &Effect, now: Duration) -> Option<Print> {
         let EffectKind::Print {
             ahead,
             normal,
@@ -76,7 +80,7 @@ impl Print {
             side: turned(ahead.cross(normal)),
             ahead: turned(ahead),
             has_shoes,
-            age: effect.age,
+            age: now.saturating_sub(effect.begin).as_secs_f32(),
         };
         (print.left() > 0.0).then_some(print)
     }
@@ -138,39 +142,38 @@ mod tests {
 
     use super::*;
 
-    fn effect(place: Vec3, age: f32) -> Effect {
-        Effect {
+    fn print(place: Vec3, age: u64) -> Option<Print> {
+        let effect = Effect {
             kind: EffectKind::Print {
                 ahead: Vec3::X,
                 normal: vec3(-1.0, 0.0, 1.0).normalize(),
                 has_shoes: true,
             },
             place: Affine3A::from_translation(place),
-            age,
+            begin: Duration::from_secs(1000),
             seed: 0,
-        }
+        };
+        Print::of(&effect, Duration::from_secs(1000 + age))
     }
 
     #[test]
     fn a_print_points_ahead_on_its_slope_and_fills_up() {
-        let print = |age| Print::of(&effect(vec3(1.0, 2.0, 3.0), age));
-        let new = print(1.0).unwrap();
+        let print = |age| print(vec3(1.0, 2.0, 3.0), age);
+        let new = print(1).unwrap();
         assert_eq!((new.place, new.left()), (vec3(1.0, 3.0, -2.0), 1.0));
         let ahead = vec3(1.0, 1.0, 0.0).normalize();
         assert!(new.ahead.abs_diff_eq(ahead, 1e-6), "{}", new.ahead);
         assert!(new.side.abs_diff_eq(Vec3::Z, 1e-6), "{}", new.side);
         let up = new.side.cross(new.ahead);
         assert!(up.y > 0.7, "it is upside down with {up}");
-        assert!((print(7.0).unwrap().left() - 0.5).abs() < 1e-6);
-        assert!(print(12.0).is_none());
+        assert!((print(7).unwrap().left() - 0.5).abs() < 1e-6);
+        assert!(print(12).is_none());
     }
 
     #[test]
     fn every_corner_of_a_print_finds_it() {
         let places = (0..128).map(|i| vec3((i * 37 % 101) as f32 * 9.0, i as f32 * 3.0, 0.0));
-        let prints: Vec<_> = places
-            .filter_map(|place| Print::of(&effect(place, 1.0)))
-            .collect();
+        let prints: Vec<_> = places.filter_map(|place| print(place, 1)).collect();
         let packed = pack(&prints);
         assert_eq!(packed.len(), pack(&[]).len());
         let [x, y, each, _] = packed[0].map(f32::from_bits);

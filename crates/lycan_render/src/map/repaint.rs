@@ -5,7 +5,6 @@ use bevy::prelude::*;
 use super::characters::Cast;
 use super::land::{Land, Stock};
 use super::ready::image;
-use super::sprites::effects::Specks;
 
 /// Has textures in the form that Bevy needs, in the order of those that they replace.
 #[derive(Debug)]
@@ -39,13 +38,11 @@ pub(super) fn repaint(
     mut land: ResMut<Land>,
     mut cast: ResMut<Cast>,
     mut stock: Stock,
-    mut specks: ResMut<Assets<Specks>>,
     mut is_new: Local<bool>,
 ) {
     // Bevy may prepare materials before pictures that came in the same frame.
     if std::mem::take(&mut *is_new) {
         stock.renew();
-        specks.iter_mut().for_each(|_| ());
         land.bypass_change_detection().refresh();
     }
     let map = land.bypass_change_detection().repainted();
