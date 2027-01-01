@@ -23,7 +23,7 @@ const SNAIL: &str = "package.pom.mouse_fishing!Sandbox.Gameplay.Entities.Animals
 /// Is the class of everything that can be pushed, such as shells and players.
 const PUSHED: &str = "Sandbox.Engine!Sandbox.Rigidbody";
 
-/// Holds where an animal, a shell or a swing is at one moment, and what its animations follow.
+/// Holds where an animal, a shell, a swing or a part of fireworks is at one moment, and what its animations follow.
 #[derive(Debug)]
 pub struct Thing {
     /// Stays the same for as long as it exists, such as `duck 3f2a91c0`.
@@ -46,7 +46,7 @@ struct Animals {
 }
 
 /// Is a component with its object and all above that one, because that of a bee is further inside.
-type Part = (Object, Vec<Ptr64<GameObject>>);
+pub(super) type Part = (Object, Vec<Ptr64<GameObject>>);
 
 /// Reads where all animals, shells and swings are.
 pub(super) fn read(look: &Look, facts: &mut Facts) -> Result<()> {
@@ -149,7 +149,7 @@ impl Animals {
 }
 
 /// Returns all components of a class.
-fn parts(look: &Look, class: &str) -> Result<Vec<Part>> {
+pub(super) fn parts(look: &Look, class: &str) -> Result<Vec<Part>> {
     let found = look.components(class)?.into_iter();
     let found = found.map(|part| {
         let above = look.above(part.get("GameObject")?)?;
@@ -159,7 +159,7 @@ fn parts(look: &Look, class: &str) -> Result<Vec<Part>> {
 }
 
 /// Returns the component that an object or something inside of it has.
-fn own(parts: &[Part], object: Ptr64<GameObject>) -> Option<&Object> {
+pub(super) fn own(parts: &[Part], object: Ptr64<GameObject>) -> Option<&Object> {
     let found = parts.iter().find(|(_, above)| above.contains(&object));
     found.map(|(part, _)| part)
 }
@@ -181,14 +181,16 @@ pub(super) fn animals(look: &Look) -> Result<Vec<(Ptr64<GameObject>, String)>> {
 /// Returns every object with a component of a class, and gives each a name that it keeps.
 fn named(look: &Look, class: &str) -> Result<Vec<(Ptr64<GameObject>, String)>> {
     let components = look.components(class)?.into_iter();
-    let named = components.map(|component| {
-        let at: Ptr64<GameObject> = component.get("GameObject")?;
-        let object: GameObject = look.sbox.read(at)?;
-        // An id starts with a number of 4 bytes, and that is enough to tell a few things apart.
-        let [a, b, c, d, ..] = object.id.0;
-        let number = u32::from_le_bytes([a, b, c, d]);
-        let kind = text(look.sbox, object.name.into())?;
-        Ok((at, format!("{kind} {number:08x}")))
-    });
-    named.collect()
+    components.map(|component| name(look, &component)).collect()
+}
+
+/// Returns the object with a component, and its name with a number that it keeps.
+pub(super) fn name(look: &Look, component: &Object) -> Result<(Ptr64<GameObject>, String)> {
+    let at: Ptr64<GameObject> = component.get("GameObject")?;
+    let object: GameObject = look.sbox.read(at)?;
+    // An id starts with a number of 4 bytes, and that is enough to tell a few things apart.
+    let [a, b, c, d, ..] = object.id.0;
+    let number = u32::from_le_bytes([a, b, c, d]);
+    let kind = text(look.sbox, object.name.into())?;
+    Ok((at, format!("{kind} {number:08x}")))
 }

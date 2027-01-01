@@ -8,7 +8,7 @@
 //! - `maps.txt` has the names of maps in the same way.
 //! - `changes.bin` has what else changed or happened, which older recordings lack.
 //! - `texts.txt` has the texts that changes refer to, in the way of `players.txt`.
-//! - `things.bin` has where animals, shells and swings are, which older recordings lack too.
+//! - `things.bin` has where animals, shells, swings and parts of fireworks are, which older recordings lack too.
 //! - `things.txt` has the names of these things, such as `duck 3f2a91c0`, in the way of `players.txt`.
 //!
 //! `recording.bin` is a list of slots of 20 bytes, with every number in little-endian order.
@@ -41,9 +41,9 @@ pub const NAMES: &str = "players.txt";
 pub const CHANGES: &str = "changes.bin";
 /// Is the file with the texts that changes refer to.
 pub const TEXTS: &str = "texts.txt";
-/// Is the file with where animals, shells and swings are.
+/// Is the file with where animals, shells, swings and parts of fireworks are.
 pub const THINGS: &str = "things.bin";
-/// Is the file with the names of animals, shells and swings.
+/// Is the file with the names of all these things.
 pub const THING_NAMES: &str = "things.txt";
 
 /// Tells a [`Capture`] from an [`Entry`], which starts with an id that is never negative.

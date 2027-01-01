@@ -36,6 +36,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - The game goes on while it is read, so every read can fail or return garbage.
   Limit lengths, and try again instead of giving up.
 - A group in `facts/` returns everything as it is now and knows nothing about files, because only `recorder/log.rs` decides what gets written.
+- Some values only reach the newer animations of the game, where nobody can read them by name, so `facts/fireworks.rs` works out those of launchers from what a launcher does.
 - A group that can't be read is left out with a message, so that an update of the game never stops a recording.
 - The player at this computer always gets id 0, so a recording can only start with them.
 - Captures are in the order of time, so date them with `clock::unix_time` and not with `SystemTime`.

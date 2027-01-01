@@ -3,6 +3,7 @@
 //! Each group of channels has a file, and one that can't be read leaves the others alone.
 
 mod calls;
+mod fireworks;
 mod fishing;
 mod hooked;
 mod looks;
@@ -47,7 +48,7 @@ const SECOND: u32 = 1000 / INTERVAL.as_millis() as u32;
 const HIGHEST: usize = 64;
 
 /// Has the server first, because the others are only in Mouse Fishing.
-const GROUPS: [Group; 13] = [
+const GROUPS: [Group; 14] = [
     Group {
         name: "the server",
         every: SECOND,
@@ -112,6 +113,11 @@ const GROUPS: [Group; 13] = [
         name: "animals, shells and swings",
         every: 1,
         read: things::read,
+    },
+    Group {
+        name: "fireworks",
+        every: 1,
+        read: fireworks::read,
     },
 ];
 
@@ -227,7 +233,7 @@ pub(crate) struct Facts {
     pub(crate) list: Vec<Fact>,
     /// Has what animations follow, with the place of the player in the samples.
     pub(crate) motions: Vec<(usize, Motion)>,
-    /// Has where animals, shells and swings are.
+    /// Has where animals, shells, swings and fireworks are.
     pub(crate) things: Vec<Thing>,
     /// Has a message for each group that broke.
     pub(crate) broken: Vec<String>,
@@ -370,6 +376,7 @@ impl Watch {
             // Whoever only wants motions never asks for calls, which would pile up.
             self.calls.forget();
             let _ = things::read(look, &mut facts);
+            let _ = fireworks::read(look, &mut facts);
             let _ = self.motions.read(look, &mut facts, self.hooked.source());
         }
         (facts.motions, facts.things)

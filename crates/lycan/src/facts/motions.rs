@@ -12,6 +12,7 @@ use lycan_recording::motion::{EYES, FACE, Motion, Setting};
 use mat::{Addr, Memory, Ptr64};
 
 use super::calls::LOST;
+use super::fireworks::{PLACES, holds_launcher};
 use super::hooked::Source;
 use super::talk::GESTURES;
 use super::{Facts, Look, stored};
@@ -296,6 +297,10 @@ impl Motions {
         for signal in mem::take(&mut self.new) {
             let player = models.iter().find(|(model, _)| *model == signal.model);
             if let Some((_, player)) = player {
+                // It goes on for as long as they place a launcher, which is known already.
+                if *signal.name == *PLACES && holds_launcher(facts, *player) {
+                    continue;
+                }
                 self.add_fact(*player, &signal, facts);
                 facts.motions.push((*player, signal.into()));
             } else if let Some(thing) = facts
