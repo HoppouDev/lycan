@@ -97,6 +97,7 @@ After a jump, `generation` ends all older particles, and those that should be th
 Water writes its depth but hides no particles in the game, so they only end at what is in the prepass.
 Stars and sparks of fireworks add their light with `AlphaMode::Add`, so `shining` only takes away what the haze swallows.
 The game lets them glow with bloom, for which `Sort::Glow` stands in.
+Without bloom, `VIVID` keeps them dim enough to show their color.
 The balls of dust behind someone who slides are the only solid ones, so they are spheres with the light of the map.
 They are in the prepass too, which lets them throw contact shadows, and vanish pixel by pixel with the noise of the game.
 
