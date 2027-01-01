@@ -417,7 +417,7 @@ fn spawn_copies(
                     material,
                     casts_shadow: true,
                     ..
-                } => solid.push((part, material.clone())),
+                } if copy.casts_shadow => solid.push((part, material.clone())),
                 Coat::Surface { material, .. } => {
                     lit.push((part, material.clone(), NotShadowCaster));
                 }
@@ -532,6 +532,44 @@ fn range<T>(forms: &[(T, f32)], form: usize, space: &Aabb, scale: Vec3) -> Visib
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_copies_with_a_shadow_throw_one() {
+        let mut world = World::new();
+        let root = world.spawn_empty().id();
+        let model = Model {
+            space: Aabb::default(),
+            forms: vec![(Mesh3d::default(), 0.0)],
+            material: 0,
+        };
+        let coat = |casts_shadow| Coat::Surface {
+            material: MeshMaterial3d::default(),
+            sway: 0.0,
+            casts_shadow,
+        };
+        let mut throwing = world.query_filtered::<&Part, Without<NotShadowCaster>>();
+        for (coat, expected) in [(coat(true), vec![Some(1)]), (coat(false), vec![])] {
+            let copies = [false, true].map(|casts_shadow| Standing {
+                shape: 0,
+                place: Transform::default(),
+                object: Some(usize::from(casts_shadow)),
+                is_outside: false,
+                casts_shadow,
+            });
+            let models = std::slice::from_ref(&model);
+            spawn_copies(
+                &mut world.commands(),
+                copies.into(),
+                models,
+                &[coat],
+                |_| root,
+            );
+            world.flush();
+            let found = throwing.iter(&world).map(|part| part.object);
+            assert_eq!(found.collect::<Vec<_>>(), expected);
+            world.entity_mut(root).despawn_related::<Children>();
+        }
+    }
 
     #[test]
     fn boxes_fit_meshes_that_were_turned_before() {

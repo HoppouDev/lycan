@@ -37,7 +37,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-  Only four need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape, and take its landscapes apart: `cargo test -p lycan_map -- --ignored`.
+  Only five need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape and for what throws no shadow, and take its landscapes apart: `cargo test -p lycan_map -- --ignored`.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.

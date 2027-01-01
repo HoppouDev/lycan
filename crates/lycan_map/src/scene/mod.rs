@@ -31,6 +31,8 @@ pub(crate) struct Standing {
     pub(crate) place: Affine3A,
     /// Is the number of its object, which drops of dew don't have.
     pub(crate) object: Option<usize>,
+    /// Says whether it throws a shadow, if its material does.
+    pub(crate) casts_shadow: bool,
 }
 
 impl Standing {
@@ -117,6 +119,7 @@ impl Scene {
                 material: None,
                 place,
                 object: Some(self.objects.len()),
+                casts_shadow: true,
             });
             let within = "Painted plants".to_owned();
             self.objects.push(Object::new(name, within, place));
@@ -128,9 +131,10 @@ impl Scene {
 fn without_twins(all: Vec<Standing>) -> Vec<Standing> {
     let mut models: Vec<Standing> = Vec::with_capacity(all.len());
     for model in all {
-        let mut last = models.iter().rev().take(MOST_TWINS);
-        if !last.any(|other| other.is_twin(&model)) {
-            models.push(model);
+        let mut last = models.iter_mut().rev().take(MOST_TWINS);
+        match last.find(|other| other.is_twin(&model)) {
+            Some(twin) => twin.casts_shadow |= model.casts_shadow,
+            None => models.push(model),
         }
     }
     models
@@ -156,6 +160,49 @@ mod tests {
 
     fn model(id: &str, path: &str) -> Value {
         json!({ "__type": "Sandbox.ModelRenderer", "__guid": id, "__enabled": true, "Model": { "Path": path } })
+    }
+
+    #[test]
+    fn a_model_can_go_without_a_shadow() {
+        let objects = [Value::Null, "On".into(), "Off".into()].map(|kind: Value| {
+            let mut shown = model("a", "a.vmdl");
+            shown["RenderType"] = kind;
+            json!({ "Components": [shown] })
+        });
+        let (mut scene, mut problems) = (Scene::default(), Vec::new());
+        let folders = Folders::only(env::temp_dir());
+        Walk::new(&folders, &mut scene, &mut problems).visit_all(&objects);
+        let shadows = scene.models.iter().map(|model| model.casts_shadow);
+        assert_eq!(shadows.collect::<Vec<_>>(), [true, true, false]);
+    }
+
+    #[test]
+    #[ignore = "needs the files of the game"]
+    fn leaves_of_large_trees_throw_no_shadow() {
+        let folders = Folders::find("puddle_pond").unwrap();
+        let scene = Scene::open(&folders, "puddle_pond", &mut Vec::new()).unwrap();
+        let without = scene.models.iter().filter(|model| !model.casts_shadow);
+        let without: Vec<_> = without.map(|model| model.model.as_str()).collect();
+        assert!(without.contains(&"models/terrain_main_leaves.vmdl"));
+        // Most mosses have a twin that throws one.
+        let others = without.iter().filter(|model| !model.contains("moss"));
+        assert_eq!((without.len(), others.count()), (21, 1));
+    }
+
+    #[test]
+    fn twins_throw_a_shadow_if_one_of_them_does() {
+        for twins in [[false, true], [true, false]] {
+            let twins = twins.map(|casts_shadow| Standing {
+                model: "pond.vmdl".to_owned(),
+                material: None,
+                place: Affine3A::IDENTITY,
+                object: None,
+                casts_shadow,
+            });
+            let left = without_twins(twins.into());
+            let shadows = left.iter().map(|model| model.casts_shadow);
+            assert_eq!(shadows.collect::<Vec<_>>(), [true]);
+        }
     }
 
     #[test]

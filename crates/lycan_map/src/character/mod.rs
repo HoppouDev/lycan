@@ -22,7 +22,7 @@ pub use self::swing::{Lean, STEPS, Swing, Weight};
 use crate::animation::Animations;
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::{list, path, texture};
+use crate::json::{casts_shadow, list, path, texture};
 use crate::material::Material;
 use crate::mesh::Mesh;
 use crate::model::bones::{self, Bind, Bone, Rigged};
@@ -390,11 +390,6 @@ fn open_model(folders: &Folders, shown: &Value) -> Result<(Resource, Rigged), Er
     let file = folders.open(path(&shown["Model"]).unwrap_or_default(), "model")?;
     let model = bones::read(&file)?;
     Ok((file, model))
-}
-
-/// Returns whether a component lets its model throw a shadow.
-fn casts_shadow(shown: &Value) -> bool {
-    shown["RenderType"] != "Off"
 }
 
 /// Returns the place on a player that stays on a wall while it climbs.

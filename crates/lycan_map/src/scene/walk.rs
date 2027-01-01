@@ -9,7 +9,7 @@ use super::prefab::patch;
 use super::{Collider, Collides, Scene, Standing};
 use crate::error::Error;
 use crate::folders::Folders;
-use crate::json::{id, list, path, transform};
+use crate::json::{casts_shadow, id, list, path, transform};
 use crate::model::physics::Solid;
 use crate::object::{Ids, Object, join};
 use crate::probe::Probe;
@@ -245,6 +245,7 @@ impl<'a> Walk<'a> {
             material: path(&component["MaterialOverride"]).map(str::to_owned),
             place,
             object: (!is_dew).then_some(object),
+            casts_shadow: casts_shadow(component),
         });
         !is_dew
     }

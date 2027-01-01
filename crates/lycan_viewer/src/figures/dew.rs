@@ -172,6 +172,7 @@ mod tests {
                 scale: Vec3::ONE,
                 object: None,
                 is_outside: false,
+                casts_shadow: false,
             },
             group: 0,
             middle: place,

@@ -30,21 +30,23 @@ pub(crate) struct Group {
 impl Group {
     /// Returns all places of the mesh, which gets this number as a shape.
     ///
-    /// `object` returns the object to which a copy or piece with a number belongs.
+    /// `belongs` returns the object to which a copy or piece with a number belongs, and whether it throws a shadow.
     pub(crate) fn placements(
         &self,
         shape: usize,
-        object: impl Fn(Option<usize>) -> Option<usize>,
+        belongs: impl Fn(Option<usize>) -> (Option<usize>, bool),
     ) -> impl Iterator<Item = Placement> {
         self.places.iter().map(move |at| {
             let (scale, turn, place) = at.turn.to_scale_rotation_translation();
+            let (object, casts_shadow) = belongs(at.number);
             Placement {
                 shape,
                 place,
                 turn,
                 scale,
-                object: object(at.number),
+                object,
                 is_outside: at.is_outside,
+                casts_shadow,
             }
         })
     }

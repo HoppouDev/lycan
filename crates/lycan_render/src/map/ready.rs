@@ -61,6 +61,8 @@ pub(super) struct Standing {
     pub(super) object: Option<usize>,
     /// Says whether it is only in the way of a camera that looks at the map from outside.
     pub(super) is_outside: bool,
+    /// Says whether it throws a shadow, if its material does.
+    pub(super) casts_shadow: bool,
 }
 
 /// Is the painted ground of a map.
@@ -90,6 +92,7 @@ impl Ready {
             },
             object: copy.object,
             is_outside: copy.is_outside,
+            casts_shadow: copy.casts_shadow,
         });
         // The lowest place becomes the one farthest to the south.
         let [low, high] = [map.area.low, map.area.high];

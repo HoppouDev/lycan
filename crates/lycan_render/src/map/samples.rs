@@ -201,6 +201,7 @@ impl Land {
                 place,
                 object: Some(number),
                 is_outside: *is_outside,
+                casts_shadow: true,
             }
         });
         let copies: Vec<_> = copies.collect();
@@ -392,6 +393,7 @@ impl Land {
                         scale: Vec3::splat(1.0 / METERS),
                         object: None,
                         is_outside: false,
+                        casts_shadow: false,
                     },
                     group: 0,
                     middle: place,

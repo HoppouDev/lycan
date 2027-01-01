@@ -39,4 +39,6 @@ pub struct Placement {
     pub object: Option<usize>,
     /// Says whether it is outside of [`Map::area`](crate::Map::area).
     pub is_outside: bool,
+    /// Says whether it throws a shadow, if its material does.
+    pub casts_shadow: bool,
 }

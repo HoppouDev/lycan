@@ -26,6 +26,11 @@ pub(crate) fn sprite(component: &Value) -> Option<&str> {
     texture(&animations[0]["Frames"][0]["Texture"])
 }
 
+/// Returns whether a component lets its model throw a shadow.
+pub(crate) fn casts_shadow(shown: &Value) -> bool {
+    shown["RenderType"] != "Off"
+}
+
 /// Reads a number that has to be there.
 pub(crate) fn number(values: &Value, name: &'static str) -> Result<f32, Error> {
     let number = values[name].as_f64().map(|number| number as f32);

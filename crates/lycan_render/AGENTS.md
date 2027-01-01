@@ -50,7 +50,7 @@ Mist near them gets light from their blurriest level, blended with the same rank
 `MapSun` and `AmbientLight` carry the light of the map to the shaders, so their numbers have no unit.
 `Land::sun` is where the sun of the map is, and lights people and voxels too.
 
-Everything toward the sun throws a shadow, however far away it is.
+Everything toward the sun throws a shadow, however far away it is, unless the map turns that off for a copy.
 The game limits that by what the camera sees, so some places that are sunny there are shady here.
 With such a limit, the shadows of high trees would come and go whenever the camera turns.
 In the sharpest shadows, whatever is beyond the limit of the game has a depth of 1, which tells it from everything closer.
