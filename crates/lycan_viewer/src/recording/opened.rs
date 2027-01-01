@@ -72,6 +72,10 @@ impl Opened {
     pub(crate) fn open(path: PathBuf, map: MapChoice) -> Result<Self, Error> {
         let stored = Stored::open(&path)?;
         let recording = stored.recording()?;
+        let lost = stored.lost();
+        if lost > 0 {
+            warn!("{lost} bytes of {} can't be read", path.display());
+        }
         let map = match map {
             MapChoice::Longest => main_map(&recording),
             MapChoice::One(map) => map,
