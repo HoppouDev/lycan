@@ -149,13 +149,25 @@ impl Motions {
         }
         let mut signals: Vec<SignalEntry> = look.items(list.entries, list.count)?;
         signals.retain(|signal| signal.next >= -1 && !signal.model.is_null());
+        self.note_new(signals, |motions, signal| motions.add(look, signal))?;
+        self.version = list.version;
+        Ok(())
+    }
+
+    /// Calls `add` for each signal that was not there the last time, until one can't be read.
+    fn note_new(
+        &mut self,
+        signals: Vec<SignalEntry>,
+        mut add: impl FnMut(&mut Self, &SignalEntry) -> Result<()>,
+    ) -> Result<()> {
         for signal in &signals {
             // One that is not gone yet was already noticed.
             if !self.known.contains(signal) {
-                self.add(look, signal)?;
+                add(self, signal)?;
+                // The next look tries the others again, but not this one.
+                self.known.push(*signal);
             }
         }
-        self.version = list.version;
         self.known = signals;
         Ok(())
     }
@@ -481,6 +493,7 @@ fn signals(look: &Look) -> Result<Ptr64<Dictionary>> {
 mod tests {
     use glam::{EulerRot, Quat, Vec3};
     use lycan_map::{Actor, Animations, Bone, Species, Value, Wardrobe};
+    use mat::bytemuck::Zeroable;
 
     use super::super::{Fact, Word};
     use super::*;
@@ -538,6 +551,28 @@ mod tests {
             value
         });
         assert_eq!(directions.collect::<Vec<_>>(), [LOST as u32, 2, 2, 4]);
+    }
+
+    #[test]
+    fn a_signal_counts_once_even_if_the_next_one_cannot_be_read() {
+        let signals = [1, 2].map(|name| {
+            let mut signal = SignalEntry::zeroed();
+            signal.name = Ptr64::new(name);
+            signal
+        });
+        let mut motions = Motions::default();
+        let mut added = Vec::new();
+        for is_broken in [true, true, false, false] {
+            let result = motions.note_new(signals.to_vec(), |_, signal| {
+                if is_broken && *signal == signals[1] {
+                    return Err(mat::Error::NoObject(String::new()).into());
+                }
+                added.push(*signal);
+                Ok(())
+            });
+            assert_eq!(result.is_err(), is_broken);
+        }
+        assert_eq!(added, signals);
     }
 
     #[test]
