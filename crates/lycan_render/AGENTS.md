@@ -162,7 +162,7 @@ It only makes them for objects with `Objects::outline`, because the shapes of a 
 | `map/objects.rs` | Changes where objects of the map are, and whether they are shown |
 | `map/outlines.rs` | Draws what others bump into of objects as lines |
 | `map/characters.rs` | Puts characters into the world, with their bones, their outfits and their physics values |
-| `map/things.rs` | Shows what characters hold |
+| `map/things.rs` | Shows what characters hold, and the tops of dandelions |
 | `map/line.rs` | Draws fishing lines |
 | `map/dew.rs` | Lets drops of dew grow and shrink, and fly to whoever touches them |
 | `map/haze/` | Fills the air of the map with haze, and shows the sky |

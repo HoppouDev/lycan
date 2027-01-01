@@ -5,8 +5,9 @@ use std::f32::consts::FRAC_PI_2;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 use lycan_recording::METERS;
-use lycan_render::{Cast, Effect, EffectKind, Effects, Flops, Thing};
+use lycan_render::{Cast, Effect, EffectKind, Effects, Flops, Land, Scenery, Thing};
 
+use super::dandelions::shed;
 use super::dew::Dew;
 use super::gear::Glitter;
 use super::wake::Wake;
@@ -17,7 +18,7 @@ use crate::recording::Opened;
 pub(crate) fn stir(
     playback: Res<Playback>,
     opened: Option<Res<Opened>>,
-    cast: Res<Cast>,
+    (cast, land, scenery): (Res<Cast>, Res<Land>, Res<Scenery>),
     wakes: Query<&Wake>,
     dew: Res<Dew>,
     shiny: Query<(&Glitter, &Thing, &Flops, &GlobalTransform)>,
@@ -34,12 +35,16 @@ pub(crate) fn stir(
             seed: u32::from(flops.start),
         })
     });
-    let now = opened.map(|opened| opened.begin.since_epoch() + playback.moment);
+    let begin = opened.map(|opened| opened.begin.since_epoch());
+    let fluff = begin.into_iter();
+    let fluff = fluff.flat_map(|begin| shed(&land, *scenery, begin));
+    let now = begin.map(|begin| begin + playback.moment);
     let stirred = now.into_iter();
     let stirred = stirred.flat_map(|now| wakes.iter().flat_map(move |wake| wake.effects(now)));
     let stirred = newest_prints(stirred.collect());
     let all: Vec<_> = sparkles
         .chain(stirred)
+        .chain(fluff)
         .chain(dew.bursts.iter().copied())
         .collect();
     // Time goes on without any effects, which nobody has to know.

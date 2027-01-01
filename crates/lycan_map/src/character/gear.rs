@@ -19,6 +19,8 @@ use crate::names::Names;
 const UPGRADES: &str = "data/upgrades";
 /// Is the prefab that shows all rods, each with a model of its own.
 const ROD: &str = "prefabs/items/fishingrod.prefab";
+/// Is the prefab of the top of a dandelion, with which people fly.
+const DANDELION: &str = "prefabs/gameplay/entities/dandelion.prefab";
 /// Is the component of something to hold that says where it is while nobody does.
 const HELD: &str = "Sandbox.Gameplay.Equipment.EquippableInstance";
 /// Is the component of a rod that moves its bobber.
@@ -46,6 +48,9 @@ pub struct Thing {
 }
 
 impl Thing {
+    /// Is the name of the top of a dandelion, seen from where it grows.
+    pub const DANDELION: &str = "dandelion";
+
     /// Creates something to hold without files.
     #[must_use]
     pub fn new(name: &str, parts: Vec<Mesh>) -> Self {
@@ -116,10 +121,17 @@ pub(super) fn read_all(folders: &Folders, problems: &mut Vec<String>) -> Vec<Ite
     let items = names
         .par_iter()
         .map(|name| (name.as_str(), upgrade(folders, name)));
-    keep(problems, items.collect())
+    let mut items: Vec<_> = keep(problems, items.collect())
         .into_iter()
         .flatten()
-        .collect()
+        .collect();
+    let dandelion = prefab(folders, DANDELION).map(|parts| Item {
+        name: Thing::DANDELION.to_owned(),
+        parts,
+        fish: None,
+    });
+    items.extend(keep(problems, vec![(DANDELION, dandelion)]));
+    items
 }
 
 /// Reads something to buy, if it can be seen.
@@ -128,7 +140,7 @@ fn upgrade(folders: &Folders, name: &str) -> Result<Option<Item>, Error> {
     let model = path(&upgrade["DisplayModelVmdl"]).unwrap_or_default();
     let parts = match upgrade["category"].as_str() {
         Some("ROD") => rod(folders, model)?,
-        Some("BOBBER") => bobber(
+        Some("BOBBER") => prefab(
             folders,
             upgrade["DisplayModel"]["prefab"]
                 .as_str()
@@ -156,8 +168,8 @@ fn rod(folders: &Folders, name: &str) -> Result<Vec<Part>, Error> {
     Ok(parts)
 }
 
-/// Reads the prefab of a bobber.
-fn bobber(folders: &Folders, name: &str) -> Result<Vec<Part>, Error> {
+/// Reads all models in a prefab.
+fn prefab(folders: &Folders, name: &str) -> Result<Vec<Part>, Error> {
     let file = folders.open(name, "prefab")?.json()?;
     let prefab = Prefab::new(&file["RootObject"]);
     let mut parts = Vec::new();

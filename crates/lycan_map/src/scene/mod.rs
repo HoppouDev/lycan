@@ -69,6 +69,8 @@ pub(crate) struct Scene {
     pub(crate) colliders: Vec<Collider>,
     /// Are drops of water, which only show up after rain.
     pub(crate) dew: Vec<Standing>,
+    /// Are the places where the game lets dandelions grow.
+    pub(crate) dandelions: Vec<Affine3A>,
     /// Is the file of the ground, and where its corner is.
     pub(crate) ground: Option<(String, Affine3A)>,
     /// Are the corners of the area where one can walk.
@@ -174,6 +176,17 @@ mod tests {
         Walk::new(&folders, &mut scene, &mut problems).visit_all(&objects);
         let shadows = scene.models.iter().map(|model| model.casts_shadow);
         assert_eq!(shadows.collect::<Vec<_>>(), [true, true, false]);
+    }
+
+    #[test]
+    #[ignore = "needs the files of the game"]
+    fn dandelions_grow_where_the_game_lets_them() {
+        let folders = Folders::find("puddle_pond").unwrap();
+        let scene = Scene::open(&folders, "puddle_pond", &mut Vec::new()).unwrap();
+        assert_eq!(scene.dandelions.len(), 8);
+        let first = scene.dandelions[0].translation;
+        let expected = Vec3::new(-3188.74, 1161.45, 667.68);
+        assert!(first.abs_diff_eq(expected.into(), 0.01), "{first}");
     }
 
     #[test]

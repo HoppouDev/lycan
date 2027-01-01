@@ -66,6 +66,8 @@ pub enum EffectKind {
     Waiting,
     /// Are rings and splashes around a bobber while a fish bites.
     Biting,
+    /// Is the fluff that a dandelion loses in the wind, for as long as it stands.
+    Shedding,
     /// Is the splash of a fish that leaves the water.
     Leap {
         /// Says whether it is a large one.

@@ -59,6 +59,8 @@ pub struct Map {
     pub sky: Option<usize>,
     /// Are the pictures that surfaces reflect, from the front to the back.
     pub probes: Vec<Probe>,
+    /// Are the places of dandelions, whose tops people can take along.
+    pub dandelions: Vec<Affine3A>,
     /// Is the weather, if the map has any.
     pub weather: Option<Weather>,
     /// Says what is left out because it is broken or missing.
@@ -94,6 +96,7 @@ impl Map {
             map.ground = ground.and_then(|ground| ground.with(&mut number));
         }
         map.light = scene.light;
+        map.dandelions = scene.dandelions;
         if let Some(name) = &scene.sky {
             let sky = map.check(name, material::sky(folders, name));
             map.sky = sky.map(|sky| names.texture(&sky, Content::Colors));

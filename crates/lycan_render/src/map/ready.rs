@@ -6,6 +6,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ToExtents,
 };
+use bevy::math::Affine3A;
 use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::render_resource::{
@@ -36,6 +37,7 @@ pub struct Ready {
     pub(super) sky: Option<usize>,
     /// Are the pictures that surfaces reflect.
     pub(super) probes: Vec<lycan_map::Probe>,
+    pub(super) dandelions: Vec<Affine3A>,
     pub(super) weather: Option<Weather>,
     /// Is where rain ends.
     pub(super) heights: Heights,
@@ -111,6 +113,7 @@ impl Ready {
             light: map.light,
             sky: map.sky,
             probes: map.probes,
+            dandelions: map.dandelions,
             weather: map.weather,
             heights,
             images,

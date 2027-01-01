@@ -225,7 +225,7 @@ fn affine(placed: Placed) -> Affine3A {
 }
 
 /// Turns a place on the map in inches with z up into what a figure sees that stands there.
-fn seen_from(figure: &Transform, place: Affine3A) -> Transform {
+pub(super) fn seen_from(figure: &Transform, place: Affine3A) -> Transform {
     let turn = Quat::from_rotation_x(-FRAC_PI_2);
     let view = Affine3A::from_scale_rotation_translation(Vec3::splat(METERS), turn, Vec3::ZERO);
     let place = figure.compute_affine().inverse() * view * place;

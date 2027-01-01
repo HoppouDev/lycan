@@ -247,3 +247,36 @@ fn slide_balls_shade_what_they_touch() {
     let count = darker.count();
     assert!(count > 100, "only {count} pixels are in the shadow");
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn every_dandelion_has_a_top_that_loses_fluff() {
+    // It grows 1 m to the south of its top, which is in the middle of the picture.
+    let wall = (Vec3::Z * -3.0, vec3(40.0, 40.0, 0.1), false);
+    let land = Land::of(&[wall]).lit(light(), [0.0; 3]);
+    let land = land.with_dandelion(Vec3::Z);
+    let mut stage = stage_on(land, EffectKind::Ripple, Vec3::NEG_Y * 50.0);
+    let mut look = |scenery| {
+        *stage.world().resource_mut::<Settings>() = Settings {
+            has_map: scenery,
+            has_voxels: false,
+            has_trails: false,
+            ..default()
+        };
+        put_camera(stage.world(), Transform::from_xyz(0.0, 0.0, 5.0));
+        draw(&mut stage, 3);
+        let picture = take_picture(&mut stage);
+        let top = color_at(&picture, picture.size() / 2);
+        // Fluff begins 2.2 m above the foot.
+        let eye = Transform::from_xyz(0.0, 2.2, 5.0);
+        put_camera(stage.world(), eye);
+        draw(&mut stage, 3);
+        (top, bright(&take_picture(&mut stage)).1)
+    };
+    let (top, fluff) = look(true);
+    assert!(top.blue > 2.0 * top.red, "{top:?} is no top");
+    assert!(fluff > 10, "only {fluff} pixels show fluff");
+    let (top, fluff) = look(false);
+    assert!(top.blue < 1.5 * top.red + 0.1, "{top:?} is still there");
+    assert_eq!(fluff, 0, "fluff is there without a map");
+}

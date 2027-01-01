@@ -109,6 +109,18 @@ fn sparkle(seen: Seen, uv: vec2<f32>) -> Drawn {
     return facing(vec2<f32>(seen.shape.x * width), 0.0, uv, seen.color * color);
 }
 
+/// Returns how much is left of something that vanishes in the second half of its life.
+fn left(share: f32) -> f32 {
+    return select(1.0, curve(
+        vec2<f32>(0.4803, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.5366, -1.3123), share), share > 0.4803);
+}
+
+/// Shows the fluff of dandelions.
+fn fluff(seen: Seen, uv: vec2<f32>) -> Drawn {
+    let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left(seen.share));
+    return facing(vec2<f32>(seen.shape.x), seen.shape.w, uv, color);
+}
+
 /// Shows the balls of dust behind someone who slides, whose alpha says how many of their pixels are left.
 fn ball(seen: Seen, uv: vec2<f32>) -> Drawn {
     let share = seen.share;
@@ -121,9 +133,7 @@ fn ball(seen: Seen, uv: vec2<f32>) -> Drawn {
         curve(peak, vec2<f32>(1.0, 0.0), vec2<f32>(0.0, -4.3001), share),
         curve(vec2<f32>(0.0), peak, vec2<f32>(16.8749, 0.0), share), share < peak.x);
     let size = vec2<f32>(seen.shape.x * mix(large, small, seen.shape.y));
-    let left = select(1.0, curve(
-        vec2<f32>(0.4803, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(-1.5366, -1.3123), share), share > 0.4803);
-    let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left);
+    let color = seen.color * vec4<f32>(1.0, 1.0, 1.0, left(share));
     return Drawn(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), size, uv, color);
 }
 

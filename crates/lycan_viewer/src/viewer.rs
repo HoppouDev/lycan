@@ -116,6 +116,7 @@ impl Plugin for ViewerPlugin {
                         figures::gear::hold,
                         figures::wake::leave,
                         figures::dew::drink,
+                        figures::dandelions::grow,
                         figures::effects::stir,
                     )
                         .chain(),

@@ -132,6 +132,12 @@ impl Effect {
                 };
                 one.splash(&spray, one.ring(30.1, 0.75, Vec3::ZERO), Vec3::ZERO)
             }),
+            EffectKind::Shedding => {
+                let wind = vec3(-50.0, -30.0, 44.57);
+                self.again(1.0, to, |one| {
+                    vec![one.fluff(13.176, [10.0, 30.0], wind, [1.0, 2.0])]
+                })
+            }
             _ if is_over => Vec::new(),
             _ => self.at_once(),
         };
@@ -167,7 +173,8 @@ impl Effect {
             EffectKind::Print { .. }
             | EffectKind::Sparkles { .. }
             | EffectKind::Waiting
-            | EffectKind::Biting => Vec::new(),
+            | EffectKind::Biting
+            | EffectKind::Shedding => Vec::new(),
         }
     }
 
@@ -284,6 +291,23 @@ impl Effect {
         ball
     }
 
+    /// Returns a piece of a dandelion that begins in a ball with this radius, and lives for a time between two.
+    fn fluff(&self, radius: f32, speeds: [f32; 2], drift: Vec3, lives: [f32; 2]) -> Birth {
+        let mut chances = Chances(self.seed);
+        let aside = self.place.transform_vector3(chances.in_ball() * radius);
+        let life = chances.between(lives[0], lives[1]);
+        let velocity =
+            chances.in_ball().normalize_or_zero() * chances.between(speeds[0], speeds[1]);
+        let mut fluff = self.particle(Sort::Fluff, aside, velocity, life);
+        let roll = chances.between(0.0, TAU);
+        fluff.point.shape = [chances.between(3.0, 7.0) * METERS, 0.0, 0.0, roll];
+        fluff.point.drift = on_view(drift);
+        fluff.point.damping = 0.17;
+        let color = vec3(0.674_42, 0.649_95, 0.592_86).lerp(Vec3::ONE, chances.between(0.0, 1.0));
+        fluff.point.color = color.extend(1.0).to_array();
+        fluff
+    }
+
     /// Returns the drops of `dewburst.prefab`, which fall through the ground instead of bouncing.
     fn burst(&self) -> Vec<Birth> {
         let mut chances = Chances(self.seed);
@@ -397,6 +421,8 @@ mod tests {
         for age in [0.3, 1.3, 77.3] {
             assert_eq!(effect(EffectKind::Waiting).births(None, age).len(), 1);
             assert!(effect(EffectKind::Biting).births(None, age).len() > 1);
+            let fluff = effect(EffectKind::Shedding).births(None, age);
+            assert!((1..=2).contains(&fluff.len()), "{} at once", fluff.len());
         }
     }
 
@@ -406,6 +432,7 @@ mod tests {
             EffectKind::Splash,
             EffectKind::Waiting,
             EffectKind::Biting,
+            EffectKind::Shedding,
             EffectKind::Sparkles { size: Vec3::ONE },
         ] {
             let effect = effect(kind);

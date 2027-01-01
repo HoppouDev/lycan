@@ -1,6 +1,7 @@
 //! Shows people as characters, or as capsules while there are none.
 
 pub(crate) mod act;
+pub(crate) mod dandelions;
 pub(crate) mod dew;
 pub(crate) mod effects;
 mod fish;

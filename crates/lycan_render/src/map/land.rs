@@ -6,7 +6,7 @@ use bevy::camera::primitives::{Aabb, MeshAabb};
 use bevy::camera::visibility::{NoCpuCulling, RenderLayers, VisibilityRange};
 use bevy::ecs::system::SystemParam;
 use bevy::light::NotShadowCaster;
-use bevy::math::Vec3A;
+use bevy::math::{Affine3A, Vec3A};
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy_hanabi::EffectAsset;
@@ -53,6 +53,7 @@ pub struct Land {
     fresh: u32,
     pub(super) light: Light,
     pub(super) sky: Option<Handle<Image>>,
+    dandelions: Vec<Affine3A>,
     pub(super) weather: Option<Weather>,
     /// Is missing without a map.
     heights: Option<Heights>,
@@ -109,6 +110,11 @@ impl Land {
     /// Returns the weather of the map, if it can have any.
     pub fn weather(&self) -> Option<&Weather> {
         self.weather.as_ref()
+    }
+
+    /// Returns the places where dandelions grow, in inches with z up.
+    pub fn dandelions(&self) -> &[Affine3A] {
+        &self.dandelions
     }
 
     /// Returns whether there is a map, which may also be hidden.
@@ -312,6 +318,7 @@ pub(super) fn place(
         fresh: FRESH,
         light: ready.light,
         sky: ready.sky.map(|sky| images[sky].clone()),
+        dandelions: ready.dandelions,
         weather: ready.weather,
         heights: Some(ready.heights),
         images,

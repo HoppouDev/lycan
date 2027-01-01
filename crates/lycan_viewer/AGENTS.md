@@ -61,6 +61,7 @@ The recorded value for sitting is also on while someone slides, so `Act` first f
 `gear.rs` puts things where they are by those events and by what `recording/gear.rs` knows, so it needs nothing from the last frame.
 `wake.rs` remembers what people stirred up in the last seconds, such as splashes, dust and footprints, which no recording has.
 `dew.rs` finds out who touched which drop of dew since the last rain.
+`dandelions.rs` puts the tops of dandelions on the map, which are no part of it because people take them along.
 `effects.rs` then lists all small effects of the moment for `lycan_render`, which works out their particles from when they began.
 Recordings say which face someone makes, so there are no rules for that either.
 They are capsules while there is no wardrobe, such as in other games.

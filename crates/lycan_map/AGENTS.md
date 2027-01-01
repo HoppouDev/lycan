@@ -27,7 +27,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 | `pieces/` | Takes merged meshes apart, finds copies among their pieces, splits large shapes, and makes simpler moss for far away |
 | `cut/` | Cuts meshes at the edge of the area where one can walk, and closes them there |
 | `character/` | Reads the body that everyone has, all that it can wear, and how it moves, and dresses it in the outfits of recordings |
-| `character/gear.rs` | Reads what they can hold, such as fishing rods and bobbers |
+| `character/gear.rs` | Reads what they can hold, such as fishing rods, bobbers and dandelions |
 | `character/fish.rs` | Reads all fish, their size and how people hold them |
 | `character/sprites.rs` | Finds the pictures of small effects |
 | `animation/` | Reads the animations of the body with what happens in them, and plays the graph of the game that says which of them can be seen |
@@ -37,7 +37,7 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 
 - Files of the game are only read, and none of them may get into this repository.
   Tests make their own small ones.
-  Only five need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape and for what throws no shadow, and take its landscapes apart: `cargo test -p lycan_map -- --ignored`.
+  Only six need those of the game, because they put on everything that the game has, play its emotes, look for the object of each shape, for what throws no shadow and for dandelions, and take its landscapes apart: `cargo test -p lycan_map -- --ignored`.
 - An update of the game can change any file, so leave out what is broken and name it in `Map::problems` or `Wardrobe::problems`.
   Nothing in a file may lead to a panic or take all of the memory.
 - The head of anything in a file is a struct of `bytemuck`, read with `read_at` or `list_at`.

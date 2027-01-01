@@ -592,12 +592,14 @@ mod tests {
         // This player has nothing else that moves it.
         let problems = [
             "physique: there is no Sandbox.PlayerController",
+            "prefabs/gameplay/entities/dandelion.prefab: there is no prefab",
             "rods: there is no prefab",
             "fx/shiny_sparks.prefab, shiny_sparks: there is no prefab",
             "fx/splash_mouse.prefab, Ripple: there is no prefab",
             "fx/splash_mouse.prefab, Splash: there is no prefab",
             "fx/splash_mouse.prefab, Bubbles: there is no prefab",
             "fx/shake_burst.prefab, shake_burst: there is no prefab",
+            "prefabs/gameplay/entities/dandelion.prefab, FluffFx: there is no prefab",
             "textures/dev/blue_noise_256.vtex: there is no texture",
         ];
         assert_eq!(wardrobe.problems, problems);

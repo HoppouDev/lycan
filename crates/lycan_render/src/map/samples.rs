@@ -233,6 +233,7 @@ impl Land {
             light: Light::default(),
             sky: None,
             probes: Vec::new(),
+            dandelions: Vec::new(),
             weather: None,
             heights: Heights::new(Vec3::splat(-400.0), Vec3::splat(400.0)),
         };
@@ -559,6 +560,12 @@ impl Land {
         })
     }
 
+    /// Returns the same map with a dandelion at a place in meters.
+    pub fn with_dandelion(self, place: Vec3) -> Self {
+        let place = vec3(place.x, -place.z, place.y) / METERS;
+        self.with(|ready| ready.dandelions.push(Affine3A::from_translation(place)))
+    }
+
     /// Returns the same map with balls of fur, which the wind moves by so many meters at their top.
     pub fn furry(self, push: f32) -> Self {
         self.with(|ready| {
@@ -643,6 +650,12 @@ fn block(middle: Vec3) -> (Corners, Vec<u32>) {
     (corners, indices)
 }
 
+/// Returns something to hold that is a cube with this middle.
+fn held(name: &str, middle: Vec3) -> Thing {
+    let (corners, indices) = block(middle);
+    Thing::new(name, vec![lycan_map::Mesh::new(corners, indices)])
+}
+
 /// Returns a cube that follows a bone, whose middle is at that bone but elsewhere in the mesh.
 fn cube(bone: usize, middle: Vec3) -> Skinned {
     let (mut corners, indices) = block(middle);
@@ -711,6 +724,7 @@ impl Costumes {
     /// Its `upgrades.rod_1` is green and 1 m above the hand that holds it, or 3 m to the west of that on the back.
     /// Its `upgrades.bobber_1` is red and 1 m above the rod while nobody fishes.
     /// Its `fish_22` is yellow with blue edges if it shines, with a length of 10 to 30 cm, and 1 m to the south of the hand.
+    /// Its dandelions are blue and 1 m to the north of where they grow.
     /// All of its pictures for effects are white, and only that for rings is red.
     pub fn sample() -> Self {
         let body = vec![
@@ -753,11 +767,7 @@ impl Costumes {
         let body = &wardrobe.pieces[0].bones;
         wardrobe.animations = Some(Animations::sample(body));
         wardrobe.attachments = vec![bone("hold", Some(2), Vec3::X)];
-        let (corners, indices) = block(Vec3::Z);
-        let rod = Thing::new(
-            "upgrades.rod_1",
-            vec![lycan_map::Mesh::new(corners, indices)],
-        );
+        let rod = held("upgrades.rod_1", Vec3::Z);
         wardrobe.add(rod, vec![colored([0.0, 1.0, 0.0])]);
         wardrobe.grip = Some(Grip {
             hand: 2,
@@ -766,14 +776,11 @@ impl Costumes {
             stowed: Affine3A::from_translation(Vec3::X * -4.0 / METERS),
             bobber: Affine3A::from_translation(Vec3::Z * 2.0 / METERS),
         });
-        let (corners, indices) = block(Vec3::ZERO);
-        let bobber = Thing::new(
-            "upgrades.bobber_1",
-            vec![lycan_map::Mesh::new(corners, indices)],
-        );
+        let bobber = held("upgrades.bobber_1", Vec3::ZERO);
         wardrobe.add(bobber, vec![colored([1.0, 0.0, 0.0])]);
-        let (corners, indices) = block(Vec3::ZERO);
-        let mut fish = Thing::new("fish_22", vec![lycan_map::Mesh::new(corners, indices)]);
+        let dandelion = held(Thing::DANDELION, Vec3::Y);
+        wardrobe.add(dandelion, vec![colored([0.0, 0.0, 1.0])]);
+        let mut fish = held("fish_22", Vec3::ZERO);
         let hold = Hold {
             outside: Affine3A::from_translation(Vec3::NEG_Y / METERS),
             inside: Affine3A::IDENTITY,

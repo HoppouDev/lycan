@@ -26,6 +26,8 @@ const SHOWN: [&str; 3] = [
 const HIDDEN: [&str; 3] = ["models/dev/", "/animals/", "models/fx/"];
 /// Starts the names of effects that are drops of water.
 const DEW: &str = "models/fx/dew_";
+/// Is the component that lets the top of a dandelion grow.
+const DANDELION: &str = "Sandbox.Movement.Dandelion.DandelionSpawn";
 /// Is the flag of objects that the game removes as soon as it has loaded them.
 const EDITOR_ONLY: u64 = 0x800;
 /// Is how deep prefabs can be in each other, which ends those that contain themselves.
@@ -225,6 +227,9 @@ impl<'a> Walk<'a> {
         if kind == "Sandbox.SkyBox2D" {
             let sky = path(&component["SkyMaterial"]).map(str::to_owned);
             self.scene.sky = sky.or(self.scene.sky.take());
+        }
+        if kind == DANDELION {
+            self.scene.dandelions.push(place);
         }
         self.scene.light.read(component, place);
         self.scene.probes.extend(Probe::read(component, place));

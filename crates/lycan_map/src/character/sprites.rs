@@ -28,17 +28,20 @@ pub enum Sprite {
     Drop,
     /// Has random numbers, which say which pixels of a ball of dust vanish first.
     Noise,
+    /// Is a piece of the top of a dandelion.
+    Fluff,
 }
 
 impl Sprite {
     /// Are all pictures, in the order of their numbers.
-    pub const ALL: [Sprite; 6] = [
+    pub const ALL: [Sprite; 7] = [
         Sprite::Sparkle,
         Sprite::Ripple,
         Sprite::Splash,
         Sprite::Bubble,
         Sprite::Drop,
         Sprite::Noise,
+        Sprite::Fluff,
     ];
 
     /// Returns what its texture has.
@@ -57,6 +60,7 @@ impl Sprite {
             Sprite::Ripple => ("fx/splash_mouse.prefab", "Ripple"),
             Sprite::Splash => ("fx/splash_mouse.prefab", "Splash"),
             Sprite::Bubble => ("fx/splash_mouse.prefab", "Bubbles"),
+            Sprite::Fluff => ("prefabs/gameplay/entities/dandelion.prefab", "FluffFx"),
             Sprite::Drop => ("fx/shake_burst.prefab", "shake_burst"),
         }
     }
