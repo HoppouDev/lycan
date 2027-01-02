@@ -113,6 +113,7 @@ impl Film {
         self.add_motions(now, session, samples);
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         recent.append(&captures);
+        recent.skip_repeats();
         recent.forget_before(now.before(RECENT));
         drop(recent);
         self.seen = Some(Instant::now());

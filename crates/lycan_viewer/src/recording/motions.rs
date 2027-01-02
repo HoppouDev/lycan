@@ -360,6 +360,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_body_tilts_evenly_in_a_slow_game() {
+        let mut motions = Motions::default();
+        for at in (1000..2000).step_by(100) {
+            let pitch = at as f32 / 100.0;
+            motions.add(YOU, time(at), vec![Motion::Tilt { pitch, roll: 0.0 }]);
+        }
+        for at in (1000..1900).step_by(10) {
+            let tilt = motions.tilt(YOU, Duration::from_millis(at));
+            assert!((tilt.x - at as f32 / 100.0).abs() < 1e-3, "{tilt} at {at}");
+        }
+    }
+
+    #[test]
     fn the_running_game_adds_to_what_is_shown() {
         let game = live(&[]);
         let shared = Arc::clone(&game.motions);

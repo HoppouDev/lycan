@@ -37,3 +37,4 @@ The [main AGENTS.md](../../AGENTS.md) has the commands and rules for the whole p
 - In the files, times are unix times in milliseconds, places are in inches with z up, and angles are in degrees.
 - Outside of `format.rs`, places are in meters with y up, and `place` converts to them.
 - Whatever leaves out captures picks the first one of each `beat` in `steps.rs`.
+  Only `Captures::skip_repeats` picks others, because a hidden game moves on less often than the recorder looks, and people would stop and go on all the time.

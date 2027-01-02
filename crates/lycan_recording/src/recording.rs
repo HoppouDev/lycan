@@ -39,6 +39,13 @@ impl Recording {
         }
     }
 
+    /// Returns this recording without captures in which the game had not moved on, as [`Captures::skip_repeats`] finds them.
+    #[must_use]
+    pub fn without_repeats(mut self) -> Self {
+        self.captures.skip_repeats();
+        self
+    }
+
     /// Returns the time from which the moments of the recording count.
     pub fn begin(&self) -> UnixTime {
         self.begin

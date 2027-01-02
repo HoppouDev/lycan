@@ -5,6 +5,7 @@ use bytemuck::{cast, cast_ref, cast_slice};
 use crate::error::Error;
 use crate::format::{Capture, Entry};
 use crate::id::MapId;
+use crate::steps::SLOW;
 use crate::time::UnixTime;
 
 /// Has whole captures in the order of time, as slots of the same size.
@@ -82,6 +83,44 @@ impl Captures {
         self.slots.drain(..end);
         self.starts.drain(..first);
         self.starts.iter_mut().for_each(|start| *start -= end);
+    }
+
+    /// Removes captures in which the game had not moved on since the one before.
+    ///
+    /// People would stop and go on again all the time with them.
+    /// Those of a longer pause stay, because then everybody really stood still.
+    pub fn skip_repeats(&mut self) {
+        let mut kept: Vec<usize> = Vec::with_capacity(self.starts.len());
+        // Counts those up to the last change, as which the first capture counts too.
+        let mut changed = 0_usize;
+        for index in 0..self.starts.len() {
+            if index == 0 || !self.repeats(index) {
+                let time = self.get(index).0.time();
+                let last = changed
+                    .checked_sub(1)
+                    .map(|last| self.get(kept[last]).0.time());
+                if last.is_some_and(|last| time.since(last) <= SLOW) {
+                    kept.truncate(changed);
+                }
+                changed = kept.len() + 1;
+            }
+            kept.push(index);
+        }
+        let mut end = 0;
+        let starts = kept.into_iter().map(|index| {
+            let (start, size) = (self.starts[index], 1 + self.get(index).1.len());
+            self.slots.copy_within(start..start + size, end);
+            end += size;
+            end - size
+        });
+        self.starts = starts.collect();
+        self.slots.truncate(end);
+    }
+
+    /// Returns whether everybody is the same in a capture as in the one before.
+    fn repeats(&self, index: usize) -> bool {
+        let [(before, old), (now, new)] = [index - 1, index].map(|index| self.get(index));
+        before.map() == now.map() && cast_slice::<_, u8>(old) == cast_slice::<_, u8>(new)
     }
 
     /// Counts the captures.
@@ -162,6 +201,61 @@ mod tests {
         assert_eq!(entries.len(), 3);
         recent.forget_before(UnixTime::MAX);
         assert_eq!(recent.get(0).0.time(), UnixTime::from_millis(1200));
+    }
+
+    #[test]
+    fn only_repeats_of_a_slow_game_are_skipped() {
+        // Has the time of each capture, where the first of two people is then, and whether it stays.
+        let looks = [
+            (0, 0.0, true),
+            (50, 0.0, false),
+            (100, 1.0, true),
+            (150, 1.0, false),
+            (200, 1.0, false),
+            (250, 2.0, true),
+            (300, 3.0, true),
+            // This is longer than any slow game needs.
+            (350, 3.0, true),
+            (400, 3.0, true),
+            (450, 3.0, true),
+            (500, 4.0, true),
+            (550, 4.0, true),
+        ];
+        let mut captures = Captures::default();
+        for (time, x, _) in looks {
+            let people = [(3, x), (7, 9.0)];
+            let people = people.map(|(id, x)| Entry::new(PlayerId::from(id), Vec3::X * x, 0.0));
+            captures.push(UnixTime::from_millis(time), MapId::default(), people);
+        }
+        captures.skip_repeats();
+        let found = (0..captures.len()).map(|index| {
+            let (capture, entries) = captures.get(index);
+            assert_eq!(entries.len(), 2);
+            (capture.time().as_millis(), entries[0])
+        });
+        let expected = looks.iter().filter(|(.., stays)| *stays);
+        let expected = expected.map(|(time, x, _)| {
+            let entry = Entry::new(PlayerId::from(3), Vec3::X * *x, 0.0);
+            (*time, entry)
+        });
+        assert_eq!(found.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
+        assert_eq!(captures.as_bytes().len(), 9 * 3 * size_of::<Entry>());
+    }
+
+    #[test]
+    fn whoever_comes_or_changes_the_map_is_no_repeat() {
+        let mut more = captures(&[1000, 1050, 1100]);
+        more.skip_repeats();
+        assert_eq!(more.len(), 3);
+        let mut other = Captures::default();
+        for (time, map) in [(1000, 0), (1050, 1), (1100, 0)] {
+            other.push(UnixTime::from_millis(time), map.into(), []);
+        }
+        other.skip_repeats();
+        assert_eq!(other.len(), 3);
+        let mut nothing = Captures::default();
+        nothing.skip_repeats();
+        assert!(nothing.is_empty());
     }
 
     #[test]

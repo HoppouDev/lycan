@@ -16,6 +16,11 @@ pub const JUMP: f32 = 200.0 * METERS;
 /// Is after how long without a capture nobody knows where people went.
 pub const GAP: Duration = Duration::from_secs(1);
 
+/// Is the longest time between two changes for which the game can have been too slow, instead of somebody who stood still.
+///
+/// A hidden game only moves on every 100 ms, which is less often than anyone looks at it.
+pub const SLOW: Duration = Duration::from_millis(160);
+
 /// Is the length of a beat in milliseconds, which is short enough for a smooth way.
 const BEAT: u64 = 250;
 /// Is into how many parts a recording is split, so that no core runs out of work early.

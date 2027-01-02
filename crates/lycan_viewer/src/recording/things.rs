@@ -7,7 +7,7 @@ use std::time::Duration;
 use bevy::math::{Quat, Vec3};
 use bevy::platform::collections::HashMap;
 use lycan_recording::change::Changes;
-use lycan_recording::steps::{GAP, JUMP};
+use lycan_recording::steps::{GAP, JUMP, SLOW};
 use lycan_recording::{MapId, Recording, UnixTime, turn};
 
 /// Is for how long something stays after it was last seen, because older recordings only have it 4 times per second.
@@ -185,16 +185,20 @@ fn between(spots: &[Spot], time: Duration) -> Option<(Vec3, Quat)> {
     let next = spots.partition_point(|spot| spot.since.since_epoch() <= time);
     let last = &spots[next.checked_sub(1)?];
     let (place, turn) = (last.place, Quat::from_array(last.turn));
-    let gone = time.saturating_sub(last.until.since_epoch());
+    let after = spots.get(next);
+    // A slow game had not moved on yet when something seemed to stand still for so short a time.
+    let is_slow = after.is_some_and(|after| after.since.since(last.since) <= SLOW);
+    let left = if is_slow { last.since } else { last.until };
+    let gone = time.saturating_sub(left.since_epoch());
     if gone.is_zero() {
         return Some((place, turn));
     }
-    match spots.get(next) {
-        Some(next) if next.since.since(last.until) <= GAP => {
+    match after {
+        Some(next) if next.since.since(left) <= GAP => {
             if place.distance(next.place) > JUMP {
                 return Some((place, turn));
             }
-            let share = gone.div_duration_f32(next.since.since(last.until));
+            let share = gone.div_duration_f32(next.since.since(left));
             let way = Quat::from_array(next.turn);
             Some((place.lerp(next.place, share), turn.slerp(way, share)))
         }
@@ -246,6 +250,22 @@ mod tests {
                 expected.sort();
                 assert_eq!(found, expected, "from {from:?} to {to:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_thing_moves_evenly_in_a_slow_game() {
+        let mut things = Things::default();
+        // The game only moves on with every second look.
+        for look in 0..40 {
+            let time = UnixTime::from_millis(1000 + look * 50);
+            let place = Vec3::X * (look / 2) as f32;
+            things.add(&"duck 1".into(), time, place, Quat::IDENTITY);
+        }
+        for millis in (1000..2900).step_by(10) {
+            let (x, _) = at(&things, millis).unwrap();
+            let expected = (millis - 1000) as f32 / 100.0;
+            assert!((x - expected).abs() < 1e-3, "{x} at {millis}");
         }
     }
 

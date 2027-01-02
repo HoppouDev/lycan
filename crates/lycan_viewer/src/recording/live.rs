@@ -10,8 +10,8 @@ use super::motions::Motions;
 
 /// Is how far the view stays behind the game.
 ///
-/// It has to be longer than [`INTERVAL`](lycan::session::INTERVAL), between which people move in a line, so that people move smoothly.
-pub(crate) const DELAY: Duration = Duration::from_millis(100);
+/// It has to be longer than the 100 ms between two updates of a hidden game, between which people move in a line.
+pub(crate) const DELAY: Duration = Duration::from_millis(150);
 
 /// Is what only the running game knows.
 #[derive(Clone, Debug)]

@@ -140,12 +140,13 @@ mod tests {
     use std::sync::Arc;
 
     use bevy::math::Vec3;
-    use lycan_recording::samples::{entry, recording};
+    use lycan_recording::samples::{captures, entry, recording};
     use lycan_recording::{Captures, MapId, Recording, UnixTime};
 
     use super::*;
     use crate::playback::samples::{at, open};
     use crate::playback::trails;
+    use crate::recording::live::DELAY;
     use crate::recording::live::samples::live;
     use crate::recording::{Live, Outfits};
 
@@ -192,6 +193,34 @@ mod tests {
         assert_eq!(place(&opened, at(3000.0), 1.into()), None);
         // Long after the last capture, nobody knows where they are.
         assert!(everyone(&opened, at(9000.0)).is_empty());
+    }
+
+    #[test]
+    fn people_move_evenly_while_a_slow_game_runs() {
+        let look = |look: u64| (1000 + look * 50, vec3((look / 2) as f32 * 0.1, 0.0, 0.0));
+        let (begin, place) = look(0);
+        let recording = Arc::new(recording(&[(begin, 0, &[(0, place)])]));
+        let game = live(&[]);
+        let recent = Arc::clone(&game.recent);
+        let map = MapId::default();
+        let opened = Opened::follow(recording, map, game, Outfits::default()).unwrap();
+        for number in 0..60 {
+            let (time, place) = look(number);
+            let mut recent = recent.lock().unwrap();
+            recent.append(&captures(&[(time, 0, &[(0, place)])]));
+            recent.skip_repeats();
+            drop(recent);
+            // The view is this far behind until the next look.
+            for late in (0..50).step_by(10) {
+                let moment = Duration::from_millis(number * 50 + late);
+                let Some(moment) = moment.checked_sub(DELAY) else {
+                    continue;
+                };
+                let x = everyone(&opened, moment)[0].place.x;
+                let expected = moment.as_secs_f32();
+                assert!((x - expected).abs() < 1e-3, "{x} at {moment:?}");
+            }
+        }
     }
 
     #[test]

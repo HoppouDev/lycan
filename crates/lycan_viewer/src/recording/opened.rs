@@ -71,7 +71,7 @@ impl Opened {
     /// Opens a recording from the disk.
     pub(crate) fn open(path: PathBuf, map: MapChoice) -> Result<Self, Error> {
         let stored = Stored::open(&path)?;
-        let recording = stored.recording()?;
+        let recording = stored.recording()?.without_repeats();
         let lost = stored.lost();
         if lost > 0 {
             warn!("{lost} bytes of {} can't be read", path.display());

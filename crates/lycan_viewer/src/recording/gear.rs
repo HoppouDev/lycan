@@ -7,6 +7,7 @@ use bevy::math::{Vec3, VectorSpace};
 use bevy::platform::collections::HashMap;
 use lycan::session::INTERVAL;
 use lycan_recording::gear::{Fish, Gear, Phase};
+use lycan_recording::steps::SLOW;
 use lycan_recording::{PlayerId, UnixTime};
 
 /// Has values with the time since when each of them counts, the first one first.
@@ -49,18 +50,20 @@ impl<T: PartialEq> Since<T> {
 }
 
 impl<T: VectorSpace<Scalar = f32>> Since<T> {
-    /// Returns the value at a time since 1970, which moves in a line right before each change.
+    /// Returns the value at a time since 1970, which moves in a line right before each change, or all the time in a slow game.
     pub(crate) fn between(&self, time: Duration) -> Option<T> {
         let next = self
             .0
             .partition_point(|(since, _)| since.since_epoch() <= time);
-        let before = self.0[next.checked_sub(1)?].1;
+        let (begin, before) = self.0[next.checked_sub(1)?];
         let Some((since, after)) = self.0.get(next) else {
             return Some(before);
         };
-        // It stayed the same until the capture before the next one.
+        let passed = since.since(begin);
+        // After more time than that, it stayed the same until the capture before the next one.
+        let way = if passed <= SLOW { passed } else { INTERVAL };
         let left = since.since_epoch().saturating_sub(time);
-        Some(before.lerp(*after, 1.0 - left.div_duration_f32(INTERVAL).min(1.0)))
+        Some(before.lerp(*after, 1.0 - left.div_duration_f32(way).min(1.0)))
     }
 }
 
