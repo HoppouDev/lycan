@@ -1,5 +1,6 @@
 //! Knows where animals, shells, swings and parts of fireworks were when.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,10 +13,17 @@ use lycan_recording::{MapId, Recording, UnixTime, turn};
 /// Is for how long something stays after it was last seen, because older recordings only have it 4 times per second.
 const LINGER: Duration = Duration::from_millis(500);
 
+/// Is how many seconds are in one part of the time, of which each knows what was there.
+const PART: u64 = 10;
+
 /// Has where everything was, which the oldest recordings don't know.
 #[derive(Debug, Default)]
 pub(crate) struct Things {
     spots: HashMap<Arc<str>, Vec<Spot>>,
+    /// Has the names of everything between its first and its last look, for each part of the time.
+    ///
+    /// Hours have tens of thousands of things, which are too many to go through in each frame.
+    parts: BTreeMap<u64, Vec<Arc<str>>>,
     /// Is the time of the last look at any of them.
     last: UnixTime,
 }
@@ -39,6 +47,11 @@ pub(crate) struct Something {
     pub(crate) place: Vec3,
     /// Is with y up.
     pub(crate) turn: Quat,
+}
+
+/// Returns the number of the part that a time since 1970 is in.
+fn part(time: Duration) -> u64 {
+    time.as_secs() / PART
 }
 
 impl Things {
@@ -82,6 +95,11 @@ impl Things {
         self.last = self.last.max(time);
         let spots = self.spots.entry(Arc::clone(name)).or_default();
         let turn = turn.to_array();
+        let now = part(time.since_epoch());
+        let known = spots.last().map(|last| part(last.until.since_epoch()) + 1);
+        for new in known.unwrap_or(now)..=now {
+            self.parts.entry(new).or_default().push(Arc::clone(name));
+        }
         match spots.last_mut() {
             Some(last)
                 if (last.place, last.turn) == (place, turn) && time.since(last.until) <= GAP =>
@@ -100,6 +118,16 @@ impl Things {
     /// Returns the place and the turn of something at a time since 1970, in meters with y up.
     pub(crate) fn find(&self, name: &str, time: Duration) -> Option<(Vec3, Quat)> {
         between(self.spots.get(name)?, time)
+    }
+
+    /// Returns the time since 1970 from which something stood where it was last.
+    pub(crate) fn rests(&self, name: &str) -> Option<Duration> {
+        let spots = self.spots.get(name)?;
+        let last = spots.last()?;
+        // A pause of the recording starts a new spot at the same place.
+        let still = spots.iter().rev();
+        let still = still.take_while(|spot| spot.place == last.place);
+        Some(still.last()?.since.since_epoch())
     }
 
     /// Returns everything that is there at a time since 1970, in no particular order.
@@ -131,12 +159,18 @@ pub(crate) struct Stay<'a> {
 impl Things {
     /// Returns everything that was there at some time between two times since 1970.
     pub(crate) fn during(&self, from: Duration, to: Duration) -> impl Iterator<Item = Stay<'_>> {
-        self.spots.iter().filter_map(move |(name, spots)| {
+        let first = part(from);
+        let parts = self.parts.range(first..=part(to).max(first));
+        let names = parts.flat_map(|(part, names)| names.iter().map(move |name| (*part, name)));
+        names.filter_map(move |(number, name)| {
+            let spots = self.spots.get(name)?;
             let begin = spots.first()?.since.since_epoch();
             let end = spots.last()?.until;
             let is_over = self.last > end;
             let end = end.since_epoch();
-            (begin <= to && end >= from).then_some(Stay {
+            // Something is in all parts of its time, and only counts in the first of them.
+            let is_first = number == part(begin).max(first);
+            (is_first && begin <= to && end >= from).then_some(Stay {
                 name,
                 begin,
                 end,
@@ -178,6 +212,41 @@ mod tests {
         let found = things.at(Duration::from_millis(millis)).next()?;
         let (_, angle) = found.turn.to_axis_angle();
         Some((found.place.x, angle))
+    }
+
+    #[test]
+    fn everything_is_found_once_at_any_time() {
+        let mut things = Things::default();
+        // One is there all the time, one comes back after a long pause, and others come and go.
+        let times = |number: u64| match number {
+            0 => (0..600).collect::<Vec<u64>>(),
+            1 => (95..105).chain(400..402).collect(),
+            _ => (number * 20..number * 20 + 15).collect(),
+        };
+        let all: Vec<(Arc<str>, Vec<u64>)> = (0..25)
+            .map(|number| (format!("duck {number}").into(), times(number)))
+            .collect();
+        for second in 0..600 {
+            for (name, _) in all.iter().filter(|(_, times)| times.contains(&second)) {
+                let time = UnixTime::from_millis(second * 1000);
+                things.add(name, time, Vec3::ZERO, Quat::IDENTITY);
+            }
+        }
+        for from in 0..620 {
+            for length in [0, 3, 45] {
+                let [from, to] = [from, from + length].map(Duration::from_secs);
+                let found = things.during(from, to).map(|stay| Arc::clone(stay.name));
+                let mut found: Vec<_> = found.collect();
+                found.sort();
+                let is_there = |times: &[u64]| {
+                    times[0] <= to.as_secs() && times[times.len() - 1] >= from.as_secs()
+                };
+                let expected = all.iter().filter(|(_, times)| is_there(times));
+                let mut expected: Vec<_> = expected.map(|(name, _)| Arc::clone(name)).collect();
+                expected.sort();
+                assert_eq!(found, expected, "from {from:?} to {to:?}");
+            }
+        }
     }
 
     #[test]

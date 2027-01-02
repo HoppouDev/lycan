@@ -24,6 +24,8 @@ const PART: u64 = 50;
 const AFTER: Duration = Duration::from_secs(3);
 /// Is how long after the last look at a rocket it bursts, which is the middle between two looks.
 const LATER: Duration = Duration::from_millis(25);
+/// Is how long a rocket stands still that has burst, which is longer than any of them does in the air.
+const STILL: Duration = Duration::from_millis(200);
 
 /// Is a launcher that is shown.
 #[derive(Component, Debug)]
@@ -115,11 +117,19 @@ fn burn(motions: &Motions, stay: Stay, now: Duration, found: &mut Vec<Effect>) {
     found.extend(place.map(|(place, start)| effect(stay.name, EffectKind::Launch, place, start)));
 }
 
-/// Adds the trail of a rocket and its explosion, which is half a look after it was seen last.
+/// Adds the trail of a rocket and its explosion, which is half a look after it was seen last or came to rest.
 fn fly(motions: &Motions, stay: Stay, rocket: Rocket, now: Duration, found: &mut Vec<Effect>) {
+    // The game never removes those for a new rank, so there are more and more of them.
+    let rests = motions.things.rests(stay.name).unwrap_or(stay.end);
+    let has_landed = stay.end.saturating_sub(rests) >= STILL;
+    let end = if has_landed { rests } else { stay.end };
+    // One that never moved burst before anybody saw it.
+    if end + AFTER < now || has_landed && rests == stay.begin {
+        return;
+    }
     let mut far = 0.0;
     let mut last = Vec3::ZERO;
-    for [from, to] in parts(stay.begin, stay.end) {
+    for [from, to] in parts(stay.begin, end) {
         if from > now {
             return;
         }
@@ -136,11 +146,14 @@ fn fly(motions: &Motions, stay: Stay, rocket: Rocket, now: Duration, found: &mut
         far += way.length();
         last = way / (to - from).as_secs_f32();
     }
-    let end = place(motions, stay.name, stay.end).filter(|_| stay.is_over);
-    found.extend(end.map(|end| {
+    if has_landed {
+        last = Vec3::ZERO;
+    }
+    let burst = place(motions, stay.name, end).filter(|_| stay.is_over || has_landed);
+    found.extend(burst.map(|burst| {
         let ahead = Affine3A::from_translation(last * LATER.as_secs_f32());
         let kind = EffectKind::Explosion { rocket };
-        effect(stay.name, kind, ahead * end, stay.end + LATER)
+        effect(stay.name, kind, ahead * burst, end + LATER)
     }));
 }
 
@@ -363,6 +376,53 @@ mod tests {
         let later = effects(&motions, at(3450));
         let kept = trail.iter().filter(|(one, ..)| later.contains(one));
         assert!(kept.count() + 1 >= trail.len());
+    }
+
+    /// Returns a rocket for a new rank that flies 50 inches up for a second, and then stays there for this many looks.
+    fn rank(looks: u64) -> Motions {
+        let mut motions = Motions::default();
+        for look in 0..20 + looks {
+            // Nobody looks for a while after it landed.
+            let pause = if look < 40 { 0 } else { 5000 };
+            let now = UnixTime::from_millis(BEGIN + look * 50 + pause);
+            let high = Vec3::Y * look.min(20) as f32 * 2.5 * METERS;
+            let name = "MainFirework 1".into();
+            motions.things.add(&name, now, high, Quat::IDENTITY);
+        }
+        motions
+    }
+
+    #[test]
+    fn a_rocket_that_stays_bursts_once_where_it_came_to_rest() {
+        let motions = rank(2000);
+        let bursts = |millis| {
+            let all = effects(&motions, at(millis)).into_iter();
+            all.filter(|one| matches!(one.kind, EffectKind::Explosion { .. }))
+                .collect::<Vec<_>>()
+        };
+        assert!(bursts(1000).is_empty());
+        let [burst] = bursts(1100)[..] else {
+            panic!("there should be one explosion");
+        };
+        assert_eq!(burst.begin, at(1025));
+        let high = burst.place.translation.z;
+        assert!((high - 50.0).abs() < 0.1, "it is {high} inches high");
+        // It is still there, but nothing of it can be seen any more.
+        assert!(motions.things.find("MainFirework 1", at(60_000)).is_some());
+        for millis in [5000, 7100, 60_000] {
+            assert_eq!(effects(&motions, at(millis)), [], "after {millis} ms");
+        }
+    }
+
+    #[test]
+    fn a_rocket_that_was_there_from_the_start_does_not_burst() {
+        let mut motions = Motions::default();
+        for look in 0..100 {
+            let now = UnixTime::from_millis(BEGIN + look * 50);
+            let name = "MainFirework 1".into();
+            motions.things.add(&name, now, Vec3::ONE, Quat::IDENTITY);
+        }
+        assert_eq!(effects(&motions, at(100)), []);
     }
 
     #[test]
