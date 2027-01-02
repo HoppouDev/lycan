@@ -203,9 +203,11 @@ export component FocusTouchArea inherits TouchArea {
     @children
 
     // Slint's own tooltip waits a moment, and nothing covers it.
-    if root.tooltip != "" && !MaterialWindowAdapter.disable_hover && !root.was_clicked : Tooltip {
+    if root.tooltip != "" && !MaterialWindowAdapter.disable_hover : Tooltip {
         ToolTip {
             text: root.tooltip;
+            // Slint panics when a tooltip in a dialog goes away, so a click only hides it.
+            visible: !root.was_clicked;
 
             // Slint shows it at the pointer, where it would cover the control and its neighbors.
             init => {

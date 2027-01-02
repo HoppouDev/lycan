@@ -43,4 +43,5 @@ Miri can't check it, because its tests call libraries in C.
 | --- | --- |
 | `tests/colors.rs` | All text is readable, whatever is behind the glass |
 | `tests/controls.rs` | The changes to the Material library work |
+| `tests/dialogs.rs` | Dialogs work with the mouse |
 | `tests/keyboard.rs` | Everything works with the keyboard alone |

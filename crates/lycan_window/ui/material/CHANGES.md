@@ -21,7 +21,7 @@ They now follow [Google's implementation](https://github.com/material-components
 | `ui/components/slider.slint` | It counts from `minimum`, `stop_count` always rounds, it is as tall as its handle, and screen readers move it by whole steps |
 | `ui/components/slider.slint`, `ui/components/switch.slint` | Only the user causes their callbacks, not the program |
 | `ui/components/state_layer.slint`, `ui/components/switch.slint`, `ui/components/slider.slint` | `FocusRing` shows which control has the keyboard |
-| `ui/components/state_layer.slint` | Tooltips are Slint's own, which wait a moment and which nothing covers. They are below the control and don't come back after a click |
+| `ui/components/state_layer.slint` | Tooltips are Slint's own, which wait a moment and which nothing covers. They are below the control and don't come back after a click, which only hides them because Slint 1.19.1 panics when one in a dialog goes away |
 | `ui/components/scroll_view.slint` | The bar always shows and stays inside, because nothing else tells that there is more |
 | `ui/components/menu.slint` | The arrow keys move through a menu, a check mark shows the current item, screen readers know the items, rows are 40 pixels high, and it is a pane of glass with rounder corners |
 | `ui/components/list_view.slint` | It has `ensure_row_visible`, like Slint's own list |
